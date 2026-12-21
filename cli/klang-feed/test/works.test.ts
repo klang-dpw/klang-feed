@@ -160,6 +160,12 @@ describe('level 5', { concurrency: true }, () => {
     ]);
   });
 
+  test('one that shows old values of what it did open has kept it, as its sound tells', async () => {
+    assert.deepStrictEqual(await found(next, ['stale'], first), [
+      'works.recall stale: 1 of its 1 controls show old values, though its sound comes back',
+    ]);
+  });
+
   test('silence is like any silence, so it is never found the same', async () => {
     assert.deepStrictEqual(await found(next, ['silent'], first), [
       'works.silent silent: as it comes, nothing comes out',

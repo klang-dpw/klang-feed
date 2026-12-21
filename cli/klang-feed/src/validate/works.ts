@@ -181,6 +181,9 @@ function byItself(tried: Tried): Look[] {
   const moving = controls.filter(({ moves }) => moves).length;
   // Some move each other, or show something: most of them don't.
   const mostly = lost.length > moving / 2;
+  // Some show a host old values of what they did open. That they did is heard: it sounds as the one that saved them, and
+  // no more as a new one.
+  const isBack = (state.apart ?? 0) <= ALIKE && (state.changed ?? -400) > ALIKE;
   return [
     looked('works.loads', about, null),
     looked(
@@ -204,7 +207,7 @@ function byItself(tried: Tried): Look[] {
         state.problem && `its settings can’t be saved: ${state.problem}`,
         state.opens === false && 'it refuses the settings it saved',
         moving > 0 && state.kept === false && 'it saves nothing of what was set',
-        mostly && `${lost.length} of its ${moving} controls don’t come back`,
+        mostly && !isBack && `${lost.length} of its ${moving} controls don’t come back`,
       ),
     ),
     looked(
@@ -212,6 +215,9 @@ function byItself(tried: Tried): Look[] {
       about,
       first(
         lost.length > 0 && !mostly && `controls that don’t come back: ${some(lost.map(called))}`,
+        mostly &&
+          isBack &&
+          `${lost.length} of its ${moving} controls show old values, though its sound comes back`,
       ),
     ),
   ];

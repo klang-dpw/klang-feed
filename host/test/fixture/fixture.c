@@ -10,7 +10,7 @@
 #include <unistd.h>
 
 enum { RIGHT, FORGETS, BROKEN, CRASHES, HANGS, REFUSES, EMPTY, LATE, MIDI, SILENT, LOUDER, RENAMED, DELAYED, NARROW, UPSET,
-  DRIVEN, ENDLESS, STATELESS, GONE, COUNT };
+  DRIVEN, ENDLESS, STATELESS, STALE, GONE, COUNT };
 #ifdef NEXT
 static const bool next = true;
 #else
@@ -25,9 +25,9 @@ static const char* const effect[] = {CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUG
 #define ONE(id) {CLAP_VERSION_INIT, "org.example." id, "Example " id, "Acme", "", "", "", "1.2.3", "", effect}
 static const clap_plugin_descriptor_t each[COUNT] = {ONE("right"), ONE("forgets"), ONE("broken"), ONE("crashes"), ONE("hangs"), ONE("refuses"),
   ONE("empty"), ONE("late"), ONE("midi"), ONE("silent"), ONE("louder"), ONE("renamed"), ONE("delayed"), ONE("narrow"), ONE("upset"),
-  ONE("driven"), ONE("endless"), ONE("stateless"), ONE("gone")};
+  ONE("driven"), ONE("endless"), ONE("stateless"), ONE("stale"), ONE("gone")};
 
-typedef struct { clap_plugin_t plugin; int kind; double gain, later; bool held; const clap_host_t* host; } Self;
+typedef struct { clap_plugin_t plugin; int kind; double gain, later, shown; bool held; const clap_host_t* host; } Self;
 static Self* of(const clap_plugin_t* plugin) { return plugin->plugin_data; }
 
 static uint32_t ports(const clap_plugin_t* p, bool in) { return (void)p, (void)in, 1; }
@@ -48,13 +48,14 @@ static bool info(const clap_plugin_t* p, uint32_t i, clap_param_info_t* into) {
   into->max_value = 2, into->default_value = 1;
   return i == 0;
 }
-static bool value(const clap_plugin_t* p, clap_id id, double* into) { return *into = of(p)->gain, id == 7 || id == 8; }
+// One shows what was last set, and not what it opened since.
+static bool value(const clap_plugin_t* p, clap_id id, double* into) { return *into = of(p)->kind == STALE ? of(p)->shown : of(p)->gain, id == 7 || id == 8; }
 static bool to_text(const clap_plugin_t* p, clap_id id, double v, char* into, uint32_t size) { return (void)p, (void)id, snprintf(into, size, "%g", v) > 0; }
 static bool to_value(const clap_plugin_t* p, clap_id id, const char* text, double* into) { return (void)p, (void)id, *into = atof(text), true; }
 static void take(const clap_plugin_t* p, const clap_input_events_t* in) {
   for (uint32_t i = 0; i < in->size(in); i++) {
     const clap_event_header_t* event = in->get(in, i);
-    if (event->type == CLAP_EVENT_PARAM_VALUE) of(p)->gain = ((const clap_event_param_value_t*)event)->value;
+    if (event->type == CLAP_EVENT_PARAM_VALUE) of(p)->shown = of(p)->gain = ((const clap_event_param_value_t*)event)->value;
     if (event->type == CLAP_EVENT_MIDI) of(p)->held = ((const clap_event_midi_t*)event)->data[0] == 0x90;
   }
 }
@@ -126,7 +127,7 @@ static const clap_plugin_t* create(const clap_plugin_factory_t* f, const clap_ho
   for (int kind = 0; kind < COUNT; kind++) {
     if (strcmp(each[kind].id, id)) continue;
     Self* self = calloc(1, sizeof *self);
-    self->kind = kind, self->gain = 1, self->host = host;
+    self->kind = kind, self->gain = self->shown = 1, self->host = host;
     self->plugin = (clap_plugin_t){&each[kind], self, yes, destroy, activate, none, yes, rests, none, process, extension, on_main};
     return &self->plugin;
   }

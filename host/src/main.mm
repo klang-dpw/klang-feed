@@ -316,6 +316,10 @@ NSDictionary* tried(Bundle& bundle, const std::string& nativeId, const std::stri
     state[@"same"] = @(same);
     state[@"bytes"] = @(saved.size());
     state[@"lost"] = lost;
+    // What a plug-in shows of its controls can be behind what it does. So it is heard, too.
+    const Sound has = played(*other, in);
+    state[@"apart"] = decibels(between(played(*first, in), has));
+    state[@"changed"] = decibels(between(out, has));
     if (!folder.empty() && [state[@"opens"] boolValue]) {
       // At its ends a control may switch everything off. A little way there it is as somebody has it.
       moveAll(0.25);
