@@ -105,7 +105,9 @@ describe('a feed', () => {
 
     feed.at += DAY;
     await feed.approve();
-    assert.match(await refused(feed.publish()), /forgets what was withdrawn.*Harmful/);
+    // An approval that was made before anybody knew of it goes out, and so does the withdrawal.
+    assert.deepStrictEqual((await feed.publish()).kept, [said]);
+    assert.deepStrictEqual(await offered(reader(feed)), ['acme/echo 1']);
     const at = '2027-01-11T08:00:00Z';
     await feed.approve(
       feed.policy({

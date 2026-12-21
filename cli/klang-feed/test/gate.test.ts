@@ -475,6 +475,18 @@ test('an approval that nobody could make again, or that its root doesn’t go wi
     });
     assert.match(other.stops.join(), /is not what commit/);
 
+    // One that waited while something was withdrawn holds nothing back, and is told of it.
+    const waited = await of('keeper', async () => {
+      await studio.approve({ repository, commit: base });
+      const withdrawn = { sha256: 'a'.repeat(64), id: 'acme/gate', revision: 1, say: 'Harm' };
+      await studio.folder.decide((said) => ({
+        ...said,
+        withdrawn: [{ ...withdrawn, at: '2027-01-10T08:00:00Z' }],
+      }));
+    });
+    assert.deepStrictEqual(waited.stops, []);
+    assert.match(waited.warns.join(), /acme\/gate 1 was withdrawn after approval 2 was made/);
+
     // A new online key: the root goes first, and is told to be followed; the approval before it is none for it.
     const online = pemSigner(makeKey('ed25519'));
     const signer = keys.root;

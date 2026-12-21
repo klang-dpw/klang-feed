@@ -178,14 +178,15 @@ shorter, is `digest`.
 
 - **Revisions never change and never go back.** A writer refuses a package revision used before with another digest,
   and one not higher than the package's last.
-- **A withdrawal by status goes into the next approval's policy**, or it ends with that approval (§5.6). **A writer MUST
-  refuse to publish an approval whose policy lacks a digest the current status withdraws**, unless the person approving
-  says, digest by digest, that the withdrawal was wrong: `x-klang.notWithdrawn` of that approval's `targets`, so that
-  it is signed. While the approval stays the same, a writer MUST go on saying what the last status withdrew or called
-  unfit.
+- **A withdrawal by status goes into the next approval's policy**, which makes it last for ever (§5.6). Until one has it, **a
+  writer MUST go on saying it in every status**, also over a later approval whose policy lacks the digest, and SHOULD tell the
+  person publishing. It ends only where the person approving says, digest by digest, that the withdrawal was wrong:
+  `x-klang.notWithdrawn` of that approval's `targets`, so that it is signed. While the approval stays the same, a writer
+  MUST also go on saying what the last status called unfit.
 - **What lies where a feed is published is anybody's word** until its signature holds: a writer goes on from its versions,
   and from what its status says, only as far as the feed's own keys signed them. What an online key signed that the
-  newest root has replaced counts for no version, only for its withdrawals, which a person looks at (§5.7).
+  newest root has replaced counts for no version. What it withdrew or paused SHOULD be said on, as it only takes away, and
+  told, so that a person looks at it (§5.7).
 - **An approval follows the one that is out.** A writer MUST refuse to publish over an approval that isn't among those
   the new one was made on, compared by their signed bodies and not by their numbers: another copy of the feed's folder
   can have counted as far, and would take back what it never knew of. It SHOULD look for approvals and roots signed by its

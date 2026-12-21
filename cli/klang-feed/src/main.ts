@@ -585,6 +585,10 @@ async function run(): Promise<number> {
         say(
           `! ${is} stays paused, as somebody published${out.former ? ' with the online key that was replaced' : ''} (${[...new Set(its.map(({ reason }) => reason))].join('; ')}), and this folder doesn’t say so yet. Bring it up to date; or “klang-feed resume ${is}” ends it.`,
         );
+      for (const { sha256, reason } of out.kept)
+        say(
+          `! ${sha256} stays withdrawn, as somebody published${out.former ? ' with the online key that was replaced' : ''} (${reason}), and this folder doesn’t say so yet. Bring it up to date, or “klang-feed withdraw” it here too; “klang-feed approve --not-withdrawn ${sha256}” ends it.`,
+        );
       say('Publish again every day: what a Mac may install from is never older than a week.');
       return RIGHT;
     }

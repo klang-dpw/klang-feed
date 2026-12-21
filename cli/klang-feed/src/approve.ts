@@ -107,7 +107,14 @@ export async function sign(
   return approval;
 }
 
-/** What the last approval was made from. */
+/** The digests that whoever approved said were withdrawn wrongly. */
+export const notWithdrawnIn = (approval: Approval): readonly string[] =>
+  (
+    bodyOf(approval.roles.get('targets') as Uint8Array)['x-klang'] as {
+      readonly notWithdrawn?: readonly string[];
+    }
+  ).notWithdrawn ?? [];
+/** What an approval was made from. */
 export const sourceIn = (approval: Approval): Source =>
   (bodyOf(approval.roles.get('targets') as Uint8Array)['x-klang'] as { readonly source: Source })
     .source;

@@ -17,7 +17,7 @@ import {
   statusLeftIn,
   storedAt,
 } from '@klang-feed/feed/write';
-import { again } from './approve.ts';
+import { again, notWithdrawnIn } from './approve.ts';
 import { bring } from './bring.ts';
 import { BY_VALIDATION } from './documents.ts';
 import { type Approval, type FeedFolder, Wrong } from './folder.ts';
@@ -177,11 +177,9 @@ function withLeft(
   approval: Approval,
 ): Pick<Status, 'withdrawn' | 'unfit'> {
   if (!left) return { withdrawn, unfit };
-  const { 'x-klang': says } = bodyOf(approval.roles.get('targets') as Uint8Array);
-  const { notWithdrawn = [] } = says as { readonly notWithdrawn?: readonly string[] };
   const settled = new Set([
     ...[...withdrawn, ...policyOf(approval).withdrawn].map(({ sha256 }) => sha256),
-    ...notWithdrawn,
+    ...notWithdrawnIn(approval),
   ]);
   const known = (one: Status['unfit'][number]) =>
     unfit.some(({ id, revision }) => id === one.id && revision === one.revision);

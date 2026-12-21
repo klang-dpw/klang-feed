@@ -70,7 +70,14 @@ describe('a studio’s feed', () => {
     assert.ok(lines.includes('new: acme/gate, revision 1'));
     assert.ok(lines.some((line) => /signing.*team: "ABCDE12345"/.test(line)));
     assert.deepStrictEqual(await studio.publish(), {
-      ...{ approval: 1, expires: '2027-07-09T08:00:00Z', offered: 1, carried: [], former: false },
+      ...{
+        approval: 1,
+        expires: '2027-07-09T08:00:00Z',
+        offered: 1,
+        carried: [],
+        former: false,
+        kept: [],
+      },
     });
 
     const { feed } = await studio.mac();
@@ -538,8 +545,9 @@ describe('what a signature says yes to', () => {
     await studio.publish();
     await studio.folder.decide((was) => ({ ...was, withdrawn: [] }));
     await studio.approve();
-    assert.match(await says(studio.publish()), /forgets what was withdrawn meanwhile/);
     const digests = withdrawn.map(({ sha256 }) => sha256);
+    const { offered, kept } = await studio.publish();
+    assert.deepStrictEqual([offered, kept.map(({ sha256 }) => sha256)], [0, digests]);
     const lines = await studio.approve(null, digests);
     for (const each of digests)
       assert.ok(lines.includes(`! not withdrawn any more, by your word: ${each}`));

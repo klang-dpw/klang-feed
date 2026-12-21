@@ -8,7 +8,7 @@ import { mkdir, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { goesWith, NotWritten } from '@klang-feed/feed/write';
 import { PackageProblem } from '@klang-feed/package';
-import { again, sourceIn } from './approve.ts';
+import { again, notWithdrawnIn, sourceIn } from './approve.ts';
 import { saysOtherwise } from './changes.ts';
 import { check } from './check.ts';
 import { checkout, isBefore } from './commit.ts';
@@ -296,7 +296,18 @@ async function publishable(
       warns: [],
     };
   await again(feed, approval);
-  return { stops: [], warns: [] };
+  const settled = new Set([
+    ...policyOf(approval).withdrawn.map(({ sha256 }) => sha256),
+    ...notWithdrawnIn(approval),
+  ]);
+  const later = (await feed.decisions()).withdrawn.filter(({ sha256 }) => !settled.has(sha256));
+  return {
+    stops: [],
+    warns: later.map(
+      ({ id, revision, sha256 }) =>
+        `${id ? `${id} ${revision}` : sha256} was withdrawn after approval ${approval.number} was made: it stays so, and is for ever with the next one`,
+    ),
+  };
 }
 const nativesIn = ({ contents }: Made['manifest']) =>
   contents.bundles.flatMap(({ components }) => components.map(({ nativeId }) => nativeId));

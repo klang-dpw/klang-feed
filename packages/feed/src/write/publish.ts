@@ -48,6 +48,8 @@ export interface Published {
   readonly approval: number;
   readonly expires: string;
   readonly offered: number;
+  /** Withdrawn there, and neither by this approval nor by the status that was asked for: it goes on. */
+  readonly kept: Status['withdrawn'];
 }
 
 export async function publish(o: PublishOptions): Promise<Published> {
@@ -69,12 +71,12 @@ export async function publish(o: PublishOptions): Promise<Published> {
         if (o.anew && error instanceof Damaged) return null;
         throw error;
       });
-    const status = out
+    const { status, kept } = out
       ? after(out, {
           ...{ targets, policy: read('policy', policyBytes), status: o.status },
           approvals: o.feed.approvals,
         })
-      : o.status;
+      : { status: o.status, kept: [] };
     const online = await renew({
       ...{ at, approved: roles, status, online: o.online },
       before: out && !out.former ? out.roles : new Map(),
@@ -101,7 +103,7 @@ export async function publish(o: PublishOptions): Promise<Published> {
     });
     await o.store.commit(metadata);
     const { version: approval, expires } = bodyOf(targets);
-    return { approval, expires, offered };
+    return { approval, expires, offered, kept };
   } finally {
     await release();
   }
@@ -152,7 +154,7 @@ async function clear(
   for (const path of there.strays) await store.remove(path);
 }
 
-/** The status that may follow what is out, which refuses to forget what was said there (§4). */
+/** The status that may follow what is out, which forgets nothing that was withdrawn there (§4). */
 function after(
   out: PublishedNow,
   next: Pick<PublishOptions, 'status'> & {
@@ -160,7 +162,7 @@ function after(
     readonly policy: Policy;
     readonly approvals: ApprovedFeed['approvals'];
   },
-): PublishOptions['status'] {
+): { readonly status: PublishOptions['status']; readonly kept: Status['withdrawn'] } {
   const [was, now] = [out.roles.get('targets') as Uint8Array, next.targets].map(bodyOf) as [
     Body,
     Body,
@@ -171,36 +173,34 @@ function after(
     throw oldCopy(`Approval ${was.version}`);
   if (now.version < was.version)
     throw new NotWritten(`Approval ${was.version} is published already, and is newer than this.`);
+  const isNext = now.version > was.version;
+  // The approval names the newest online key, so nobody ever published it with another.
+  if (!isNext && out.former)
+    throw new Damaged('What lies there was signed since, with an online key that was replaced.');
   const { status, policy } = next;
+  const { notWithdrawn = [] } = now['x-klang'] as { notWithdrawn?: readonly string[] };
   const missing = <T>(before: readonly T[], has: readonly T[], keyOf: (of: T) => string) => {
     const all = new Set(has.map(keyOf));
     return before.filter((each) => !all.has(keyOf(each)));
   };
-  const digestOf = (each: { sha256: string }) => each.sha256;
-  if (now.version > was.version) {
-    const { notWithdrawn = [] } = now['x-klang'] as { notWithdrawn?: readonly string[] };
-    const lost = out.status.withdrawn.filter(
-      ({ sha256: digest }) =>
-        !policy.withdrawn.some((each) => each.sha256 === digest) && !notWithdrawn.includes(digest),
-    );
-    if (lost.length)
-      throw new NotWritten(
-        `The approval forgets what was withdrawn meanwhile: ${lost.map((each) => `${each.sha256} (${each.reason})`).join(', ')}. Withdraw it here too, or approve with --not-withdrawn.`,
-      );
-    return status;
-  }
-  // The approval names the newest online key, so nobody ever published it with another.
-  if (out.former)
-    throw new Damaged('What lies there was signed since, with an online key that was replaced.');
-  // The same approval: whoever read the last status remembers it, and a new Mac hears it from this one.
-  const known = [...status.withdrawn, ...policy.withdrawn];
+  const said = new Set([
+    ...[...status.withdrawn, ...policy.withdrawn].map(({ sha256: digest }) => digest),
+    // What was withdrawn after a person had said so of it is said anew.
+    ...(isNext ? notWithdrawn : []),
+  ]);
+  // What was withdrawn meanwhile goes on, whoever knew of it, until a person signs that it was wrong: it only takes away,
+  // and refusing to publish would hold back every later word too.
+  const kept = out.status.withdrawn.filter(({ sha256: digest }) => !said.has(digest));
+  const unfit = isNext
+    ? []
+    : missing(out.status.unfit, status.unfit, ({ id, revision }) => `${id} ${revision}`);
   return {
-    paused: status.paused,
-    withdrawn: [...status.withdrawn, ...missing(out.status.withdrawn, known as never, digestOf)],
-    unfit: [
-      ...status.unfit,
-      ...missing(out.status.unfit, status.unfit, ({ id, revision }) => `${id} ${revision}`),
-    ],
+    kept,
+    status: {
+      paused: status.paused,
+      withdrawn: [...status.withdrawn, ...kept],
+      unfit: [...status.unfit, ...unfit],
+    },
   };
 }
 /** A feed as it will be: what is stored already, and the new metadata over it. */
