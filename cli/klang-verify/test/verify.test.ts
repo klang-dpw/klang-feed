@@ -91,9 +91,17 @@ test('a Mac is checked against the disk, the feed and the maker’s own files', 
   ]);
   assert.match((await check(receipt, new Map())).unchecked.join(), /isn’t one you named/);
 
+  // Whoever has it hears that somebody looks into it, and why.
+  await decide(studio.folder, 'pause', ['acme/gate', '1'], { why: 'It crashes' });
+  await studio.publish();
+  const paused = await check();
+  assert.deepStrictEqual(paused.wrong, []);
+  assert.deepStrictEqual(paused.unchecked, [
+    'Its feed has paused it for now, and says: It crashes',
+  ]);
   await decide(studio.folder, 'withdraw', ['acme/gate', '1'], { why: 'Harm' });
   await studio.publish();
-  assert.match((await check()).wrong.join(), /withdrawn/);
+  assert.match((await check()).wrong.join(), /withdrawn.*Its feed says: Harm/);
   // Whoever has the web server can take the word away, and not without a trace.
   rmSync(join(studio.out, 'targets/status'), { recursive: true });
   assert.match((await check()).unchecked.join(), /withdrawn since can’t be said/);

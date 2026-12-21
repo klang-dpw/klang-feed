@@ -89,8 +89,11 @@ export interface View {
   readonly name: string | null;
   /** The approval in use: its version and digest, as a floor names one. */
   readonly approval: Floor;
-  /** Whether what validation found last is known; null: why it isn't. Nothing installs then. */
-  readonly status: { readonly at: string } | null;
+  /**
+   * The day's word, with its reasons; null: it can't be used, and nothing installs then. Whether something was withdrawn
+   * is `isWithdrawn` to say, which remembers more.
+   */
+  readonly status: Status | null;
   /** Why its status can’t be used; null: it can. */
   readonly statusFault: unknown;
   offered(): Promise<readonly Offered[]>;
@@ -288,7 +291,7 @@ async function refreshed(
     id,
     name: session.name,
     approval: at,
-    status: status.said && { at: status.said.at },
+    status: status.said,
     statusFault: status.fault,
     policy,
     isWithdrawn,

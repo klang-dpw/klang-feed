@@ -142,7 +142,18 @@ async function one(
   if (!view.status)
     unchecked.push(`Whether it was withdrawn since can’t be said: ${words(view.statusFault)}`);
   const inFeed = (await checkFeed(receipt, view)).state;
-  if (inFeed === 'withdrawn') wrong.push('It was withdrawn: remove it, or update it.');
+  const all = [receipt.from.digest, ...receipt.of];
+  if (inFeed === 'withdrawn') {
+    const { withdrawn } = await view.policy();
+    const why =
+      view.status?.withdrawn.find(({ sha256 }) => all.includes(sha256))?.reason ??
+      withdrawn.find(({ sha256 }) => all.includes(sha256))?.say;
+    wrong.push(`It was withdrawn: remove it, or update it.${why ? ` Its feed says: ${why}` : ''}`);
+  }
+  // Nothing is known to be wrong with it, and somebody is looking into it: that is for whoever has it to know.
+  const paused = view.status?.paused.filter((one) => one.id === id && one.revision === revision);
+  for (const reason of new Set(paused?.map((one) => one.reason)))
+    unchecked.push(`Its feed has paused it for now, and says: ${reason}`);
   if (inFeed === 'unknown') {
     wrong.push(
       (await view.lookup(packagePath(id, revision)))
