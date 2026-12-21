@@ -6,7 +6,7 @@ import type { FeedFolder } from './folder.ts';
 import { type Made, make } from './made.ts';
 import { wrongInOpen } from './open.ts';
 import { type Reports, validate } from './validate/index.ts';
-import { isWrong, keepsBack, told } from './validate/report.ts';
+import { accepting, isWrong, keepsBack, told } from './validate/report.ts';
 import { reason, type Web } from './validate/web.ts';
 
 export interface Doubts {
@@ -57,6 +57,7 @@ export async function doubtsOf(o: {
     const { id, revision, digest } = made;
     const report = all.find((each) => each.package === id && each.revision === revision) ?? null;
     const found = new Set(await servedWrongly(folder, made, web));
+    const taken = new Set<string>();
     // One that is only described has nothing to open. A feed of one's own is believed where there is no Mac to open it on.
     const isTried =
       first.has(made) &&
@@ -66,8 +67,13 @@ export async function doubtsOf(o: {
     if (web || !report) for (const why of keepsBack(report, digest, now, onMac)) found.add(why);
     else {
       const last = await reports.of(id, revision);
+      // What was taken as it is since that report was written counts, as it would in a new one.
       for (const { digest: of, checks } of [report, ...(last ? [last] : [])])
-        if (of === digest) for (const each of checks.filter(isWrong)) found.add(told(each));
+        if (of === digest)
+          for (const each of accepting(id, checks, decisions.accepted, now)) {
+            if (isWrong(each)) found.add(told(each));
+            else if (each.accepted) taken.add(told(each));
+          }
       const had = last?.digest === digest ? last.levels : [];
       if (open)
         for (const level of onMac.filter((one) => !had.includes(one)))
@@ -75,8 +81,8 @@ export async function doubtsOf(o: {
     }
     for (const why of unfounded(made, decisions, report)) found.add(why);
     doubts.push(...[...found].map((why) => `${id} ${revision}: ${why}`));
-    for (const each of report?.checks ?? [])
-      if (each.accepted) accepted.push(`${id} ${revision}: ${told(each)}`);
+    for (const each of report?.checks ?? []) if (each.accepted) taken.add(told(each));
+    accepted.push(...[...taken].map((what) => `${id} ${revision}: ${what}`));
   }
   return { doubts, accepted };
 }

@@ -190,6 +190,19 @@ describe('on this Mac', { concurrency: true }, () => {
     assert.match(await doubts({ openFiles: false }), /level 5 did not run/);
     assert.match(await doubts({ web: null, openFiles: false }), /level 5 did not run/);
     assert.doesNotMatch(await doubts({ first: new Set() }), /level [45]/);
+    // What the owner takes as it is after the report was written, is taken without the web too.
+    await run(studio, 1, null, { host });
+    assert.match(await doubts({ web: null, openFiles: false }), /works\.untried warns/);
+    await folder.decide((was) => ({
+      ...was,
+      accepted: [
+        {
+          ...{ id: ID, check: 'works.untried', why: 'I have none.', by: 'Owner' },
+          until: '2027-02-01',
+        },
+      ],
+    }));
+    assert.doesNotMatch(await doubts({ web: null, openFiles: false }), /works\.untried/);
     // One that is only described has nothing that anybody could try.
     await addTo(studio, 2, FIRST, (of) => Object.assign(of, { install: [] }));
     const described = await make(folder, { id: ID, revision: 2, folder: folder.folderOf(ID, 2) });
