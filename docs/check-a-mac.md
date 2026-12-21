@@ -3,25 +3,28 @@
 An installer that follows [klang-receipt/4](../spec/receipt/klang-receipt-4.md) writes down everything it places: a
 receipt per plugin. `klang-verify` checks those against the world, without trusting the installer:
 
+It comes with [klang-feed's releases](../README.md), and needs Node 24. In the folder you unpacked:
+
 ```sh
-klang-verify --receipts <the folder of receipts> --feed https://plugins.acme.example
+bin/klang-verify --receipts <the folder of receipts> --feed https://plugins.acme.example
 ```
 
 The folder is where the installer keeps its receipts, each a `.json` file directly in it. `--library <folder>` looks in
-another `Library` than your own.
+another `Library` than your own, the folder that has `Audio/Plug-Ins` in it. `--feed` may be a folder too, such as a copy of a feed.
 
 For each plugin it
 
 1. makes the digest of everything on the disk again, and says what was changed or is gone;
 2. reads the feed itself, with its signatures, and says whether the package is one it offers, and wasn't withdrawn or paused, and
    why it was;
-3. fetches the maker's own files, opens them, and says whether what is on the disk is in them.
+3. fetches the maker's own files, opens them, and says whether what is on the disk is in them, and which files aren't.
 
 The third step finds an installer that lies, and downloads every plugin once; `--quick` leaves it out. A plugin built on
 your Mac from its source gives code nobody else can make, so it is held against its receipt alone, and that is said.
 
-`✓` nothing is wrong. `–` something couldn't be checked, and why. `✗` something is wrong. It ends with 0 when all was
-checked and is right, 1 when something is wrong, and 2 when something couldn't be checked. It changes nothing.
+`✓` everything was checked and is right. `!` that too, but its feed has paused it, and says why. `–` something couldn't be checked,
+and why. `✗` something is wrong. It ends with 1 when anything is wrong, else with 2 when something is paused or couldn't be
+checked, else with 0. It changes nothing.
 
 Plug-ins in your folders that no receipt names are listed: most Macs have some, which their makers' installers placed or
 you did, and nothing here speaks for them. What a receipt says of how a plug-in is *signed*, and which native IDs it has,

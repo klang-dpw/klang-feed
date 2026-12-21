@@ -40,6 +40,7 @@ import {
   settings,
   UNDECIDED,
 } from './documents.ts';
+import { isResumed } from './pauses.ts';
 
 /** What a person has to put right: said as it is, without where in this program it was found. */
 export class Wrong extends Error {}
@@ -190,8 +191,10 @@ export class FeedFolder {
     // Validation's memory and unfinished drafts are nobody else's.
     if (!(await orNull(stat(ignored)))) await place(ignored, 'drafts/\nreports/\n');
   }
+  /** A pause that was let go since it began is none, though somebody merges it only now. */
   async decisions(): Promise<Decisions> {
-    return (await this.#json('feed/decisions.json', decisions)) ?? UNDECIDED;
+    const said = (await this.#json('feed/decisions.json', decisions)) ?? UNDECIDED;
+    return { ...said, paused: said.paused.filter((each) => !isResumed(said, each)) };
   }
   async decide(change: (was: Decisions) => Decisions): Promise<void> {
     const path = 'feed/decisions.json';

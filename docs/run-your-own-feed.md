@@ -145,12 +145,15 @@ klang-feed withdraw acme/gate 2 --why "It deletes presets"       # never again, 
 klang-feed publish --to ~/Sites/acme-feed
 ```
 
+`resume` ends every pause from before it, also one that somebody writes down only later. `klang-feed status --at <where it is
+published>` shows what each of these did.
+
 Both count at once when you publish, without the approval key. The next approval makes a withdrawal last for ever, and
 offers the revision before, unless that is withdrawn too. A withdrawal goes by digest, so it takes every revision that has
 the same file. The files stay where they are published, as nobody can be made to forget one: no Mac installs them.
 
-**A withdrawal that was a mistake**: `klang-feed approve --not-withdrawn <digest>`, with the digest that `approve` and
-`status` show.
+**A withdrawal that was a mistake**: `klang-feed approve --not-withdrawn <digest>`, once for each digest that `approve`
+shows beside *withdrawn for ever*. They stand in `feed/decisions.json` too.
 
 **A plugin leaves the feed**: delete `publishers/acme/gate/`, approve and publish. It is offered no more, and what is
 installed stays. If it had a `floor`, keep that in `feed/decisions.json`: its revisions go on from there if it returns.

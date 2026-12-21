@@ -38,7 +38,7 @@ import {
   signerAt,
   signerOf,
 } from './keys.ts';
-import { look, waitingIn } from './look.ts';
+import { goneIn, look, waitingIn } from './look.ts';
 import { TO_WRITE } from './made.ts';
 import { draft } from './new.ts';
 import { policyOf } from './offer.ts';
@@ -115,6 +115,16 @@ process.stdout.on('error', (error: NodeJS.ErrnoException) => {
 });
 const say = (line = '') => void process.stdout.write(`${plain(line)}\n`);
 const help = () => void process.stdout.write(`${HELP}\n`);
+const sentence = (said: string) => (/[.!?]$/.test(said) ? said : `${said}.`);
+/** What that says of one command; all of it, where there is none of that name. */
+function helpWith(command: string): void {
+  const [, commands = '', end] = HELP.split('\n\n');
+  const its = commands
+    .split(/\n(?= {2}klang-feed )/)
+    .filter((each) => each.split(/\s+/)[2] === command);
+  if (its.length) process.stdout.write(`${its.join('\n')}\n\n${end}\n`);
+  else help();
+}
 const parse = () =>
   parseArgs({
     allowPositionals: true,
@@ -376,7 +386,10 @@ async function status(): Promise<number> {
   say(`Published until ${day}, approved until ${half}, its root until ${year}.`);
   for (const each of seen.paused) say(`paused: ${each}`);
   for (const each of seen.withdrawn)
-    say(`withdrawn: ${each}. Approve again to offer the revision before.`);
+    say(
+      `withdrawn: ${sentence(each)} Approve again: that makes it last for ever, and offers the revision before, if there is one.`,
+    );
+  for (const each of seen.forEver) say(`withdrawn for ever: ${each}`);
   for (const each of seen.unpublished) say(`waits to be published: ${each}`);
   for (const each of seen.waiting) say(`waits for an approval: ${each}`);
   for (const each of seen.soon) say(`soon: ${each}`);
@@ -581,6 +594,12 @@ async function run(): Promise<number> {
         say(
           '! Another word than the last was in use there: somebody put it back, or the last publishing broke off. This goes on from the last. Find out how that came.',
         );
+      for (const line of new Set(
+        out.taken.paused.map(({ id, revision, reason }) => `${id} ${revision}: ${reason}`),
+      ))
+        say(`paused: ${line}`);
+      for (const each of goneIn(out.taken.withdrawn))
+        say(`withdrawn: ${sentence(each)} It lasts for ever once you approve.`);
       const last = (await folder.approvals()).at(-1);
       for (const each of await waitingIn(folder, last ? policyOf(last).packages : {}))
         say(`waits for an approval: ${each}`);
@@ -682,7 +701,7 @@ for (const [signal, code] of [
   process.once(signal, () => void leaveAll().finally(() => process.exit(code)));
 try {
   if (values.version) say(TOOL.version);
-  else if (values.help) help();
+  else if (values.help) command ? helpWith(command) : help();
   else process.exitCode = await run();
 } catch (error) {
   // What a person can mend is said in a line. Anything else is this program's fault, and says where.

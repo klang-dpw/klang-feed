@@ -41,7 +41,23 @@ export async function entriesByName(folder: string): Promise<Map<string, string>
 
 export async function bundleDigest(folder: string): Promise<string> {
   const hash = createHash('sha256');
-  const line = (text: string) => void hash.update(`${text}\n`, 'utf8');
+  for (const { says } of await linesOf(folder)) hash.update(`${says}\n`, 'utf8');
+  return hash.digest('hex');
+}
+/** What two bundles don't have alike, by its path in them: what one lacks, too. */
+export async function differsIn(one: string, other: string): Promise<string[]> {
+  const [mine, theirs] = await Promise.all(
+    [one, other].map(
+      async (at) => new Map((await linesOf(at)).map(({ of, says }) => [of, says] as const)),
+    ),
+  );
+  return [...new Set([...(mine?.keys() ?? []), ...(theirs?.keys() ?? [])])]
+    .filter((of) => mine?.get(of) !== theirs?.get(of))
+    .sort();
+}
+/** The digest's lines in order, each with the path it is about. */
+async function linesOf(folder: string): Promise<{ readonly of: string; readonly says: string }[]> {
+  const lines: { of: string; says: string }[] = [];
   const walk = async (at: string, below: string): Promise<void> => {
     const entries = await entriesByName(at);
     // JavaScript's own order is the specification's: by UTF-16 code units.
@@ -51,18 +67,22 @@ export async function bundleDigest(folder: string): Promise<string> {
       const is = await lstat(path);
       if (name === '.DS_Store' && is.isFile()) continue;
       if (is.isSymbolicLink()) {
-        line(`L ${told} ${utf8(await readlink(path, { encoding: 'buffer' }), 'A link in it')}`);
+        lines.push({
+          of: told,
+          says: `L ${told} ${utf8(await readlink(path, { encoding: 'buffer' }), 'A link in it')}`,
+        });
       } else if (is.isDirectory()) {
-        line(`D ${told}`);
+        lines.push({ of: told, says: `D ${told}` });
         await walk(path, told);
       } else if (!is.isFile()) {
         throw no(`${told} is no file, folder or link.`);
       } else if (told !== 'Contents/CodeResources') {
         // That one is a stapled ticket: it changes no code, and macOS or the maker may add it later.
-        line(`F ${told} ${is.mode & 0o111 ? 'x' : '-'} ${await fileDigest(path)}`);
+        const runs = is.mode & 0o111 ? 'x' : '-';
+        lines.push({ of: told, says: `F ${told} ${runs} ${await fileDigest(path)}` });
       }
     }
   };
   await walk(folder, '');
-  return hash.digest('hex');
+  return lines;
 }

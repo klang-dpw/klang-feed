@@ -35,6 +35,8 @@ export interface Verdict {
   readonly wrong: readonly string[];
   /** What couldn't be checked, and why. */
   readonly unchecked: readonly string[];
+  /** What its feed says of it that isn't found wrong yet. */
+  readonly paused: readonly string[];
   readonly inFeed: InFeed['state'] | null;
 }
 
@@ -91,6 +93,7 @@ export async function verify(o: {
               from: `${from.id} ${from.revision}`,
               wrong: [],
               unchecked,
+              paused: [],
               inFeed: null,
             };
           }),
@@ -129,6 +132,7 @@ async function one(
 ): Promise<Verdict> {
   const wrong: string[] = [];
   const unchecked = why ? [why] : [];
+  const paused: string[] = [];
   const { id, revision } = receipt.from;
   const said = { name: receipt.name, version: receipt.version, from: `${id} ${revision}` };
   if (!receipt.items.length) wrong.push('Its receipt names nothing that was placed.');
@@ -137,7 +141,7 @@ async function one(
     if (state === 'changed') wrong.push(`${item.place} is not what was placed.`);
     if (state === 'unreadable') unchecked.push(`${item.place} can’t be read.`);
   }
-  if (!view) return { ...said, wrong, unchecked, inFeed: null };
+  if (!view) return { ...said, wrong, unchecked, paused, inFeed: null };
 
   if (!view.status)
     unchecked.push(`Whether it was withdrawn since can’t be said: ${words(view.statusFault)}`);
@@ -151,16 +155,20 @@ async function one(
     wrong.push(`It was withdrawn: remove it, or update it.${why ? ` Its feed says: ${why}` : ''}`);
   }
   // Nothing is known to be wrong with it, and somebody is looking into it: that is for whoever has it to know.
-  const paused = view.status?.paused.filter((one) => one.id === id && one.revision === revision);
-  for (const reason of new Set(paused?.map((one) => one.reason)))
-    unchecked.push(`Its feed has paused it for now, and says: ${reason}`);
+  // What was paused first, and then withdrawn, isn't being looked into any more.
+  const its =
+    inFeed === 'withdrawn'
+      ? []
+      : view.status?.paused.filter((one) => one.id === id && one.revision === revision);
+  for (const reason of new Set(its?.map((one) => one.reason)))
+    paused.push(`Its feed has paused it for now, and says: ${reason}`);
   if (inFeed === 'unknown') {
     wrong.push(
       (await view.lookup(packagePath(id, revision)))
         ? `Its feed offers another ${id} ${revision} than the one that was placed, or no longer this one.`
         : `Its feed has no ${id} ${revision}.`,
     );
-    return { ...said, wrong, unchecked, inFeed };
+    return { ...said, wrong, unchecked, paused, inFeed };
   }
   const work = await mkdtemp(join(tmpdir(), 'klang-verify-'));
   try {
@@ -185,7 +193,7 @@ async function one(
   } finally {
     await rm(work, { recursive: true, force: true });
   }
-  return { ...said, wrong, unchecked, inFeed };
+  return { ...said, wrong, unchecked, paused, inFeed };
 }
 
 async function againstItsFiles(
@@ -215,11 +223,16 @@ async function againstItsFiles(
   };
   const inside = join(o.work, 'opened');
   await mkdir(inside);
-  const { items, untold } = await checkMade(receipt, {
+  const { items, untold } = await checkMade(receipt, o.places, {
     ...{ package: o.file, bring, work: inside, signal },
   });
-  for (const { item, state } of items) {
-    if (state === 'not of its files') wrong.push(`${item.place} is not in the maker’s files.`);
+  for (const { item, state, differs } of items) {
+    const [first = '', ...more] = differs;
+    if (first)
+      wrong.push(
+        `${item.place} is not as its maker made it: ${[first, ...more.slice(0, 2)].join(', ')}${more.length > 2 ? `, and ${more.length - 2} more` : ''}.`,
+      );
+    else if (state === 'not of its files') wrong.push(`${item.place} is not in the maker’s files.`);
     if (state === 'built here')
       unchecked.push(
         `${item.place}: its receipt says it was built on this Mac, which nobody else can check.`,

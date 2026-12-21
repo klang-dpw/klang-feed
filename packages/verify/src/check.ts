@@ -13,7 +13,7 @@ import {
   placingOf,
   withPackage,
 } from '@klang-feed/package';
-import { bundleDigest, fileDigest } from './bundle.ts';
+import { bundleDigest, differsIn, fileDigest } from './bundle.ts';
 import { takeContents } from './contents.ts';
 import { openFiles } from './open.ts';
 import { ContentsProblem } from './problem.ts';
@@ -95,12 +95,15 @@ export interface FromMaker {
   readonly items: readonly {
     readonly item: Item;
     readonly state: 'made of its files' | 'not of its files' | 'built here';
+    /** Where the bundle that lies there now is another than its maker's, by the paths in it. */
+    readonly differs: readonly string[];
   }[];
   /** Bundles the package's files give and the receipt doesn't name: a kind left out, or one placed and not told. */
   readonly untold: readonly Item[];
 }
 export async function checkMade(
   receipt: Receipt,
+  places: Places,
   o: {
     /** The package file, on disk. */
     readonly package: string;
@@ -116,7 +119,7 @@ export async function checkMade(
       throw new Error('This is not the package the receipt names.');
     const { manifest } = opened;
     const all = (state: FromMaker['items'][number]['state']): FromMaker => ({
-      ...{ items: receipt.items.map((item) => ({ item, state })), untold: [] },
+      ...{ items: receipt.items.map((item) => ({ item, state, differs: [] })), untold: [] },
     });
     const placing = usedBy(receipt, opened);
     if (!placing)
@@ -134,16 +137,18 @@ export async function checkMade(
         licence: manifest.licence.mustAccept,
       });
       const ready = await takeContents(placing, manifest.contents, folders);
-      const made = new Map(ready.map((each) => [`${each.root}/${each.place}`, each.sha256]));
+      const made = new Map(ready.map((each) => [`${each.root}/${each.place}`, each]));
       const told = new Set(receipt.items.map(({ root, place }) => `${root}/${place}`));
       return {
-        items: receipt.items.map((item) => ({
-          item,
-          state:
-            made.get(`${item.root}/${item.place}`) === item.sha256
-              ? 'made of its files'
-              : 'not of its files',
-        })),
+        items: await inTurns(receipt.items, async (item) => {
+          const its = made.get(`${item.root}/${item.place}`);
+          const state = its?.sha256 === item.sha256 ? 'made of its files' : 'not of its files';
+          const there = join(places[item.root], item.place);
+          // One that is gone, or has no digest, is told by step 1.
+          const differs =
+            its && item.root === 'plugins' ? await differsIn(there, its.from).catch(() => []) : [];
+          return { item, state, differs };
+        }),
         untold: ready
           .filter(({ root, place }) => root === 'plugins' && !told.has(`${root}/${place}`))
           .map(({ root, place, sha256 }) => ({ root, place, sha256 })),

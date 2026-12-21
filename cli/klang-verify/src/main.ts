@@ -7,12 +7,14 @@ import { feedAt, receiptsIn, unnamedIn, verify } from './verify.ts';
 
 const HELP = `klang-verify: whether the plugins placed on this Mac are what their feed offers and their makers made
 
-  klang-verify --receipts <folder> --feed <https address or folder>…
+  klang-verify --receipts <folder>       where the installer keeps its receipts, as .json files directly in it
+               --feed <https address or folder>…
                [--quick]                 without opening the makers' files again
-               [--library <folder>]      another Library than your own
+               [--library <folder>]      another Library than your own: the folder that has Audio/Plug-Ins in it
 
 It changes nothing. It reads the receipts an installer wrote, every plug-in they name, the feeds, and the makers' files.
-It ends with 0 when all was checked and is right, 1 when something is wrong, 2 when something couldn't be checked.`;
+It ends with 0 when all was checked and is right, 1 when something is wrong, and else 2 when
+something couldn't be checked or is paused by its feed.`;
 
 /** A receipt is anybody's file: nothing in it may move the cursor, or end a line. */
 const plain = (text: string) =>
@@ -58,22 +60,28 @@ async function run(): Promise<number> {
   });
   for (const { file, why } of read)
     if (why) say(`✗ ${file} is no receipt that can be read: ${why}`);
-  for (const { name, version, from, wrong, unchecked } of verdicts) {
-    say(`${wrong.length ? '✗' : unchecked.length ? '–' : '✓'} ${name} ${version} (${from})`);
-    for (const each of [...wrong, ...unchecked]) say(`    ${each}`);
+  for (const { name, version, from, wrong, unchecked, paused } of verdicts) {
+    const mark = wrong.length ? '✗' : unchecked.length ? '–' : paused.length ? '!' : '✓';
+    say(`${mark} ${name} ${version} (${from})`);
+    for (const each of [...wrong, ...unchecked, ...paused]) say(`    ${each}`);
+    if (mark === '!') say('    It is what its maker made, and what its feed offered.');
   }
   const unnamed = await unnamedIn(places, receipts);
   if (unnamed.length) {
-    say(`${unnamed.length} more lie there, of which no receipt says anything:`);
+    say(
+      `${unnamed.length} more plug-in${unnamed.length === 1 ? ' is' : 's are'} in those folders, and no receipt names ${unnamed.length === 1 ? 'it' : 'them'}:`,
+    );
     for (const each of unnamed) say(`    ${each}`);
   }
   const bad =
     verdicts.filter(({ wrong }) => wrong.length).length + read.filter(({ why }) => why).length;
-  const open = verdicts.filter(({ wrong, unchecked }) => !wrong.length && unchecked.length).length;
+  const right = verdicts.filter(({ wrong }) => !wrong.length);
+  const open = right.filter(({ unchecked }) => unchecked.length).length;
+  const held = right.filter(({ paused }) => paused.length).length;
   say(
-    `${read.length} plugin${read.length === 1 ? '' : 's'}: ${bad} with something wrong, ${open} not wholly checked.`,
+    `${read.length} plugin${read.length === 1 ? '' : 's'}: ${bad} with something wrong, ${open} not wholly checked, ${held} paused by ${held === 1 ? 'its' : 'their'} feed.`,
   );
-  return bad ? WRONG : open ? UNSURE : RIGHT;
+  return bad ? WRONG : open || held ? UNSURE : RIGHT;
 }
 try {
   process.exitCode = await run();

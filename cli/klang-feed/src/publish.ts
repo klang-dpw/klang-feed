@@ -19,7 +19,7 @@ import {
 } from '@klang-feed/feed/write';
 import { again, notWithdrawnIn } from './approve.ts';
 import { bring } from './bring.ts';
-import { BY_VALIDATION } from './documents.ts';
+import { BY_VALIDATION, type Decisions } from './documents.ts';
 import { type Approval, type FeedFolder, Wrong } from './folder.ts';
 import { digestsOf, type Made, make, picturesOf } from './made.ts';
 import { policyOf, signedSoFar } from './offer.ts';
@@ -128,6 +128,11 @@ export async function publishTo(
   },
 ): Promise<
   Published & {
+    /** What this folder says is paused, and withdrawn since the approval: out with this. */
+    readonly taken: {
+      readonly paused: Status['paused'];
+      readonly withdrawn: Decisions['withdrawn'];
+    };
     /** Paused there, and not in this folder. */
     readonly carried: Status['paused'];
     /** The last word there was of an online key that was replaced. */
@@ -184,7 +189,12 @@ export async function publishTo(
       ...(o.at === undefined ? {} : { at: o.at }),
     });
     const { isOurs = true, isPutBack = false } = out?.whole ?? {};
-    return { ...published, carried, former: !isOurs, isPutBack };
+    const forEver = new Set(policyOf(approval).withdrawn.map(({ sha256 }) => sha256));
+    const taken = {
+      paused: status.paused,
+      withdrawn: decisions.withdrawn.filter(({ sha256 }) => !forEver.has(sha256)),
+    };
+    return { ...published, taken, carried, former: !isOurs, isPutBack };
   } finally {
     await leaveFolder(work);
   }

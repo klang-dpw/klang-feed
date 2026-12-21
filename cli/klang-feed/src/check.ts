@@ -7,6 +7,9 @@ import { wrongInOpen } from './open.ts';
 import { validate } from './validate/index.ts';
 import { isWrong, toldOf } from './validate/report.ts';
 
+/** How far two clocks may be apart that are both right. */
+const CLOCKS = 5 * 60_000;
+
 export interface Checked {
   readonly packages: number;
   readonly wrong: readonly { readonly stops: boolean; readonly line: string }[];
@@ -26,6 +29,12 @@ export async function check(
     ),
   );
   for (const line of await wrongInOpen(folder)) wrong.push({ stops: true, line });
+  for (const { id, revision, at } of (await folder.decisions()).resumed)
+    if (Date.parse(at) > Date.now() + CLOCKS)
+      wrong.push({
+        stops: true,
+        line: `${id} ${revision} is let go again at ${at}, which is yet to come, and no pause before that would count. Set the clock of this Mac, and “klang-feed resume” it again`,
+      });
   // An approval would find these as well: revisions that were changed, or don't rise.
   if ((await folder.hasRoot()) && !wrong.some(({ stops }) => stops)) {
     const prepared = await prepare(folder, { at: Date.now(), source: null }).catch(

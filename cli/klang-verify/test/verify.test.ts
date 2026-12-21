@@ -57,7 +57,7 @@ test('a Mac is checked against the disk, the feed and the maker’s own files', 
   };
   assert.deepStrictEqual(await check(), {
     ...{ name: 'Example Gate', version: '1.1.0', from: 'acme/gate 1' },
-    ...{ wrong: [], unchecked: [], inFeed: 'offered' },
+    ...{ wrong: [], unchecked: [], paused: [], inFeed: 'offered' },
   });
 
   // What wasn't looked at is said.
@@ -76,11 +76,14 @@ test('a Mac is checked against the disk, the feed and the maker’s own files', 
 
   // Changed after it was placed.
   writeFileSync(join(at, 'Contents/MacOS/gate'), 'other');
-  assert.deepStrictEqual((await check()).wrong, [`VST3/${BUNDLE} is not what was placed.`]);
+  assert.deepStrictEqual((await check()).wrong, [
+    `VST3/${BUNDLE} is not what was placed.`,
+    `VST3/${BUNDLE} is not as its maker made it: Contents/MacOS/gate.`,
+  ]);
   // An installer that lied: the receipt agrees with the disk, and neither with the maker's file.
   const lie = { ...receipt, items: [{ ...receipt.items[0], sha256: await bundleDigest(at) }] };
   assert.deepStrictEqual((await check(lie as Receipt)).wrong, [
-    `VST3/${BUNDLE} is not in the maker’s files.`,
+    `VST3/${BUNDLE} is not as its maker made it: Contents/MacOS/gate.`,
   ]);
   rmSync(at, { recursive: true });
   assert.deepStrictEqual((await check()).wrong, [`VST3/${BUNDLE} is gone.`]);
@@ -95,10 +98,8 @@ test('a Mac is checked against the disk, the feed and the maker’s own files', 
   await decide(studio.folder, 'pause', ['acme/gate', '1'], { why: 'It crashes' });
   await studio.publish();
   const paused = await check();
-  assert.deepStrictEqual(paused.wrong, []);
-  assert.deepStrictEqual(paused.unchecked, [
-    'Its feed has paused it for now, and says: It crashes',
-  ]);
+  assert.deepStrictEqual([paused.wrong, paused.unchecked], [[], []]);
+  assert.deepStrictEqual(paused.paused, ['Its feed has paused it for now, and says: It crashes']);
   await decide(studio.folder, 'withdraw', ['acme/gate', '1'], { why: 'Harm' });
   await studio.publish();
   assert.match((await check()).wrong.join(), /withdrawn.*Its feed says: Harm/);

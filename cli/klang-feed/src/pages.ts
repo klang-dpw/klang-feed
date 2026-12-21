@@ -16,6 +16,8 @@ import type { Publisher } from './documents.ts';
 
 /** A revision, with its pictures by digest: the name of each in its `media` folder. */
 export interface Shown {
+  /** Why nobody may have it any more; null: they may. */
+  readonly withdrawn: string | null;
   readonly manifest: KlangPackage;
   readonly pictures: ReadonlyMap<string, string>;
   /** Who answers for it, where the feed says so. */
@@ -144,7 +146,8 @@ function servedBy(manifest: KlangPackage): string {
     .join('; ');
 }
 
-export function pluginPage({ manifest, pictures, publisher, repository }: Shown): string {
+export function pluginPage(shown: Shown): string {
+  const { manifest, pictures, publisher, repository, withdrawn } = shown;
   const { product, licence, links, release, contents, revision, id, updates, provenance } =
     manifest;
   const { bundles, plugins } = contents;
@@ -190,6 +193,8 @@ export function pluginPage({ manifest, pictures, publisher, repository }: Shown)
   const parts: (string | false)[] = [
     MADE,
     `# ${text(product.name)}`,
+    withdrawn !== null &&
+      `> **Version ${text(release?.version ?? String(revision))} was withdrawn, and nobody should have it.** ${text(withdrawn)}\n>\n> *What is placed*, below, names what to remove.`,
     `**${text(product.tagline)}**`,
     ...manifest.media.flatMap(({ sha256, alt }) => {
       const name = pictures.get(sha256);
@@ -205,10 +210,11 @@ export function pluginPage({ manifest, pictures, publisher, repository }: Shown)
     )}`,
     product.notes.length > 0 &&
       `## Good to know\n\n${product.notes.map((one) => `- ${text(one)}`).join('\n')}`,
-    `## Without an installer\n\n${
-      manifest.install.map((way) => install(way, bundles)).join('\n\nOr:\n\n') ||
-      `This feed describes the plugin and has no way to install it.${site ? ` Its maker does: ${linked(site)}.` : ''}`
-    }`,
+    withdrawn === null &&
+      `## Without an installer\n\n${
+        manifest.install.map((way) => install(way, bundles)).join('\n\nOr:\n\n') ||
+        `This feed describes the plugin and has no way to install it.${site ? ` Its maker does: ${linked(site)}.` : ''}`
+      }`,
     bundles.length > 0 &&
       `## What is placed\n\n${table(
         ['Bundle', 'Plug-in', 'Native ID', 'Says it is', 'Signed'],

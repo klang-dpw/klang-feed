@@ -28,6 +28,7 @@ import {
 import { digestOf, ONE } from '../../../packages/package/test/examples.ts';
 import { add } from '../src/add.ts';
 import { prepare, sign } from '../src/approve.ts';
+import { check } from '../src/check.ts';
 import { sourceOf } from '../src/commit.ts';
 import { decide } from '../src/decide.ts';
 import { doubtsOf, servedWrongly } from '../src/doubt.ts';
@@ -76,7 +77,7 @@ describe('a studio’s feed', () => {
         offered: 1,
         carried: [],
         ...{ former: false, isPutBack: false },
-        kept: [],
+        ...{ kept: [], taken: { paused: [], withdrawn: [] } },
       },
     });
 
@@ -233,6 +234,29 @@ describe('taking away', () => {
       /has no revision 9: it has 1/,
     );
     assert.match(await says(decide(studio.folder, 'withdraw', ['acme/gate', '1'], {})), /Say why/);
+  });
+
+  test('a pause that is written down after it was let go counts for nothing, and a new one does', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await decide(studio.folder, 'pause', ['acme/gate', '1'], { why: 'We look into it' });
+    const { paused: old } = await studio.folder.decisions();
+    await decide(studio.folder, 'resume', ['acme/gate', '1'], {});
+    // The pull request of the pause, merged at last.
+    await studio.folder.decide((was) => ({ ...was, paused: old }));
+    assert.deepStrictEqual((await studio.folder.decisions()).paused, []);
+    // In the same second, or by a clock that is behind.
+    await decide(studio.folder, 'pause', ['acme/gate', '1'], { why: 'Again' });
+    assert.strictEqual((await studio.folder.decisions()).paused.length, old.length);
+    const at = '2099-01-01T00:00:00Z';
+    await studio.folder.decide((was) => ({
+      ...{ ...was, paused: [], resumed: [{ id: 'acme/gate', revision: 1, at }] },
+    }));
+    const { wrong } = await check(studio.folder, new Map());
+    assert.match(wrong.map(({ line }) => line).join(), /let go again at 2099.*yet to come/);
+    await decide(studio.folder, 'pause', ['acme/gate', '1'], { why: 'Again' });
+    assert.strictEqual((await studio.folder.decisions()).paused.length, old.length);
   });
 
   test('by what validation found, and what is not to install by itself', async () => {
@@ -1233,11 +1257,16 @@ describe('what is out', () => {
     assert.strictEqual(await watched(25), '');
     assert.match(await watched(27), /acme\/gate 1 is withdrawn since .*, and that isn’t published/);
     await studio.publish();
-    const { unpublished, withdrawn, waiting, problems } = await seen();
-    assert.deepStrictEqual(
-      { unpublished, withdrawn, waiting, problems },
-      { unpublished: [], withdrawn: ['acme/gate 1: Harm'], waiting: [], problems: [] },
-    );
+    const told = async () => {
+      const { offered, unpublished, withdrawn, forEver, waiting, problems } = await seen();
+      return { offered, withdrawn, forEver, rest: [...unpublished, ...waiting, ...problems] };
+    };
+    const why = ['acme/gate 1: Harm'];
+    assert.deepStrictEqual(await told(), { offered: [], withdrawn: why, forEver: [], rest: [] });
+    // Once an approval says it, nothing else would tell that it was ever there.
+    await studio.approve();
+    assert.deepStrictEqual((await studio.publish()).taken, { paused: [], withdrawn: [] });
+    assert.deepStrictEqual(await told(), { offered: [], withdrawn: [], forEver: why, rest: [] });
     assert.match(
       await says(decide(studio.folder, 'withdraw', ['acme/gate', '1'], { why: 'Again' })),
       /withdrawn already/,

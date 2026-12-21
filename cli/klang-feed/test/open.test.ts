@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { isOnlyPicture, type KlangPackage, webpParts } from '@klang-feed/package';
 import { ONE, PICTURE } from '../../../packages/package/test/examples.ts';
+import { decide } from '../src/decide.ts';
 import { make } from '../src/made.ts';
 import { keepPage, whoseIn, writePages, wrongInOpen } from '../src/open.ts';
 import { listPage, pluginPage } from '../src/pages.ts';
@@ -229,6 +230,26 @@ describe('a feed that others send packages to', () => {
     for (const other of [more, cut, twice]) assert.ok(!isOnlyPicture(new Uint8Array(other)));
   });
 
+  test('a page of what was withdrawn says so, and not how to get it', async () => {
+    using studio = await opened();
+    const { folder } = studio;
+    const page = async () => (await folder.page('acme/gate')) ?? '';
+    const before = await page();
+    assert.match(before, /## Without an installer/);
+    await decide(folder, 'withdraw', ['acme/gate', '1'], { why: 'It deletes presets.' });
+    const after = await page();
+    assert.match(after, /was withdrawn, and nobody should have it\.\*\* It deletes presets\./);
+    assert.doesNotMatch(after, /## Without an installer/);
+    assert.match(after, /## What is placed/);
+    assert.strictEqual(await wrongIn(studio), '');
+    // Decided by hand, it waits for no page; and a page that says so of what wasn't is wrong.
+    writeFileSync(at(studio, 'publishers/acme/gate/README.md'), before);
+    assert.strictEqual(await wrongIn(studio), '');
+    await folder.decide((was) => ({ ...was, withdrawn: [] }));
+    writeFileSync(at(studio, 'publishers/acme/gate/README.md'), after);
+    assert.match(await wrongIn(studio), /is not what its manifest says/);
+  });
+
   test('asks for what a page needs', async () => {
     using studio = await opened();
     const path = join(studio.folder.folderOf('acme/gate', 1), 'manifest.json');
@@ -303,11 +324,12 @@ test('a page shows what a maker wrote as text, and never as a link or a picture 
   } as KlangPackage;
   const shown = {
     manifest,
+    withdrawn: null,
     pictures: new Map(),
     publisher: null,
     repository: 'https://github.com/a/b',
   };
-  const [page, list] = [pluginPage(shown), listPage([shown])];
+  const [page, list] = [pluginPage({ ...shown, withdrawn: evil }), listPage([shown])];
   for (const one of [page, list]) {
     assert.doesNotMatch(one, /(?<!\\)\]\(https:\/\/evil/);
     assert.doesNotMatch(one, /(?<!\\)`code/);

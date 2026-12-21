@@ -29,11 +29,14 @@ export interface Look {
   readonly name: string | null;
   readonly id: string;
   readonly approval: number;
+  /** What a Mac is offered: without what was withdrawn since the approval. */
   readonly offered: readonly string[];
   /** What can't be had from somewhere now, and why. */
   readonly paused: readonly string[];
   /** Approved, and withdrawn since. */
   readonly withdrawn: readonly string[];
+  /** Withdrawn by the approval itself, for ever. */
+  readonly forEver: readonly string[];
   /** Until when what is out lasts: the day's word, the approval, and the root. */
   readonly until: { readonly online: string; readonly approval: string; readonly root: string };
   /** What somebody has to do something about. */
@@ -71,7 +74,7 @@ export async function look(o: {
     ).catch(() => null);
     const seen = await feed.read(async (view) => {
       const problems: string[] = [];
-      const [paused, withdrawn]: string[][] = [[], []];
+      const [paused, withdrawn, gives]: string[][] = [[], [], []];
       if (o.within !== undefined) problems.push(...(await behind(view, o.within, o)));
       if (!view.status) problems.push(`Its status can’t be used: ${words(view.statusFault)}`);
       const offered = await view.offered();
@@ -81,7 +84,8 @@ export async function look(o: {
         const found = offered.find(({ manifest }) => manifest.id === id);
         const why = found ? null : await withdrawal(view, out?.status ?? null, id, revision);
         if (why) withdrawn?.push(`${is}: ${why}`);
-        else if (!found) problems.push(`${is} is not offered, though its policy says so.`);
+        else gives?.push(is);
+        if (!why && !found) problems.push(`${is} is not offered, though its policy says so.`);
         const reasons = Map.groupBy(found?.paused ?? [], ({ reason }) => reason);
         for (const [reason, ways] of reasons)
           paused?.push(`${is}, from ${ways.map(({ way }) => way).join(', ')}: ${reason}`);
@@ -91,7 +95,7 @@ export async function look(o: {
       }
       return {
         ...{ name: view.name, approval: view.approval.version, policy },
-        ...{ paused: paused ?? [], withdrawn: withdrawn ?? [], problems },
+        ...{ paused: paused ?? [], withdrawn: withdrawn ?? [], offered: gives ?? [], problems },
       };
     });
     const { problems } = seen;
@@ -117,7 +121,8 @@ export async function look(o: {
     return {
       ...{ name: seen.name, id: feed.id, approval: seen.approval, problems },
       soon: ending(ENDS.signed),
-      ...{ paused: seen.paused, withdrawn: seen.withdrawn },
+      ...{ paused: seen.paused, withdrawn: seen.withdrawn, offered: seen.offered },
+      forEver: goneIn(seen.policy.withdrawn),
       until: {
         online: ends(['timestamp', 'snapshot', 'status']),
         approval: ends(['targets', 'plugins']),
@@ -125,7 +130,6 @@ export async function look(o: {
       },
       waiting: o.folder ? await waitingIn(o.folder, seen.policy.packages) : [],
       unpublished: [...new Set(waits.map(({ line }) => line))],
-      offered: Object.entries(seen.policy.packages).map(([id, { offered }]) => `${id} ${offered}`),
     };
   } finally {
     await leaveFolder(work);
@@ -182,6 +186,16 @@ async function withdrawal(view: View, status: Status | null, id: string, revisio
   );
 }
 
+/** What was withdrawn, each revision once, however many files it has; and why. */
+export const goneIn = (
+  withdrawn: readonly Pick<Policy['withdrawn'][number], 'id' | 'revision' | 'sha256' | 'say'>[],
+): string[] => [
+  ...new Set(
+    withdrawn.map(
+      ({ id, revision, sha256, say }) => `${id ? `${id} ${revision}` : sha256}: ${say}`,
+    ),
+  ),
+];
 /** The revisions that no approval offers yet, but for what was withdrawn and never will be. */
 export async function waitingIn(
   folder: FeedFolder,

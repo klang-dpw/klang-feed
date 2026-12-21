@@ -9,7 +9,7 @@ import { isOnlyPicture, type KlangPackage, webpParts } from '@klang-feed/package
 import type { Publisher } from './documents.ts';
 import { digestOf, type FeedFolder, place, type Revision, Wrong, written } from './folder.ts';
 import { gitIn } from './git.ts';
-import { type Made, make } from './made.ts';
+import { digestsOf, type Made, make } from './made.ts';
 import { areAlike, comesCloseTo } from './names.ts';
 import { approvedOf, policyOf } from './offer.ts';
 import { listPage, pluginPage, type Shown } from './pages.ts';
@@ -28,9 +28,15 @@ const words = (error: unknown) => {
 const newestOf = (all: readonly Revision[]): Revision[] =>
   [...Map.groupBy(all, ({ id }) => id).values()].map((its) => its.at(-1) as Revision);
 async function shown(folder: FeedFolder, { id, revision, folder: at }: Revision): Promise<Shown> {
-  const { manifest } = await make(folder, { id, revision, folder: at });
+  const made = await make(folder, { id, revision, folder: at });
+  const { withdrawn } = await folder.decisions();
+  const its = digestsOf(made);
   return {
-    ...{ manifest, pictures: await folder.namesOfPictures({ id, revision, folder: at }) },
+    withdrawn: withdrawn.find(({ sha256 }) => its.includes(sha256))?.say ?? null,
+    ...{
+      manifest: made.manifest,
+      pictures: await folder.namesOfPictures({ id, revision, folder: at }),
+    },
     publisher: await folder.publisher(id.split('/')[0] as string),
     repository: (await folder.settings()).repository,
   };
@@ -116,11 +122,10 @@ export async function wrongInOpen(folder: FeedFolder): Promise<string[]> {
           ),
         );
     }
-    const page = await shown(folder, newest).then(
-      pluginPage,
-      (error: unknown) => void words(error),
-    );
-    if (page !== undefined && (await folder.page(id)) !== page)
+    const is = await shown(folder, newest).catch((error: unknown) => void words(error));
+    // That it was withdrawn may not stand there yet: a withdrawal waits for no page, and an approval writes them all.
+    const right = is ? [is, { ...is, withdrawn: null }].map(pluginPage) : [];
+    if (is && !right.includes((await folder.page(id)) ?? ''))
       wrong.push(
         `${id}: ${pageOf(id)} is not what its manifest says. Change that and not the page: “klang-feed pages ${id}” makes it`,
       );
