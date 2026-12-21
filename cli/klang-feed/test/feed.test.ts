@@ -75,7 +75,7 @@ describe('a studio’s feed', () => {
         expires: '2027-07-09T08:00:00Z',
         offered: 1,
         carried: [],
-        former: false,
+        ...{ former: false, isPutBack: false },
         kept: [],
       },
     });
@@ -911,6 +911,143 @@ describe('what is out', () => {
     await studio.folder.decide((was) => ({ ...was, resumed }));
     assert.deepStrictEqual((await studio.publish()).carried, []);
     assert.deepStrictEqual(await paused(), ['acme/echo']);
+  });
+
+  describe('the last word is the newest that our key signed, whichever is in use', () => {
+    /** One with three plugins, and a pause that this folder knows nothing of. */
+    const begun = async (studio: Studio) => {
+      await studio.begin();
+      for (const id of ['acme/gate', 'acme/echo', 'acme/comp']) await studio.add(id, 1);
+      await studio.approve();
+      await studio.publish();
+    };
+    const elsewhere = async (studio: Studio, what: 'pause' | 'withdraw', id: string) => {
+      const before = readFileSync(DECISIONS(studio));
+      await decide(studio.folder, what, [id, '1'], { why: `It harms ${id}` });
+      studio.at += DAY;
+      await studio.publish();
+      writeFileSync(DECISIONS(studio), before);
+    };
+    const renewKey = async (studio: Studio) => {
+      const stolen = studio.keys.online;
+      studio.keys.online = pemSigner(makeKey('ed25519'));
+      const { root: signer, online } = studio.keys;
+      await nextRoot(studio.folder, { online: online.public, signer, at: studio.at, confirm });
+      return stolen;
+    };
+    const out = (studio: Studio, name: string) => join(studio.out, 'metadata', name);
+    const ids = (all: readonly { id: string }[]) => [...new Set(all.map(({ id }) => id))].sort();
+
+    test('an older one that somebody put back ends no pause', async () => {
+      using studio = new Studio();
+      await begun(studio);
+      const older = readFileSync(out(studio, 'timestamp.json'));
+      const [first] = readdirSync(join(studio.out, 'metadata')).filter((name) =>
+        name.endsWith('.status.json'),
+      );
+      await elsewhere(studio, 'pause', 'acme/gate');
+      writeFileSync(out(studio, 'timestamp.json'), older);
+      // Nor does it under a name that says it is newer.
+      cpSync(out(studio, first as string), out(studio, '99999999999.status.json'));
+      studio.at += DAY;
+      const { carried, isPutBack } = await studio.publish();
+      assert.deepStrictEqual([ids(carried), isPutBack], [['acme/gate'], true]);
+      studio.at += DAY;
+      assert.strictEqual((await studio.publish()).isPutBack, false);
+    });
+
+    test('one by a key that was replaced, which a repair asks about, ends none either', async () => {
+      using studio = new Studio();
+      await begun(studio);
+      const stolen = await renewKey(studio);
+      await studio.approve();
+      await elsewhere(studio, 'pause', 'acme/gate');
+      await elsewhere(studio, 'withdraw', 'acme/echo');
+      // Whoever has the old key writes there again, over the approval that is out.
+      const signs = async (name: string, by: (body: Body) => Body) => {
+        const file = JSON.parse(readFileSync(out(studio, name), 'utf8')).signed as Body;
+        const said = by(file);
+        writeFileSync(
+          out(
+            studio,
+            name === 'timestamp.json' ? name : `${said.version}.${name.split('.')[1]}.json`,
+          ),
+          await signed(said, [stolen]),
+        );
+        return said.version;
+      };
+      const newest = (role: string) =>
+        readdirSync(join(studio.out, 'metadata'))
+          .filter((name) => name.endsWith(`.${role}.json`))
+          .sort((a, b) => Number.parseInt(b, 10) - Number.parseInt(a, 10))[0] as string;
+      const version = 90_000_000_000;
+      const said = readdirSync(join(studio.out, 'metadata'))
+        .filter((name) => name.endsWith('.status.json'))
+        .sort((a, b) => Number.parseInt(a, 10) - Number.parseInt(b, 10))[0] as string;
+      await signs(said, (body) => ({ ...body, version }));
+      await signs(newest('snapshot'), (body) => ({
+        ...body,
+        version,
+        meta: { ...(body.meta as object), 'status.json': { version } },
+      }));
+      await signs('timestamp.json', (body) => ({
+        ...body,
+        version,
+        meta: { 'snapshot.json': { version } },
+      }));
+      studio.at += DAY;
+      assert.match(await says(studio.publish()), /an online key that was replaced/);
+      const asked: (string | null)[] = [];
+      const sure = async (left: string | null) => asked.push(left) > 0;
+      const { carried, kept, former } = await studio.publish({ repair: true, sure });
+      assert.deepStrictEqual([ids(carried), former], [['acme/gate'], false]);
+      assert.ok(kept.every(({ reason }) => reason === 'It harms acme/echo') && kept.length);
+      assert.match(String(asked[0]), /^2027-/);
+    });
+
+    test('of a replaced key only what is about this feed goes on, and once', async () => {
+      using studio = new Studio();
+      await begun(studio);
+      await decide(studio.folder, 'withdraw', ['acme/echo', '1'], { why: 'Harm' });
+      const { withdrawn } = await studio.folder.decisions();
+      const nothings = Array.from({ length: 4000 }, (_, index) => ({
+        ...{ sha256: digestOf(Buffer.from(`${index}`)), id: null, revision: null },
+        ...{ say: 'Nothing', at: '2027-01-10T08:00:00Z' },
+      }));
+      await studio.folder.decide((was) => ({
+        ...was,
+        withdrawn: [...withdrawn, ...withdrawn, ...nothings],
+      }));
+      studio.at += DAY;
+      await studio.publish();
+      await studio.folder.decide((was) => ({ ...was, withdrawn: [] }));
+      await renewKey(studio);
+      await studio.approve();
+      studio.at += DAY;
+      const { kept } = await studio.publish();
+      assert.deepStrictEqual(
+        kept.map(({ sha256 }) => sha256).sort(),
+        withdrawn.map(({ sha256 }) => sha256).sort(),
+      );
+    });
+
+    test('a withdrawal that a person ended stays ended, though that approval never went out itself', async () => {
+      using studio = new Studio();
+      await begun(studio);
+      await elsewhere(studio, 'withdraw', 'acme/echo');
+      const { kept } = await studio.publish();
+      await studio.approve(
+        null,
+        kept.map(({ sha256 }) => sha256),
+      );
+      await studio.add('acme/gate', 2);
+      await studio.approve();
+      studio.at += DAY;
+      assert.deepStrictEqual((await studio.publish()).kept, []);
+      // Said again since, it counts again.
+      await elsewhere(studio, 'withdraw', 'acme/echo');
+      assert.ok((await studio.publish()).kept.length);
+    });
   });
 
   test('a repair goes on with what was said there, and asks where nobody can tell any more', async () => {

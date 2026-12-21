@@ -577,6 +577,10 @@ async function run(): Promise<number> {
       say(
         `Approval ${out.approval} is out, with ${many(out.offered, 'package')}, until ${out.expires.slice(0, 10)}.`,
       );
+      if (out.isPutBack)
+        say(
+          '! Another word than the last was in use there: somebody put it back, or the last publishing broke off. This goes on from the last. Find out how that came.',
+        );
       const last = (await folder.approvals()).at(-1);
       for (const each of await waitingIn(folder, last ? policyOf(last).packages : {}))
         say(`waits for an approval: ${each}`);

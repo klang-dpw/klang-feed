@@ -15,10 +15,18 @@ import { areRoots, readRoot } from './root.ts';
 export interface PublishedNow {
   /** `timestamp`, `snapshot`, `targets` and `status`. */
   readonly roles: Roles;
-  readonly status: Status;
   /**
-   * Signed by an online key that the newest root replaced. It says what was withdrawn, for a person to look at. Its
-   * versions count for nothing: a key is replaced because a thief may have it, and Macs forget them with the key (§5.7).
+   * The last word: the newest status that lies there by the online key that counts now, whichever is in use. Whoever can
+   * write there can put an older one back, or one by a key they stole. Where there is none, the one in use.
+   */
+  readonly status: Status;
+  /** Whose the last word is: false where it is of a replaced key alone, and so for a person to look at. */
+  readonly isOurs: boolean;
+  /** Another one than the last word is in use. */
+  readonly isPutBack: boolean;
+  /**
+   * What is in use was signed by an online key that the newest root replaced. Its versions count for nothing: a key is
+   * replaced because a thief may have it, and Macs forget them with the key (§5.7).
    */
   readonly former: boolean;
 }
@@ -70,13 +78,16 @@ export async function publishedIn(
   const targets = await role('targets', approvers, versionIn(snapshot, 'targets'));
   const status = await role('status', daily, versionIn(snapshot, 'status'));
   const newest = daily.at(-1) as Holders;
+  const former = ![timestamp, snapshot, status].every((file) => isBy(file, newest));
+  const last = store ? await lastWordIn({ store, source }, { by: newest, signal: o.signal }) : null;
+  const isPutBack = !!last && (former || bodyOf(last.role).version > bodyOf(status).version);
   return {
     roles: new Map([
       ...[['timestamp', timestamp] as const, ['snapshot', snapshot] as const],
-      ...[['targets', targets] as const, ['status', status] as const],
+      ...[['targets', targets] as const, ['status', isPutBack ? last.role : status] as const],
     ]),
-    status: await statusBy(status, get),
-    former: ![timestamp, snapshot, status].every((file) => isBy(file, newest)),
+    status: isPutBack ? last.says : await statusBy(status, get),
+    ...{ former, isPutBack, isOurs: isPutBack || !former },
   };
 }
 async function hasMetadata(store: FeedStore): Promise<boolean> {
@@ -103,10 +114,18 @@ async function statusBy(
  * There may have been a newer one: whoever could change the place could take that away.
  */
 export async function statusLeftIn(
-  { store, source }: { readonly store: FeedStore; readonly source: FeedSource },
+  place: { readonly store: FeedStore; readonly source: FeedSource },
   o: { readonly roots: readonly Uint8Array[]; readonly signal: AbortSignal },
 ): Promise<Status | null> {
   const { online } = readRoot(o.roots.at(-1) as Uint8Array).keepers;
+  const by = { keys: [online], threshold: 1 };
+  return (await lastWordIn(place, { by, signal: o.signal }))?.says ?? null;
+}
+/** The newest status that lies there and that these holders signed, named by a timestamp or not. */
+async function lastWordIn(
+  { store, source }: { readonly store: FeedStore; readonly source: FeedSource },
+  o: { readonly by: Holders; readonly signal: AbortSignal },
+): Promise<{ readonly role: Uint8Array; readonly says: Status } | null> {
   const get = async (path: string, most: number) => {
     const got = await source.get(path, { most, signal: o.signal });
     return typeof got === 'string' ? null : got.bytes;
@@ -119,7 +138,9 @@ export async function statusLeftIn(
   for (const version of versions.sort((a, b) => b - a)) {
     try {
       const role = await get(`metadata/${version}.status.json`, mostOfRole('status'));
-      if (role && isBy(role, { keys: [online], threshold: 1 })) return await statusBy(role, get);
+      // An old one under a new name is no later word.
+      if (role && isBy(role, o.by) && bodyOf(role).version === version)
+        return { role, says: await statusBy(role, get) };
     } catch (error) {
       // One that is not whole says nothing, and the one before may.
       if (

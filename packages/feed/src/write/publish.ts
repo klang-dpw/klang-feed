@@ -39,6 +39,11 @@ export interface PublishOptions {
   readonly store: FeedStore;
   /** The same place, read: what is out now. */
   readonly source: FeedSource;
+  /**
+   * Every digest that a revision of this feed ever had. A replaced online key's withdrawal of any other is no word about
+   * this feed: a thief could fill the status with them until no later one fits.
+   */
+  readonly had?: ReadonlySet<string>;
   /** Goes on where what lies there isn't as this feed published it, or a replaced key signed it, as if nothing did. */
   readonly anew?: boolean;
   readonly at?: number;
@@ -65,16 +70,14 @@ export async function publish(o: PublishOptions): Promise<Published> {
   const release = await o.store.hold(signal);
   try {
     await clear(o, roots, signal);
-    const out = await publishedIn(o, { roots, signal })
-      .then((found) => (o.anew && found?.former ? null : found))
-      .catch((error: unknown) => {
-        if (o.anew && error instanceof Damaged) return null;
-        throw error;
-      });
+    const out = await publishedIn(o, { roots, signal }).catch((error: unknown) => {
+      if (o.anew && error instanceof Damaged) return null;
+      throw error;
+    });
     const { status, kept } = out
       ? after(out, {
           ...{ targets, policy: read('policy', policyBytes), status: o.status },
-          approvals: o.feed.approvals,
+          ...{ approvals: o.feed.approvals, anew: o.anew ?? false, had: o.had },
         })
       : { status: o.status, kept: [] };
     const online = await renew({
@@ -161,6 +164,8 @@ function after(
     readonly targets: Uint8Array;
     readonly policy: Policy;
     readonly approvals: ApprovedFeed['approvals'];
+    readonly anew: boolean;
+    readonly had: PublishOptions['had'];
   },
 ): { readonly status: PublishOptions['status']; readonly kept: Status['withdrawn'] } {
   const [was, now] = [out.roles.get('targets') as Uint8Array, next.targets].map(bodyOf) as [
@@ -175,10 +180,16 @@ function after(
     throw new NotWritten(`Approval ${was.version} is published already, and is newer than this.`);
   const isNext = now.version > was.version;
   // The approval names the newest online key, so nobody ever published it with another.
-  if (!isNext && out.former)
+  if (!isNext && out.former && !next.anew)
     throw new Damaged('What lies there was signed since, with an online key that was replaced.');
   const { status, policy } = next;
-  const { notWithdrawn = [] } = now['x-klang'] as { notWithdrawn?: readonly string[] };
+  // By every approval since the one that is out: one that never went out by itself was signed all the same.
+  const notWithdrawn = next.approvals
+    .map(bodyOf)
+    .filter(({ version }) => version > was.version)
+    .flatMap(
+      (each) => (each['x-klang'] as { notWithdrawn?: readonly string[] }).notWithdrawn ?? [],
+    );
   const missing = <T>(before: readonly T[], has: readonly T[], keyOf: (of: T) => string) => {
     const all = new Set(has.map(keyOf));
     return before.filter((each) => !all.has(keyOf(each)));
@@ -186,14 +197,19 @@ function after(
   const said = new Set([
     ...[...status.withdrawn, ...policy.withdrawn].map(({ sha256: digest }) => digest),
     // What was withdrawn after a person had said so of it is said anew.
-    ...(isNext ? notWithdrawn : []),
+    ...notWithdrawn,
   ]);
   // What was withdrawn meanwhile goes on, whoever knew of it, until a person signs that it was wrong: it only takes away,
   // and refusing to publish would hold back every later word too.
-  const kept = out.status.withdrawn.filter(({ sha256: digest }) => !said.has(digest));
-  const unfit = isNext
-    ? []
-    : missing(out.status.unfit, status.unfit, ({ id, revision }) => `${id} ${revision}`);
+  const kept = out.status.withdrawn.filter(({ sha256: digest }) => {
+    const isNews = !said.has(digest) && (out.isOurs || !next.had || next.had.has(digest));
+    said.add(digest);
+    return isNews;
+  });
+  const unfit =
+    isNext || !out.isOurs
+      ? []
+      : missing(out.status.unfit, status.unfit, ({ id, revision }) => `${id} ${revision}`);
   return {
     kept,
     status: {

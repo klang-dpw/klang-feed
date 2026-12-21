@@ -2,7 +2,7 @@
  * The pauses that are out and that a feed's folder doesn't know of: somebody paused that elsewhere, and what they wrote
  * isn't here yet. Publishing goes on with them, and `recover` writes them down.
  */
-import type { Status } from '@klang-feed/feed';
+import { PLACES, type Status } from '@klang-feed/feed';
 import { BY_VALIDATION, type Decisions } from './documents.ts';
 
 export type Pause = Status['paused'][number];
@@ -11,6 +11,14 @@ export type Pause = Status['paused'][number];
 export const begunBy = <T extends Pause>(pause: T, at: string): T =>
   pause.since > at ? { ...pause, since: at } : pause;
 
+/** What is paused there, each place of a revision once: whoever stole a key could fill a status with one of them. */
+export const oncePerPlace = (paused: readonly Pause[]): Pause[] => [
+  ...new Map(
+    paused
+      .filter(({ way }) => PLACES.some((place) => place === way))
+      .map((each) => [`${each.id} ${each.revision} ${each.way}`, each] as const),
+  ).values(),
+];
 export const isByValidation = ({ reason }: Pause): boolean => reason.startsWith(BY_VALIDATION);
 const isOf = (one: { id: string; revision: number }, { id, revision }: Pause) =>
   one.id === id && one.revision === revision;

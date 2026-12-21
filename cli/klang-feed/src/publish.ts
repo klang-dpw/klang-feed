@@ -21,9 +21,9 @@ import { again, notWithdrawnIn } from './approve.ts';
 import { bring } from './bring.ts';
 import { BY_VALIDATION } from './documents.ts';
 import { type Approval, type FeedFolder, Wrong } from './folder.ts';
-import { type Made, picturesOf } from './made.ts';
+import { digestsOf, type Made, make, picturesOf } from './made.ts';
 import { policyOf, signedSoFar } from './offer.ts';
-import { begunBy, isByValidation, isResumed, unknownIn } from './pauses.ts';
+import { begunBy, isByValidation, isResumed, oncePerPlace, unknownIn } from './pauses.ts';
 import type { Reports } from './validate/index.ts';
 import { pausesOf, staysPaused } from './validate/report.ts';
 import type { Web } from './validate/web.ts';
@@ -40,11 +40,22 @@ interface Out {
 }
 async function outAt(
   o: Pick<Parameters<typeof publishTo>[1], 'store' | 'source' | 'repair' | 'sure'>,
-  of: { readonly roots: readonly Uint8Array[]; readonly signal: AbortSignal },
+  of: {
+    readonly roots: readonly Uint8Array[];
+    readonly approval: number;
+    readonly signal: AbortSignal;
+  },
 ): Promise<Out | null> {
   try {
     const whole = await publishedIn(o, of);
-    return whole && { status: whole.status, whole };
+    // This approval was only ever published with the key that counts: whoever has the old one wrote there since, and may
+    // have taken our last word away.
+    const isTheirs =
+      whole?.former && bodyOf(whole.roles.get('targets') as Uint8Array).version === of.approval;
+    if (isTheirs && o.repair && !(await o.sure?.(whole.isOurs ? whole.status.at : null)))
+      throw new Wrong('Nothing was published.');
+    const paused = oncePerPlace(whole?.status.paused ?? []);
+    return whole && { status: { ...whole.status, paused }, whole };
   } catch (error) {
     if (!o.repair || !(error instanceof Damaged)) throw error;
   }
@@ -115,13 +126,22 @@ export async function publishTo(
     readonly at?: number;
     readonly signal?: AbortSignal;
   },
-): Promise<Published & { readonly carried: Status['paused']; readonly former: boolean }> {
+): Promise<
+  Published & {
+    /** Paused there, and not in this folder. */
+    readonly carried: Status['paused'];
+    /** The last word there was of an online key that was replaced. */
+    readonly former: boolean;
+    /** Another one than the last word was in use there. */
+    readonly isPutBack: boolean;
+  }
+> {
   const [roots, approvals] = await Promise.all([folder.roots(), folder.approvals()]);
   const approval = approvals.at(-1);
   if (!approval) throw new Wrong('Nobody has approved this feed yet: “klang-feed approve”.');
   const signal = o.signal ?? new AbortController().signal;
   const roles = signedSoFar(approvals);
-  const out = await outAt(o, { roots, signal });
+  const out = await outAt(o, { roots, approval: approval.number, signal });
   const { packages } = policyOf(approval);
   const decisions = await folder.decisions();
   const now = `${new Date(o.at ?? Date.now()).toISOString().slice(0, 19)}Z`;
@@ -160,9 +180,11 @@ export async function publishTo(
         ...withLeft(status, out && !out.whole ? out.status : null, approval),
       },
       anew: o.repair ?? false,
+      ...(out?.whole?.isOurs === false ? { had: await hadIn(folder, roles) } : {}),
       ...(o.at === undefined ? {} : { at: o.at }),
     });
-    return { ...published, carried, former: out?.whole?.former ?? false };
+    const { isOurs = true, isPutBack = false } = out?.whole ?? {};
+    return { ...published, carried, former: !isOurs, isPutBack };
   } finally {
     await leaveFolder(work);
   }
@@ -188,8 +210,25 @@ function withLeft(
     unfit: [...unfit, ...left.unfit.filter((each) => !known(each))],
   };
 }
+/** Every digest that somebody could withdraw of what this feed has, or ever signed. */
+async function hadIn(
+  folder: FeedFolder,
+  roles: ReadonlyMap<string, Uint8Array>,
+): Promise<ReadonlySet<string>> {
+  const revisions = await Promise.all(
+    (await folder.revisions()).map((each) => make(folder, each).catch(() => null)),
+  );
+  const signed = [...roles.values()].flatMap(targetsOf).flatMap(([, { hashes, custom }]) => {
+    const { manifest } = (custom?.klang ?? {}) as { readonly manifest?: string };
+    return [hashes.sha256, ...(manifest ? [manifest] : [])];
+  });
+  return new Set([...signed, ...revisions.flatMap((made) => (made ? digestsOf(made) : []))]);
+}
 type Contents = Pick<ApprovedFeed, 'documents' | 'files'>;
-type Targets = Record<string, { length: number; hashes: { sha256: string } }>;
+type Targets = Record<
+  string,
+  { length: number; hashes: { sha256: string }; custom?: { klang?: unknown } }
+>;
 const targetsOf = (role: Uint8Array) =>
   Object.entries((bodyOf(role) as unknown as { targets?: Targets }).targets ?? {});
 
