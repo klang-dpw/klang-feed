@@ -84,6 +84,9 @@ files like this:
 - **A data folder** is the folder, no more inside a bundle than a bundle is, whose path is the way's `from` or ends in `/` and it, part for part in NFC. Found more
   than once, all must hold the same files by the same paths and digests, else the way fails. A link in it is left out; its regular
   files are placed below `to`, each by its own digest, leaving out `.DS_Store`.
+- **The same package** is one whose receipt has the same `from.feed` and the same `from.id`, and `from.feed` isn't null: a
+  sent file's id is only its sender's claim. **A plugin an act replaces** is the same package's, or another the person
+  said yes to replacing.
 - **Nothing of the person's is overwritten.** A file that lies already at a data file's place is replaced only where the
   receipt of a plugin this act replaces lists it, without `wasHere`, and its digest is still the one recorded. Any other
   stays as it is, and the new receipt doesn't list it (or lists it with `wasHere`, where it is the same file).

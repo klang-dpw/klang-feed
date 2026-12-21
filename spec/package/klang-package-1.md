@@ -337,13 +337,13 @@ package still shows its page. The steps, in this order, over the parsed manifest
 **The words of a way**, in the order they are looked for: `how`; each word of `requires` (version 1 defines none);
 for
 `source`, `recipe.system`; for `ready-made`, `permission.basis`, then `permission.source.archive`; for each file in turn its `archive`,
-then, in a way without a
-`permission`, its `url` where that is a string of another form or length than the addresses the reader fetches from
+then, in a way whose `permission` is no
+object, its `url` where that is a string of another form or length than the addresses the reader fetches from
 (§3.9); the words `another processor` where step 4
 dropped every file; each signing `level`, except of a bundle left out; each `data.to` in a place this version doesn't
 have (step 1).
 
-**In a way with a `permission`** such a `url` reads as `null` instead, and isn't named: the file may still come from the
+**In a way `ready-made` whose `permission` is an object**, whatever it holds, such a `url` reads as `null` instead, and isn't named: the file may still come from the
 package or a feed, whatever hosts a reader knows.
 
 **What was left out is a list** of `<what>:<word>` in the order of the steps, and within a step in the manifest's
@@ -368,7 +368,8 @@ What version 1 is written with. Raising one is not a new version: a reader's own
 | A file of a way | 2,000,000,000 bytes |
 | Text and list lengths | as §3 gives them |
 
-A writer also refuses: a plugin with no `kind`; a field of version 1 it would drop when reading. It carries a plugin
+A writer also refuses: a plugin with no `kind`; a field of version 1 it would drop when reading; a file's `url` that no
+reader need fetch from (§3.9), unless it is told to write for readers that do. It carries a plugin
 file only where the way naming it has a `permission`.
 
 ## 6 · Checks and problems

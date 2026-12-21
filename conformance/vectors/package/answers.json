@@ -565,6 +565,11 @@
     ]
   },
   {
+    "file": "permission-empty.klang-package",
+    "says": "A permission that says nothing, and an address no reader need know",
+    "refused": "manifest"
+  },
+  {
     "file": "url-no-address.klang-package",
     "says": "A file's address that is none",
     "digest": "718588dff1211d2390f71d830938da029e86dad11751bc6e0bcc37b05c57706a",

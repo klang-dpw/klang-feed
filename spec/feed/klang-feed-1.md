@@ -334,7 +334,8 @@ A failure of the network is no answer about the feed: a reader says that it coul
 ## 7 · More than one feed
 
 A reader MAY read many feeds, each with its own trust store, known by its identity (§1.3). A feed added by a person is
-vouched for by that person. Packages from one feed never update packages from another.
+vouched for by that person. Packages from one feed never update packages from another: what one feed
+placed, another feed's package or a sent file replaces only after the person said yes, also where the ids are the same.
 
 ## History
 

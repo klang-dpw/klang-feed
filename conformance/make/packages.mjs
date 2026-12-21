@@ -203,6 +203,7 @@ wrong('path-too-long.klang-package', 'A path of 513 characters', (m) => { folder
 later('climbing-url.klang-package', 'A GitHub address that climbs: not one a reader fetches from', (m) => { way(m).files[0].url = 'https://github.com/example/gate/releases/download/%2E%2e/gate.zip'; }, ['way:https://github.com/example/gate/releases/download/%2E%2e/gate.zip']);
 const long = `https://github.com/example/gate/releases/download/v1/${'g'.repeat(2000)}.zip`;
 later('url-too-long.klang-package', 'A GitHub address over 2,048 characters', (m) => { way(m).files[0].url = long; }, [`way:${long.slice(0, 80)}`]);
+wrong('permission-empty.klang-package', 'A permission that says nothing, and an address no reader need know', (m) => { way(m).permission = {}; way(m).files[0].url = 'https://files.example.org/gate.zip'; });
 later('url-no-address.klang-package', 'A file\'s address that is none', (m) => { way(m).files[0].url = 'by post'; }, ['way:by post']);
 {
   const m = installing(readyMade({ permission: { basis: 'own', reference: null, source: null } })); way(m).files[0].url = 'https://files.example.org/gate.zip';

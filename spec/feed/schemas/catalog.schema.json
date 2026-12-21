@@ -31,7 +31,22 @@
           },
           "manifest": {
             "type": "object",
-            "description": "A klang-package manifest (../../package/klang-package-1.schema.json), the revision offered"
+            "description": "A klang-package manifest (../../package/klang-package-1.schema.json), the revision offered",
+            "required": [
+              "id",
+              "revision"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?/[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000000000
+              }
+            }
           }
         }
       }

@@ -114,7 +114,7 @@ function leaveOut(m) {
     if ('files' in w) w.files = onlyKnown(w.files);
     if ('signing' in w) { w.signing = onlyKnown(w.signing); if (isArr(w.signing)) w.signing = w.signing.filter((s) => !gone.has(s?.bundle)); }
     // Where the file may be passed on, an address this reader doesn't fetch from is none, and no loss.
-    if (w.how === 'ready-made' && isObj(w.permission) && Object.keys(w.permission).length)
+    if (w.how === 'ready-made' && isObj(w.permission))
       for (const f of items(w.files)) if (typeof f.url === 'string' && !fetchesFrom(f.url)) f.url = null;
     const permission = w.how === 'ready-made' && isObj(w.permission) ? w.permission : {};
     const words = [

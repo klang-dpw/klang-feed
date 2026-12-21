@@ -526,6 +526,9 @@ vector('offered-custom', 'A package whose target names another manifest than the
 vector('catalog-twice', 'A catalog that holds a package twice', (c) => {
   c.feed(); const cat = catalogOf(BASIC); cat.packages.push(cat.packages[0]); basic(c, { catalog: cat }); c.step(c.serve(), 'offered', { refused: 'malformed' });
 });
+vector('catalog-nameless', 'A catalog that holds a manifest without an id', (c) => {
+  c.feed(); const cat = catalogOf(BASIC); cat.packages.push({ digest: '0'.repeat(64), manifest: { revision: 1 } }); basic(c, { catalog: cat }); c.step(c.serve(), 'offered', { refused: 'malformed' });
+});
 vector('catalog-part', 'A first catalog part that calls itself the second', (c) => {
   c.feed(); basic(c, { catalog: { ...catalogOf(BASIC), part: 2 } }); c.step(c.serve(), 'offered', { refused: 'malformed' });
 });
