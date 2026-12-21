@@ -95,6 +95,8 @@ export interface View {
   readonly statusFault: unknown;
   offered(): Promise<readonly Offered[]>;
   policy(): Promise<Policy>;
+  /** Whether the policy, or any status since this approval, withdraws one of these digests. */
+  isWithdrawn(digests: readonly string[]): Promise<boolean>;
   /** What is signed of a plugin's file; null: nothing. */
   lookup(path: string): Promise<TargetInfo | null>;
   /** A plugin's file onto the disk, checked. */
@@ -247,6 +249,7 @@ async function refreshed(
     status: status.said && { at: status.said.at },
     statusFault: status.fault,
     policy,
+    isWithdrawn,
     lookup,
     async fetch(path, into) {
       const info = await lookup(path);

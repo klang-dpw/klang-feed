@@ -1,0 +1,16 @@
+/** Why a plugin's files are not used: they are not what their package says, or nobody could say what they are. */
+export class ContentsProblem extends Error {
+  readonly kind:
+    | 'missing'
+    | 'differs'
+    | 'link'
+    | 'no-digest'
+    | 'too-large'
+    | 'licence'
+    | 'unopened';
+  constructor(kind: ContentsProblem['kind'], message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'ContentsProblem';
+    this.kind = kind;
+  }
+}

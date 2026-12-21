@@ -6,7 +6,14 @@ import { FeedProblem, folderSource, folderTrust, openFeed } from '@klang-feed/fe
 
 export function open({ trust, root, floor = null, built = 0 }) {
   async function step({ served, now, action, path, ...ask }) {
-    const feed = openFeed({ root, source: folderSource(served), trust: folderTrust(trust), floor, built, clock: () => now });
+    const feed = openFeed({
+      root,
+      source: folderSource(served),
+      trust: folderTrust(trust),
+      floor,
+      built,
+      clock: () => now,
+    });
     const work = mkdtempSync(join(tmpdir(), 'klang-feed-got-'));
     try {
       return await feed.read(async (view) => {
@@ -17,7 +24,10 @@ export function open({ trust, root, floor = null, built = 0 }) {
           return info ? { found: true, sha256: info.sha256 } : { found: false };
         }
         if (action === 'offered')
-          return { offered: (await view.offered()).map((each) => each.manifest.id), status: view.status ? 'current' : 'unknown' };
+          return {
+            offered: (await view.offered()).map((each) => each.manifest.id),
+            status: view.status ? 'current' : 'unknown',
+          };
         const allowed = await view.allow({ processor: 'arm64', ...ask }, work);
         return { ok: true, sha256: /([0-9a-f]{64})\.klang-package$/.exec(allowed.package)[1] };
       });

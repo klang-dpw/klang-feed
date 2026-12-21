@@ -1,6 +1,5 @@
 /** Writing a klang-feed/1 feed: keys, roots, approvals, the daily roles, and publishing. */
 
-export { filePath, mediaPath, packagePath } from '../form.ts';
 export { type ApprovalPlan, type Composed, composeApproval, type PluginFile } from './approval.ts';
 export {
   type KeyKind,

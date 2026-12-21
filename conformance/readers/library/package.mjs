@@ -6,7 +6,11 @@ export async function read(bytes) {
     const opened = await openPackage(inMemory(new Uint8Array(bytes)), SUMS);
     // A carried file is checked as it is read: read it all.
     for (const carried of opened.carried) for await (const _ of carried.parts());
-    return { ok: true, digest: opened.digest, left: opened.left.map(({ what, word }) => `${what}:${word}`) };
+    return {
+      ok: true,
+      digest: opened.digest,
+      left: opened.left.map(({ what, word }) => `${what}:${word}`),
+    };
   } catch (error) {
     if (error instanceof PackageProblem) return { refused: error.reason };
     throw error;

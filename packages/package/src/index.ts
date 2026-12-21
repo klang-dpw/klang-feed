@@ -16,4 +16,12 @@ export {
 } from './manifest.ts';
 export { componentKey, type Format, isNativeId } from './native-id.ts';
 export { checkPackage, SUMS, takeOut, withPackage, writePackage } from './node.ts';
+export {
+  type Architecture,
+  bundlePlace,
+  type PackageBundle,
+  type PackageFile,
+  type Placing,
+  placingOf,
+} from './placing.ts';
 export { PackageProblem } from './problem.ts';

@@ -12,7 +12,7 @@ import {
 } from '@klang-feed/package';
 import { ONE, PICTURE } from '../../package/test/examples.ts';
 import { sha256 } from '../src/form.ts';
-import { folderSource, type Policy, type Status } from '../src/index.ts';
+import { folderSource, type Policy, packagePath, type Status } from '../src/index.ts';
 import {
   type ApprovedFeed,
   bodyOf,
@@ -22,7 +22,6 @@ import {
   type Keepers,
   makeKey,
   type PluginFile,
-  packagePath,
   pemSigner,
   publish,
   type Signer,

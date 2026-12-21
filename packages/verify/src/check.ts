@@ -1,0 +1,146 @@
+/**
+ * Checking a Mac (klang-receipt/4 §4): what an installer placed, against the disk, the feed it came from, and the
+ * maker's own files. It places, changes and removes nothing.
+ */
+import { randomUUID } from 'node:crypto';
+import { lstat, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { packagePath, type View } from '@klang-feed/feed';
+import {
+  type Architecture,
+  type OpenedPackage,
+  type PackageFile,
+  placingOf,
+  withPackage,
+} from '@klang-feed/package';
+import { bundleDigest, fileDigest } from './bundle.ts';
+import { takeContents } from './contents.ts';
+import { openFiles } from './open.ts';
+import { ContentsProblem } from './problem.ts';
+import type { Item, Receipt } from './receipt.ts';
+
+/** The person's folders the items lie below. */
+export interface Places {
+  /** `Library/Audio/Plug-Ins` */
+  readonly plugins: string;
+  /** `Library` */
+  readonly library: string;
+}
+/** One item where it lies now. */
+export interface OnDisk {
+  readonly item: Item;
+  readonly state: 'same' | 'changed' | 'gone';
+}
+/** Step 1: whether everything is still what was placed. */
+export async function checkItems(receipt: Receipt, places: Places): Promise<OnDisk[]> {
+  return Promise.all(
+    receipt.items.map(async (item) => {
+      const at = join(places[item.root], item.place);
+      const is = await lstat(at).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+        throw error;
+      });
+      if (!is) return { item, state: 'gone' as const };
+      const digest = await digestAt(item, at, is.isDirectory());
+      return { item, state: digest === item.sha256 ? ('same' as const) : ('changed' as const) };
+    }),
+  );
+}
+async function digestAt(item: Item, at: string, folder: boolean): Promise<string | null> {
+  if (folder !== (item.root === 'plugins')) return null;
+  try {
+    return await (folder ? bundleDigest(at) : fileDigest(at));
+  } catch (error) {
+    // What has no digest is not what was placed, which had one.
+    if (error instanceof ContentsProblem) return null;
+    throw error;
+  }
+}
+
+/** Step 2: what the feed says of it today. */
+export type InFeed =
+  | { readonly state: 'offered' | 'earlier' | 'withdrawn' }
+  /** The feed names another package there, or none. */
+  | { readonly state: 'unknown' };
+export async function checkFeed(receipt: Receipt, view: View): Promise<InFeed> {
+  const { id, revision, digest } = receipt.from;
+  const { packages } = await view.policy();
+  const info = await view.lookup(packagePath(id, revision));
+  if (await view.isWithdrawn([digest, ...(info ? [info.sha256] : []), ...receipt.of]))
+    return { state: 'withdrawn' };
+  const says = (info?.custom.klang ?? {}) as { manifest?: unknown };
+  const entry = Object.hasOwn(packages, id) ? packages[id] : undefined;
+  if (says.manifest !== digest || !entry) return { state: 'unknown' };
+  if (entry.offered === revision) return { state: 'offered' };
+  return { state: entry.earlier.includes(revision) ? 'earlier' : 'unknown' };
+}
+
+/** Step 3: whether each item is one the package's own files give for that place. */
+export interface FromMaker {
+  readonly item: Item;
+  readonly state: 'made of its files' | 'not of its files' | 'built here';
+}
+export async function checkMade(
+  receipt: Receipt,
+  o: {
+    /** The package file, on disk. */
+    readonly package: string;
+    /** A file the package names, brought and checked by its digest. */
+    readonly bring: (file: PackageFile) => Promise<string>;
+    /** An empty folder to work in. */
+    readonly work: string;
+    readonly signal?: AbortSignal;
+  },
+): Promise<FromMaker[]> {
+  return withPackage(o.package, async (opened) => {
+    if (opened.digest !== receipt.from.digest)
+      throw new Error('This is not the package the receipt names.');
+    const { manifest } = opened;
+    const all = (state: FromMaker['state']) => receipt.items.map((item) => ({ item, state }));
+    const placing = usedBy(receipt, opened);
+    if (!placing)
+      return all(
+        manifest.install.some(({ how }) => how === 'source') ? 'built here' : 'not of its files',
+      );
+    const into = join(o.work, randomUUID());
+    try {
+      const files = await Promise.all(
+        placing.files.map(async (file) => ({ path: await o.bring(file), archive: file.archive })),
+      );
+      const { signal } = o;
+      const folders = await openFiles(files, into, {
+        signal,
+        licence: manifest.licence.mustAccept,
+      });
+      const ready = await takeContents(placing, manifest.contents, folders);
+      const made = new Map(ready.map((each) => [`${each.root}/${each.place}`, each.sha256]));
+      return receipt.items.map((item) => ({
+        item,
+        state:
+          made.get(`${item.root}/${item.place}`) === item.sha256
+            ? 'made of its files'
+            : 'not of its files',
+      }));
+    } finally {
+      await rm(into, { recursive: true, force: true });
+    }
+  });
+}
+/** The way whose files the receipt says it was placed from. */
+function usedBy(receipt: Receipt, { manifest }: OpenedPackage) {
+  for (const way of manifest.install)
+    for (const architecture of ['arm64', 'x86_64'] satisfies Architecture[]) {
+      const placing = placingOf(manifest, way, architecture);
+      if (
+        placing &&
+        same(
+          placing.files.map(({ sha256 }) => sha256),
+          receipt.of,
+        )
+      )
+        return placing;
+    }
+  return null;
+}
+const same = (a: readonly string[], b: readonly string[]) =>
+  JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());

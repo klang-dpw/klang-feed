@@ -12,6 +12,7 @@ export {
   type Place,
   type View,
 } from './feed.ts';
+export { filePath, mediaPath, packagePath } from './form.ts';
 export type * from './interfaces.ts';
 export { FeedProblem, KINDS, type Kind } from './problem.ts';
 export { folderSource, httpsSource } from './sources.ts';
