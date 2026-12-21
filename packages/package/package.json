@@ -1,0 +1,10 @@
+{
+  "name": "@klang-feed/package",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Reads, checks and writes a klang-package/1 file",
+  "exports": { ".": { "source": "./src/index.ts", "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "files": ["dist"],
+  "dependencies": { "zod": "4.6.7" }
+}

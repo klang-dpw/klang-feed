@@ -2,7 +2,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { digest, lines } from '../readers/bundle-digest.mjs';
+import { digest, lines } from '../readers/reference/bundle.mjs';
 import { plant } from './trees.mjs';
 
 const OUT = join(import.meta.dirname, '..', 'vectors', 'bundle-digest');

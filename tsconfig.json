@@ -1,0 +1,1 @@
+{ "files": [], "references": [{ "path": "packages/package" }, { "path": "packages/feed" }, { "path": "packages/verify" }] }

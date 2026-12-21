@@ -1,5 +1,5 @@
 // Runs readers against the conformance vectors and prints PASS or FAIL per vector.
-//   node conformance/run.mjs [feed|package|bundle] [--package-reader <module>]
+//   node conformance/run.mjs [feed|package|bundle] [--readers library|reference] [--package-reader <module>]
 // A reader is a module: feed readers export open({ trust, root, floor, built }) -> { step(...) }; package readers export
 // read(bytes) -> { ok, digest, left } | { refused }; bundle readers export digest(folder) -> hex.
 import { deepStrictEqual } from 'node:assert/strict';
@@ -14,11 +14,13 @@ const only = args.find((a) => !a.startsWith('--') && !args[args.indexOf(a) - 1]?
 const option = (name, fallback) => { const i = args.indexOf(name); return i >= 0 ? resolve(args[i + 1]) : fallback; };
 /** What a step asks: everything it says but where, when and what to answer. */
 const asked = ({ serve, at, expect, ...rest }) => rest;
+/** `--readers library` (the packages, built) or `reference` (the readers written from the text alone). */
+const ours = (kind) => join(import.meta.dirname, 'readers', args[args.indexOf('--readers') + 1] === 'library' && args.includes('--readers') ? 'library' : 'reference', `${kind}.mjs`);
 let failed = 0, passed = 0;
 const report = (name, problem) => { if (problem) { failed++; console.log(`FAIL  ${name}  — ${problem}`); } else { passed++; console.log(`PASS  ${name}`); } };
 
 if (!only || only === 'feed') {
-  const reader = await import(pathToFileURL(option('--feed-reader', join(import.meta.dirname, 'readers', 'feed.mjs'))).href);
+  const reader = await import(pathToFileURL(option('--feed-reader', ours('feed'))).href);
   for (const name of readdirSync(join(VECTORS, 'feed')).sort()) {
     const dir = join(VECTORS, 'feed', name);
     const vector = JSON.parse(readFileSync(join(dir, 'vector.json'), 'utf8'));
@@ -35,7 +37,7 @@ if (!only || only === 'feed') {
 }
 
 if ((!only || only === 'package') && existsSync(join(VECTORS, 'package'))) {
-  const reader = await import(pathToFileURL(option('--package-reader', join(import.meta.dirname, 'readers', 'package.mjs'))).href);
+  const reader = await import(pathToFileURL(option('--package-reader', ours('package'))).href);
   const answers = JSON.parse(readFileSync(join(VECTORS, 'package', 'answers.json'), 'utf8'));
   for (const a of answers) {
     const got = await reader.read(readFileSync(join(VECTORS, 'package', a.file)));
@@ -47,7 +49,7 @@ if ((!only || only === 'package') && existsSync(join(VECTORS, 'package'))) {
 }
 
 if ((!only || only === 'bundle') && existsSync(join(VECTORS, 'bundle-digest'))) {
-  const reader = await import(pathToFileURL(option('--bundle-reader', join(import.meta.dirname, 'readers', 'bundle-digest.mjs'))).href);
+  const reader = await import(pathToFileURL(option('--bundle-reader', ours('bundle'))).href);
   const make = await import(pathToFileURL(join(import.meta.dirname, 'make', 'trees.mjs')).href);
   for (const name of readdirSync(join(VECTORS, 'bundle-digest')).sort()) {
     const vector = JSON.parse(readFileSync(join(VECTORS, 'bundle-digest', name), 'utf8'));

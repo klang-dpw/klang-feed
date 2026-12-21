@@ -24,7 +24,7 @@ const FORBIDDEN_TOP = /^(status|packages|media|files)\//;
 const ID = '[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?';
 /** §3.2: the paths of a plugin's files; a digest in the name is the file's own. */
 const PLUGIN_FILE = new RegExp(`^(?:packages/${ID}/${ID}/[1-9]\\d{0,9}\\.klang-package|(?:media|files)/${ID}/${ID}/([0-9a-f]{64})\\.[a-z0-9]{1,8})$`);
-const schema = (name) => JSON.parse(readFileSync(join(import.meta.dirname, '../../spec/feed/schemas', `${name}.schema.json`), 'utf8'));
+const schema = (name) => JSON.parse(readFileSync(join(import.meta.dirname, '../../../spec/feed/schemas', `${name}.schema.json`), 'utf8'));
 const SCHEMAS = { catalog: schema('catalog'), policy: schema('policy'), bins: schema('bins'), status: schema('status') };
 
 /** A refusal of this specification, by kind; it survives tuf-js wrapping it in its own errors' messages. */

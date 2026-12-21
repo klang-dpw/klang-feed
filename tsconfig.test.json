@@ -1,0 +1,1 @@
+{"extends": "./tsconfig.base.json", "compilerOptions": {"noEmit": true, "composite": false, "customConditions": ["source"], "allowImportingTsExtensions": true, "rewriteRelativeImportExtensions": false}, "include": ["packages/*/test", "packages/*/src", "cli/*/test", "cli/*/src"]}

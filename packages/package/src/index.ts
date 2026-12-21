@@ -1,0 +1,19 @@
+/** klang-package/1 (spec/package/klang-package-1.md): read, checked and written. */
+export type { Source, Sums } from './archive.ts';
+export { canonical } from './canonical.ts';
+export { type Contents, inMemory, type OpenedPackage, openPackage, pack } from './file.ts';
+export {
+  isAddress,
+  type KlangPackage,
+  type Left,
+  manifestSchema,
+  onDisk,
+  type ReadManifest,
+  type ReadyMade,
+  readManifest,
+  readManifestSchema,
+  writeManifest,
+} from './manifest.ts';
+export { componentKey, type Format, isNativeId } from './native-id.ts';
+export { checkPackage, SUMS, takeOut, withPackage, writePackage } from './node.ts';
+export { PackageProblem } from './problem.ts';

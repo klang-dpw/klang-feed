@@ -2,15 +2,25 @@
   "name": "klang-feed",
   "private": true,
   "type": "module",
-  "description": "The open foundation of Klang's plugin feeds: specifications, conformance vectors, and (from F3) libraries and tools.",
+  "description": "The open foundation of Klang's plugin feeds: specifications, conformance vectors, libraries and tools.",
+  "workspaces": [
+    "packages/*",
+    "cli/*"
+  ],
   "scripts": {
+    "build": "tsc -b",
+    "check": "npm run -s typecheck && biome check . && npm test && npm run -s conformance",
+    "test": "node --conditions=source --test 'packages/*/test/*.test.ts' 'cli/*/test/*.test.ts'",
+    "conformance": "node conformance/run.mjs",
     "vectors": "node conformance/make/all.mjs",
-    "conformance": "node conformance/run.mjs"
+    "typecheck": "tsc -b && tsc -p tsconfig.test.json"
   },
   "devDependencies": {
-    "@tufjs/canonical-json": "2.0.0",
-    "@tufjs/models": "5.0.3",
-    "tuf-js": "6.0.3"
+    "@biomejs/biome": "2.6.10",
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
   },
-  "engines": { "node": ">=24" }
+  "engines": {
+    "node": ">=24"
+  }
 }

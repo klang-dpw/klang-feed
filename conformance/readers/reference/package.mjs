@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { strip, valid } from './schema.mjs';
 
-const SCHEMA = JSON.parse(readFileSync(join(import.meta.dirname, '../../spec/package/klang-package-1.reader.schema.json'), 'utf8'));
+const SCHEMA = JSON.parse(readFileSync(join(import.meta.dirname, '../../../spec/package/klang-package-1.reader.schema.json'), 'utf8'));
 class Refuse extends Error { constructor(kind, why) { super(`${kind}: ${why}`); this.kind = kind; } }
 const no = (kind, why) => { throw new Refuse(kind, why); };
 const sha = (b) => createHash('sha256').update(b).digest('hex');
