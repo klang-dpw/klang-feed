@@ -7,11 +7,11 @@ import { measure, signingOf } from '@klang-feed/verify';
 import { digestOf, ONE } from '../../../packages/package/test/examples.ts';
 import { TestHost } from '../src/host.ts';
 
-const root = join(import.meta.dirname, '../../../host');
+export const root = join(import.meta.dirname, '../../../host');
 export const host = new TestHost(join(root, 'build/klang-test-host'), 20_000);
 export const makeFixture = (): void =>
   void execFileSync('/usr/bin/make', ['-s', '-C', root], { stdio: 'pipe' });
-/** `bundle`: `build/Fixture.clap`, or `build/next/Fixture.clap`, the version after it. */
+/** `bundle`, in the host's folder: `build/Fixture.clap`, or `build/next/Fixture.clap`, the version after it. */
 export function fixtureZip(bundle: string, into: string): string {
   execFileSync('/usr/bin/ditto', ['-c', '-k', '--keepParent', join(root, bundle), into]);
   return into;

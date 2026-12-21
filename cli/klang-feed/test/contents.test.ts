@@ -11,6 +11,7 @@ import { digestOf, ONE } from '../../../packages/package/test/examples.ts';
 import { add } from '../src/add.ts';
 import { contents } from '../src/validate/contents.ts';
 import { Reports, validate } from '../src/validate/index.ts';
+import { makeFixture, root } from './fixture.ts';
 import { Studio } from './studio.ts';
 
 const top = mkdtempSync(join(tmpdir(), 'klang-level-4-'));
@@ -138,6 +139,49 @@ test('code for one kind of Mac is not said to be for both, and a plug-in nobody 
   const all = (await found(naming(zipOf(other, 'other')), zipOf(other, 'other2'))).join('\n');
   assert.match(all, /bundle\.platform .*: no code for Apple silicon/);
   assert.match(all, /bundle\.more null: the download also holds Second\.vst3/);
+});
+
+test('the files for two kinds of Mac are each held against what the package says', async () => {
+  // macOS's own programs are for no Apple silicon that a plug-in is made for.
+  makeFixture();
+  const universal = join(root, 'build/alone/Fixture.clap/Contents/MacOS/Fixture');
+  const thin = (kind: 'arm64' | 'x86_64', version: string) => {
+    const at = join(top, kind);
+    cpSync(files, at, { recursive: true });
+    const program = join(at, NAME, 'Contents/MacOS/gate');
+    execFileSync('/usr/bin/lipo', [universal, '-thin', kind, '-output', program]);
+    writeFileSync(join(at, NAME, 'Contents/Info.plist'), LIST.replace('1.2.0', version));
+    execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', join(at, NAME)], {
+      stdio: 'pipe',
+    });
+    return zipOf(at, kind);
+  };
+  const [arm, intel] = [thin('arm64', '9.9.9'), thin('x86_64', '1.2.0')];
+  const manifest = naming(zip, (of) => {
+    const [file] = wayOf(of).files;
+    Object.assign(wayOf(of), {
+      files: (
+        [
+          [arm, 'arm64'],
+          [intel, 'x86_64'],
+        ] as const
+      ).map(([path, kind]) => ({
+        ...{ ...file, for: [kind], sha256: digestOf(readFileSync(path)) },
+        bytes: readFileSync(path).length,
+      })),
+    });
+  });
+  const work = mkdtempSync(join(top, 'work-'));
+  const looks = await contents({
+    manifest,
+    work,
+    bring: async ({ for: [kind] }) => (kind === 'arm64' ? arm : intel),
+  });
+  const version = looks.filter(({ about }) => about?.endsWith(', version'));
+  assert.deepStrictEqual(
+    version.map(({ saw, found }) => [saw, found]),
+    [['wrong', '9.9.9']],
+  );
 });
 
 test('what cannot be opened, or leads out of its bundle, is told and nothing more is asked of it', async () => {

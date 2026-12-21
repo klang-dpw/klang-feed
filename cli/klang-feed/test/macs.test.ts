@@ -7,8 +7,10 @@ import type { KlangPackage } from '@klang-feed/package';
 import { add } from '../src/add.ts';
 import { doubtsOf } from '../src/doubt.ts';
 import { fitnessOf } from '../src/fit.ts';
+import type { Approval } from '../src/folder.ts';
 import type { TestHost } from '../src/host.ts';
 import { make } from '../src/made.ts';
+import { beforeOf } from '../src/offer.ts';
 import { Reports, validate } from '../src/validate/index.ts';
 import { joined, MAC } from '../src/validate/macs.ts';
 import type { Report, Result } from '../src/validate/report.ts';
@@ -188,7 +190,12 @@ describe('on this Mac', { concurrency: true }, () => {
     if (way?.how !== 'ready-made') throw new Error('lost');
     for (const { sha256, archive } of way.files)
       writeFileSync(folder.fileAt(sha256, archive), 'another');
-    assert.match(await doubts(), /another file than its name says/);
+    assert.match(await doubts(), /level 4 did not run/);
+    const { failed } = await run(studio, 1, null, { open: true });
+    assert.match(
+      failed.join(),
+      /level 4 could not be run: files\/.* is another file than its name/,
+    );
   });
 });
 
@@ -214,6 +221,27 @@ const report = (mac: 'arm64' | 'x86_64', more: Partial<Report> = {}): Report => 
     ),
   ],
   ...more,
+});
+test('what an update would replace is what people have or had, and never what only lay in the folder', () => {
+  const revisions = [1, 2, 3].map((revision) => ({ id: ID, revision }));
+  const offering = (offered: number) =>
+    ({
+      policy: new TextEncoder().encode(JSON.stringify({ packages: { [ID]: { offered } } })),
+    }) as unknown as Approval;
+  const of = (offered: number | null, ...approvals: number[]) =>
+    beforeOf(
+      { id: ID, revision: 3 },
+      {
+        ...{ revisions, approvals: approvals.map(offering) },
+        offered: new Map(offered === null ? [] : [[ID, offered]]),
+      },
+    )?.revision ?? null;
+  assert.strictEqual(of(2, 1, 2), 2);
+  // Now that it is out itself, it is still the one it replaced: 2 was never offered.
+  assert.strictEqual(of(3, 1, 3), 1);
+  assert.strictEqual(of(3, 3), null);
+  // A feed that approved nothing yet has only what lies there.
+  assert.strictEqual(of(null), 2);
 });
 test('two kinds of Mac make one report, whichever is written last', async () => {
   const [one, other] = [report('arm64'), report('x86_64')];
