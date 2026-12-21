@@ -182,9 +182,9 @@ What a Mac found stands in its report for as long as the package is the same, an
 as long as people have that one. A Mac of the other kind, given the same `--reports` folder, adds what it finds. From one
 that shares no folder with you, `klang-feed tried <report>…` takes over what was tried there.
 
-**Installing by itself** is a question of its own. `klang-feed fit acme/gate` answers it from the report alone: every plug-in
-tried on that kind of Mac over the revision before, and found the same, signed by a team, with no warning that somebody took
-as it is. If so it writes `byItself` into `feed/decisions.json`, for the next approval to sign. `approve` refuses one that no
+**Installing by itself** is a question of its own. `klang-feed fit acme/gate` answers it from the report, once it has looked
+into the files itself: every plug-in tried on that kind of Mac over the revision before, and found the same, signed by a team, with
+no warning that somebody took as it is. Silence is the same as nothing: a plug-in that made no sound was compared with none. If so it writes `byItself` into `feed/decisions.json`, for the next approval to sign. `approve` refuses one that no
 report shows.
 
 **Pages to browse.** `klang-feed pages` writes a page for each plugin and a list of them all, in `publishers/`, from the

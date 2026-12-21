@@ -165,7 +165,7 @@ describe('on this Mac', { concurrency: true }, () => {
     await addTo(studio, 1, FIRST);
     await run(studio, 1, null, { open: true });
     const { folder } = studio;
-    const doubts = async () => {
+    const doubts = async (more: Partial<Parameters<typeof doubtsOf>[0]> = {}) => {
       const made = await make(folder, { id: ID, revision: 1, folder: folder.folderOf(ID, 1) });
       const all = await doubtsOf({
         ...{
@@ -177,6 +177,7 @@ describe('on this Mac', { concurrency: true }, () => {
           openFiles: true,
         },
         reports: new Reports(join(studio.top, 'reports')),
+        ...more,
       });
       return all.doubts.join('\n');
     };
@@ -185,6 +186,14 @@ describe('on this Mac', { concurrency: true }, () => {
       JSON.stringify({ ...JSON.parse(text), open: true }),
     );
     assert.match(await doubts(), /level 5 did not run/);
+    // Neither without a Mac, nor without the web. But once it is signed, it was tried.
+    assert.match(await doubts({ openFiles: false }), /level 5 did not run/);
+    assert.match(await doubts({ web: null, openFiles: false }), /level 5 did not run/);
+    assert.doesNotMatch(await doubts({ first: new Set() }), /level [45]/);
+    // One that is only described has nothing that anybody could try.
+    await addTo(studio, 2, FIRST, (of) => Object.assign(of, { install: [] }));
+    const described = await make(folder, { id: ID, revision: 2, folder: folder.folderOf(ID, 2) });
+    assert.doesNotMatch(await doubts({ changed: [described] }), /level [45]/);
     // What a report says of files that can't be opened now is no answer to what is in them.
     const [way] = (await madeOf(studio, 1)).manifest.install;
     if (way?.how !== 'ready-made') throw new Error('lost');

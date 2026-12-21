@@ -55,6 +55,10 @@ export interface Changes {
   readonly lines: readonly string[];
   /** What nobody has signed before, or offers anew: what has to be validated for this signature. */
   readonly changed: readonly Made[];
+  /** Of those, what nobody has signed before: only offered again, it was tried when it was first. */
+  readonly first: ReadonlySet<Made>;
+  /** What is let install by itself, otherwise than was signed before: a report has to show that it may. */
+  readonly letting: readonly Made[];
 }
 export function changesOf(
   offer: Offer,
@@ -67,6 +71,7 @@ export function changesOf(
   if (last && !before)
     lines.push('! the approval before is signed by a key that was replaced, so all of it is shown');
   const changed: Made[] = [];
+  const letting: Made[] = [];
   const was = before?.policy.packages ?? {};
   const ofId = Map.groupBy(offer.made, ({ id }) => id);
   for (const [id, now] of Object.entries(offer.policy.packages)) {
@@ -74,7 +79,11 @@ export function changesOf(
     const its = ofId.get(id) ?? [];
     const out = before?.made.find((each) => each.id === id && each.revision === old?.offered);
     let previous = out ?? null;
+    const lets = (all: typeof now.byItself = [], { revision }: Made) =>
+      byItself(all.filter((each) => each.revision === revision));
     for (const one of its) {
+      const [is, was] = [lets(now.byItself, one), lets(old?.byItself, one)];
+      if (is !== was && is !== byItself([])) letting.push(one);
       const isOffered = one.revision === now.offered;
       const anew = isOffered && old?.offered !== now.offered;
       if (!anew && !offer.unsigned.has(one)) continue;
@@ -109,7 +118,8 @@ export function changesOf(
       lines.push(`withdrawn for ever: ${each.id ?? ''} ${each.sha256}: ${each.say}`);
   for (const digest of o.notWithdrawn)
     lines.push(`! not withdrawn any more, by your word: ${digest}`);
-  return { lines, changed };
+  const first = new Set(changed.filter((one) => offer.unsigned.has(one)));
+  return { lines, changed, first, letting };
 }
 const byItself = (all: Policy['packages'][string]['byItself'] = []) =>
   list(

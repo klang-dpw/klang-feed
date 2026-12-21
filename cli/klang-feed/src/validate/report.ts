@@ -5,6 +5,7 @@
  */
 import type { Place } from '@klang-feed/feed';
 import type { Decisions } from '../documents.ts';
+import { shorter } from '../words.ts';
 import { CHECKS, type Check, type Outcome } from './checks.ts';
 import { isCompared } from './macs.ts';
 
@@ -74,12 +75,7 @@ const STANDS = 14 * 24 * HOUR;
 
 /** Text from someone's server, made fit for a line of a report or a message. */
 const line = (text: string | undefined): string | null =>
-  text === undefined
-    ? null
-    : text
-        .replace(/[\p{C}\s<>]+/gu, ' ')
-        .trim()
-        .slice(0, 300);
+  text === undefined ? null : shorter(text.replace(/[\p{C}\s<>]+/gu, ' ').trim(), 300);
 
 export const before = (last: Report | null, check: Check, about: string | null): Result | null =>
   last?.checks.find((each) => each.check === check && each.about === about) ?? null;

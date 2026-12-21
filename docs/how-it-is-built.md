@@ -38,6 +38,7 @@ cli/klang-feed ───┼─→ packages/verify ─→ packages/feed ─→ pa
 | `klang-feed/approve` | What an approval is made of, and making one again |
 | `klang-feed/validate/opened`, `/contents`, `/works` | Makers' files opened for as long as they are looked at; what is in them; whether they work, and as before |
 | `klang-feed/validate/macs` | What of all that Macs found still counts, and how two kinds of Mac make one report |
+| `klang-feed/words` | Cuts what others wrote to what fits |
 | `klang-feed/work` | Folders to work in, gone afterwards |
 | `klang-feed/validate/report` | What a finding means: news, a pause, a reason to refuse |
 

@@ -13,6 +13,8 @@ import { namesIn, on } from './validate/works.ts';
 
 /** What has to be found right of every plug-in, on each kind of Mac; and against the version before, of all but new ones. */
 const ON_EACH = ['works.loads', 'works.sounds', 'works.keeps'] as const;
+/** Not asked of every one; but where it was found, nobody takes it for somebody else's song. */
+const WHERE_FOUND = ['works.silent', 'works.kind'] as const;
 /** And of the package. */
 const OF_IT = ['bundle.missing', 'bundle.unsafe', 'bundle.agreement', 'id.lost', 'signer.changed'];
 
@@ -28,8 +30,8 @@ export function fitnessOf({ manifest, digest }: Made, report: Report | null): Fi
   if (report?.digest !== digest) return never('nobody has tried it as it is now');
   const from = report.before?.revision ?? null;
   if (from === null) return never('it is the first, so it installs over nothing');
-  if (!report.levels.includes(4) || !report.levels.includes(5))
-    return never('nobody has tried it on a Mac');
+  if (!report.levels.includes(4)) return never('nobody has looked into its files');
+  if (!report.levels.includes(5)) return never('nobody has tried it on a Mac');
   const { release, licence, install } = manifest;
   const why: string[] = [];
   if (release?.askFirst) why.push(`its maker asks first: ${release.askFirst}`);
@@ -54,6 +56,12 @@ export function fitnessOf({ manifest, digest }: Made, report: Report | null): Fi
     const against = [
       ...plugins.flatMap((name) =>
         [...ON_EACH, ...(isNew(name) ? [] : COMPARED)].flatMap((check) => its(check, name)),
+      ),
+      ...plugins.flatMap((name) =>
+        WHERE_FOUND.flatMap((check) => {
+          const all = of(check).filter((each) => each.about === on(name, kind));
+          return all.length ? notRight(check, all) : [];
+        }),
       ),
       ...manifest.contents.bundles.flatMap(({ name }) =>
         ['bundle.signature', 'id.wrong'].flatMap((check) => its(check, name)),

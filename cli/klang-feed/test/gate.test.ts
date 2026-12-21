@@ -208,6 +208,11 @@ test('a comment says a stranger’s words as words, and believes no more than it
     changes: Array.from({ length: 500 }, () => '``` out'),
   });
   assert.deepStrictEqual([hostile.warns[1]?.length, hostile.changes.length], [600, 200]);
+  // However it falls, a letter is never cut in two, which nothing could be read from.
+  for (const lead of ['', 'x']) {
+    const [cutShort] = cut({ ...found, warns: [lead + '🎛'.repeat(400)] }).warns;
+    assert.match(cutShort ?? '', /^x?(?:🎛)+…$/u);
+  }
   const said = commentOf([hostile]);
   assert.doesNotMatch(said, /@everyone|<img|(?<!\\)\]\(https|\n# Approved|``` out/);
   assert.throws(() => verdict.parse({ ...found, more: 1 }));

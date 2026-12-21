@@ -323,7 +323,13 @@ NSDictionary* tried(Bundle& bundle, const std::string& nativeId, const std::stri
       const With one(bundle, nativeId, little, same), again(bundle, nativeId, little, same);
       leave(little, movedSettingsIn(folder));
       leave(one.sound, movedSoundIn(folder));
-      state[@"moved"] = @{@"again" : decibels(between(one.sound, again.sound)), @"delay" : number(one.delay)};
+      Level loud;
+      loud.add(one.sound, int(kLength));
+      state[@"moved"] = @{
+        @"again" : decibels(between(one.sound, again.sound)),
+        @"delay" : number(one.delay),
+        @"peak" : decibels(loud.peak)
+      };
     }
   } catch (const Problem& problem) {
     state[@"problem"] = text(problem.what());

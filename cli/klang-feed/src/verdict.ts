@@ -6,6 +6,7 @@ import { PLAIN } from '@klang-feed/feed';
 import * as z from 'zod/mini';
 import { code, text } from './pages.ts';
 import { MAC } from './validate/macs.ts';
+import { shorter } from './words.ts';
 
 const LONGEST = 600;
 const LINES = 200;
@@ -49,7 +50,7 @@ export function cut(all: Verdict): Verdict {
       .replaceAll('<', '‹')
       .replaceAll('>', '›')
       .trim();
-    return plain.length > LONGEST ? `${plain.slice(0, LONGEST - 1)}…` : plain;
+    return shorter(plain, LONGEST);
   };
   const some = (of: readonly string[]) =>
     of.length > LINES
@@ -80,7 +81,7 @@ export function commentOf(all: readonly Verdict[]): string {
   const less = said(
     all.map((one) => ({ ...one, changes: ['It is longer than fits here: look at the files'] })),
   );
-  return less.length <= MOST ? less : `${less.slice(0, MOST)}…\n`;
+  return less.length <= MOST ? less : `${shorter(less, MOST)}\n`;
 }
 function said(all: readonly Verdict[]): string {
   const [first] = all;

@@ -6,6 +6,7 @@ import { before, test } from 'node:test';
 import type { KlangPackage } from '@klang-feed/package';
 import { ONE } from '../../../packages/package/test/examples.ts';
 import { add } from '../src/add.ts';
+import { prepare } from '../src/approve.ts';
 import { doubtsOf } from '../src/doubt.ts';
 import { fitnessOf, letItself } from '../src/fit.ts';
 import { TestHost } from '../src/host.ts';
@@ -81,6 +82,11 @@ test('whatever isn’t the same, wasn’t run, or was taken as it is, makes it w
     assert.deepStrictEqual(fitnessOf(signed(), one(check, 'warns')).for, []);
   for (const check of ['works.loads', 'works.sounds', 'works.keeps', 'bundle.signature'])
     assert.deepStrictEqual(fitnessOf(signed(), one(check, 'warns')).for, ['x86_64'], check);
+  // Not asked of every plug-in, and never taken for somebody else's song.
+  for (const check of ['works.silent', 'works.kind']) {
+    const warned = report((all) => [...all, result(check, on(plugins[0] ?? '', 'arm64'), 'warns')]);
+    assert.deepStrictEqual(fitnessOf(signed(), warned).for, ['x86_64'], check);
+  }
   // One of its plug-ins wasn't tried, though another was twice.
   const [name = '', other = ''] = plugins;
   const less = report((all) =>
@@ -107,6 +113,7 @@ test('whatever isn’t the same, wasn’t run, or was taken as it is, makes it w
   none(signed(), { ...report(), digest: 'b'.repeat(64) }, /nobody has tried it as it is/);
   none(signed(), { ...report(), before: null }, /the first/);
   none(signed(), { ...report(), levels: [1, 2, 3, 4, 6] }, /on a Mac/);
+  none(signed(), { ...report(), levels: [5] }, /looked into its files/);
   none(
     signed((of) => Object.assign(of.release as object, { askFirst: 'Settings don’t open.' })),
     ...([report(), /asks first/] as const),
@@ -182,4 +189,19 @@ test('a run on a Mac ends in a report that an approval can go by', async () => {
     doubts.join('\n'),
     /decisions\.json lets it install by itself, and its report doesn’t/,
   );
+
+  // Nor where it is signed already, and nothing else of it changes.
+  await studio.approve();
+  await folder.decide((was) => ({ ...was, byItself: [] }));
+  await studio.approve();
+  await folder.decide((was) => ({ ...was, byItself }));
+  const { changes } = await prepare(folder, { at: studio.at, source: null });
+  assert.deepStrictEqual(
+    [changes.changed.length, changes.letting.map(({ revision }) => revision)],
+    [0, [2]],
+  );
+  const later = await doubtsOf({
+    ...{ folder, ...changes, offered, reports, web: null, now: new Date(studio.at) },
+  });
+  assert.match(later.doubts.join(), /its report doesn’t/);
 });

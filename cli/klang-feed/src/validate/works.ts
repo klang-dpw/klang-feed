@@ -306,6 +306,9 @@ function sameSound(about: string, old: Played, own: Played, after: Trial<After>)
       away('with its controls moved', moved.apart),
   );
   if (other) return looked(check, about, other);
+  // Silence is like any silence: one that waits for a file, or lets nothing through, was compared with nothing.
+  if (!old.outputs || Math.max(old.sound.peak, old.state.moved?.peak ?? -400) < SILENCE)
+    return unknown(check, about, 'it made no sound to compare');
   if (!steady || (moved?.opens && (old.state.moved?.again ?? 0) > ALIKE))
     return unknown(check, about, 'it never sounds the same twice');
   if (old.state.moved && !moved?.opens)

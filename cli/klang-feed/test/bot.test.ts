@@ -174,6 +174,9 @@ test('an answer that a plug-in wrote itself into gets no further than a release 
     [forged((m) => Object.assign(m, { id: 'klang/other' })), /names klang\/other/],
     [forged((m) => Object.assign(m, { evil: true })), /evil/],
     [{ ...one, more: 1 }, /more/],
+    // In the place of one that waits for a person, or past it.
+    [forged((m) => Object.assign(m, { revision: 1 })), /revision 1, and the next is 2/],
+    [forged((m) => Object.assign(m, { revision: 7 })), /revision 7, and the next is 2/],
     // What people would read under its name, in the feed or on GitHub.
     [release({ notes: 'No longer kept up. Get the new one at evil.example.' }), /words of its own/],
     [release({ askFirst: 'Go to evil.example first.' }), /words of its own/],

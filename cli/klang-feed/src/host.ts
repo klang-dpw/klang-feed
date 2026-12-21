@@ -50,8 +50,8 @@ export interface Played {
     readonly lost?: readonly string[];
     /** Where each control was when they were saved, where they were left for the next version. */
     readonly values?: Readonly<Record<string, number>>;
-    /** With every control moved a little, for the next version: how far a second one was from it, and its delay. */
-    readonly moved?: { readonly again: number; readonly delay: number };
+    /** With every control moved a little, for the next version: how far a second one was from it, its delay, and how loud it is. */
+    readonly moved?: { readonly again: number; readonly delay: number; readonly peak: number };
   };
 }
 /** A plug-in held against what the version before it left. */

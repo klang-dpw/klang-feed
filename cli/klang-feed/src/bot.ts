@@ -20,6 +20,7 @@ import { factsOf, placesOf } from './review.ts';
 import { newer } from './validate/files.ts';
 import { createGitHub, type GitHub, type Release, repositoryOf } from './validate/github.ts';
 import { reason, type Web } from './validate/web.ts';
+import { shorter } from './words.ts';
 import { leaveFolder, workFolder } from './work.ts';
 
 const line = z.string().check(z.maxLength(600), z.regex(PLAIN));
@@ -113,10 +114,7 @@ export async function measureNewer(
   return found.parse(all);
 }
 const short = (said: string) =>
-  said
-    .replace(/[\p{C}\p{Zl}\p{Zp}\s<>]+/gu, ' ')
-    .trim()
-    .slice(0, 500) || 'nobody says why';
+  shorter(said.replace(/[\p{C}\p{Zl}\p{Zp}\s<>]+/gu, ' ').trim(), 500) || 'nobody says why';
 
 const few = (notes: readonly string[]) =>
   notes.length > MOST_NOTES
@@ -207,6 +205,8 @@ export async function take(folder: FeedFolder, said: unknown, which: string, now
   const was = await make(folder, last);
   const { manifest } = await readManifest(await writeManifest(its.manifest));
   if (manifest.id !== which) throw new Wrong(`It names ${manifest.id} as ${which}.`);
+  if (manifest.revision !== its.after + 1)
+    throw new Wrong(`It is revision ${manifest.revision}, and the next is ${its.after + 1}.`);
   mustBeRelease(manifest, was, now);
 
   const work = await workFolder('take');
@@ -221,7 +221,7 @@ export async function take(folder: FeedFolder, said: unknown, which: string, now
       ...{ id: which, revision },
       /** The same for the same release and files, whoever finds them and when. */
       branch: `bot/${which}/${digestOf(JSON.stringify([release?.tag, filesOf(manifest).map(({ sha256 }) => sha256)])).slice(0, 12)}`,
-      title: `${product.name} ${release?.version ?? revision}`.replace(/\s+/g, ' ').slice(0, 100),
+      title: shorter(`${product.name} ${release?.version ?? revision}`.replace(/\s+/g, ' '), 100),
       body: [
         `${text(product.maker)} has released ${text(product.name)} ${text(release?.version ?? '')}, as ${code(release?.tag ?? '')}.`,
         '',

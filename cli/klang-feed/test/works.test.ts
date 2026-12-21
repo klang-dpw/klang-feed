@@ -160,6 +160,13 @@ describe('level 5', { concurrency: true }, () => {
     ]);
   });
 
+  test('silence is like any silence, so it is never found the same', async () => {
+    assert.deepStrictEqual(await found(next, ['silent'], first), [
+      'works.silent silent: as it comes, nothing comes out',
+      'works.same-sound silent unknown: it made no sound to compare',
+    ]);
+  });
+
   test('one that is new is said to be, and two that are called alike are told apart', async () => {
     const mac = await host.mac();
     const both = subject(next, ['right', 'late']);

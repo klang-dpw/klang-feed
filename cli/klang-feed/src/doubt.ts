@@ -19,10 +19,14 @@ export async function doubtsOf(o: {
   readonly folder: FeedFolder;
   /** What would be signed for the first time, or offered again. */
   readonly changed: readonly Made[];
+  /** Of those, what was never signed: in an open feed somebody has to have tried it. None said: all of them. */
+  readonly first?: ReadonlySet<Made>;
+  /** What is let install by itself from now on, changed or not. */
+  readonly letting?: readonly Made[];
   /** What is out, by id. */
   readonly offered: ReadonlyMap<string, number>;
   readonly reports: Reports;
-  /** The plugins' files are brought and opened here: it takes a Mac, and runs nothing of them. */
+  /** The plugins' files are brought and opened here, and not only by who wrote the reports: it takes a Mac, and runs nothing of them. */
   readonly openFiles?: boolean;
   /** Null: the web can't be asked. What is wrong in the folder, or was found wrong before, still counts. */
   readonly web: Web | null;
@@ -30,12 +34,18 @@ export async function doubtsOf(o: {
   readonly token?: string | undefined;
 }): Promise<Doubts> {
   const { folder, changed, offered, reports, web, now, token, openFiles = false } = o;
+  const { first = new Set(changed), letting = [] } = o;
   const doubts: string[] = [];
   const accepted: string[] = [];
   doubts.push(...(await wrongInOpen(folder)));
   const { open, repository } = await folder.settings();
   if (open && !repository)
     doubts.push('feed.json names no “repository”, so nobody could make this approval again');
+  const decisions = await folder.decisions();
+  // Of one that is signed already, what was found when it was tried is all there is to go by.
+  for (const made of letting.filter((one) => !changed.includes(one)))
+    for (const why of unfounded(made, decisions, await reports.of(made.id, made.revision)))
+      doubts.push(`${made.id} ${made.revision}: ${why}`);
   if (!changed.length) return { doubts, accepted };
   const { reports: all, failed } = await validate({
     ...{ folder, web, now, offered, token, only: changed, open: openFiles },
@@ -43,18 +53,25 @@ export async function doubtsOf(o: {
     ...{ reports: web && reports, anew: true },
   });
   doubts.push(...failed);
-  const decisions = await folder.decisions();
   for (const made of changed) {
     const { id, revision, digest } = made;
     const report = all.find((each) => each.package === id && each.revision === revision) ?? null;
     const found = new Set(await servedWrongly(folder, made, web));
-    const onMac =
-      !openFiles || (await saysTheSame(folder, made, offered)) ? [] : open ? BOTH : [4 as const];
+    // One that is only described has nothing to open. A feed of one's own is believed where there is no Mac to open it on.
+    const isTried =
+      first.has(made) &&
+      made.manifest.install.some(({ how }) => how === 'ready-made') &&
+      !(await saysTheSame(folder, made, offered));
+    const onMac = !isTried ? [] : open ? BOTH : openFiles ? [4 as const] : [];
     if (web || !report) for (const why of keepsBack(report, digest, now, onMac)) found.add(why);
     else {
       const last = await reports.of(id, revision);
       for (const { digest: of, checks } of [report, ...(last ? [last] : [])])
         if (of === digest) for (const each of checks.filter(isWrong)) found.add(told(each));
+      const had = last?.digest === digest ? last.levels : [];
+      if (open)
+        for (const level of onMac.filter((one) => !had.includes(one)))
+          found.add(`level ${level} did not run`);
     }
     for (const why of unfounded(made, decisions, report)) found.add(why);
     doubts.push(...[...found].map((why) => `${id} ${revision}: ${why}`));

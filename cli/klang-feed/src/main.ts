@@ -282,7 +282,7 @@ async function approve(): Promise<void> {
   const source = await sourceOf(folder);
   const notWithdrawn = values['not-withdrawn'] ?? [];
   const prepared = await prepare(folder, { at, source, notWithdrawn });
-  const { lines, changed } = prepared.changes;
+  const { lines, changed, first, letting } = prepared.changes;
   if (source) say(`Out of ${source.repository}, commit ${source.commit}.`);
   if (!lines.length) say('Nothing changed. Approving again renews it for six months.');
   else say('What each package says of itself, and what you decided:');
@@ -291,7 +291,7 @@ async function approve(): Promise<void> {
   const names = changed.map(({ id, revision }) => `${id} ${revision}`).join(', ');
   if (names && !values.unchecked) say(`Validating ${names} …`);
   const { doubts, accepted } = await doubtsOf({
-    ...{ folder, changed, offered: await offered(), reports },
+    ...{ folder, changed, first, letting, offered: await offered(), reports },
     web: values.unchecked ? null : createWeb(),
     openFiles: !values.unchecked && process.platform === 'darwin',
     ...{ now: new Date(), token: process.env.GITHUB_TOKEN },
@@ -311,13 +311,31 @@ async function approve(): Promise<void> {
         .join('\n'),
     );
   if (names && values.unchecked)
-    say('Nobody asked the web whether its links, files and licences are right.');
+    say(
+      '! Nobody asked the web whether its links, files and licences are right, and nobody opened its files here: what a report says of them is believed.',
+    );
+  else if (names && process.platform !== 'darwin')
+    say('! Its files can only be opened on a Mac: what a report says of them is believed.');
   if (!(await agreed('Approve this?'))) {
     say('Nothing was signed.');
     return;
   }
   const { number } = await sign(folder, prepared, [await signerOf(feed, 'approval', values.key)]);
   say(`Approval ${number} is signed. “klang-feed publish” puts it out.`);
+}
+
+/** Whether it may install by itself. What is in its files is looked at here, and only whether it works is taken from others. */
+async function fit(which: string): Promise<number> {
+  const newest = (await folder.revisions()).filter((each) => each.id === which).at(-1);
+  if (newest && process.platform === 'darwin') {
+    const { failed } = await validate({
+      ...{ folder, reports, only: [newest], offered: await offered(), open: true },
+      ...{ web: createWeb(), now: new Date(), token: process.env.GITHUB_TOKEN },
+    });
+    for (const line of failed) say(line);
+  }
+  say(await letItself(folder, which, reports));
+  return RIGHT;
 }
 
 const placeAt = (at: string) => (/^https?:/.test(at) ? httpsSource(at) : folderSource(resolve(at)));
@@ -411,7 +429,7 @@ async function run(): Promise<number> {
       if (!id) {
         for (const each of await lookForNewer(folder, asking))
           if (each.tag) process.stdout.write(`${each.id} ${each.tag}\n`);
-          else say(`${each.id} could not be asked: ${each.why}`);
+          else process.stderr.write(`${plain(`${each.id} could not be asked: ${each.why}`)}\n`);
         return RIGHT;
       }
       const to = resolve(needs(values.to, 'where to write what was found: --to <file>'));
@@ -518,8 +536,7 @@ async function run(): Promise<number> {
         say(line);
       return RIGHT;
     case 'fit':
-      say(await letItself(folder, needs(rest[0], 'which plugin: <publisher>/<plugin>'), reports));
-      return RIGHT;
+      return fit(needs(rest[0], 'which plugin: <publisher>/<plugin>'));
     case 'pause':
     case 'resume':
     case 'withdraw':
