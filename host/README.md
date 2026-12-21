@@ -20,13 +20,13 @@ One process tries one plug-in and ends, so a crash or a hang is an answer: whoev
 3. moves every control to its ends while it plays (an instrument a note), or a thousand from all over (`moved`);
 4. sets every control away from its usual place, saves its settings, opens them in another one, and says whether they
    came back (`state`): `kept`, whether they are others than a new one saves, as else nothing was saved; `same`, saved
-   again they are the same bytes; `lost`, which controls are elsewhere; and `apart`,
-   how far its sound is from the one that saved them, and `changed`, from one that is new: some show a host old values of
-   controls that did come back.
+   again they are the same bytes; and `lost`, which controls
+   are elsewhere, by what it shows of them.
 
 With a folder, `play` leaves the sound of step 1 and the settings of step 4 in it, and says where each control was
 (`values`). And as a control at its end may switch everything off, it moves each a quarter of the way there, and leaves those
-settings too, with the sound a new one makes with them (`moved` in `state`, with its `peak`). `after` is for another version of the plug-in: it
+settings too, with the sound a new one makes with them. `moved` in `state` says how loud that is (`peak`), and how far from the
+one that saved them (`apart`) and from one that is new (`changed`): some show a host old values of controls that did come back. `after` is for another version of the plug-in: it
 says how far its sound is from that one's (`apart`, in dB), whether it opens those settings, where its controls are then, and
 the same of what was `moved`.
 

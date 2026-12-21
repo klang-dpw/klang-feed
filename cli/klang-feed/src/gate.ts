@@ -20,6 +20,7 @@ import { type Made, make } from './made.ts';
 import { approvedOf, beforeOf, policyOf } from './offer.ts';
 import { isPart, isTheirs, type Judged, judge, spelledTwice } from './proposal.ts';
 import { howMuch } from './review.ts';
+import { levelOnMac } from './validate/checks.ts';
 import { validate } from './validate/index.ts';
 import { runsOn, triedOn } from './validate/macs.ts';
 import { isWrong, type Report, TOOL, timeOf, toldOf } from './validate/report.ts';
@@ -48,7 +49,10 @@ interface Options {
   /** Given the whole report of what it proposes, where it could be looked at. */
   readonly keep?: ((report: Report) => void) | undefined;
 }
-/** Always answers, as nobody hears of a gate that broke: what it can't take is what stops it. */
+/**
+ * Always answers, as nobody hears of a gate that broke: what it can't take is what stops it. On a Mac it says only what
+ * takes a Mac: a proposal may be sent by several, and who may is for the gate alone to say, as it is now.
+ */
 export async function gate(
   folder: FeedFolder,
   { base, head, author }: Proposal,
@@ -71,6 +75,7 @@ export async function gate(
     },
     ...{ stops: [], warns: [], unasked: [], notes: [], changes: [] },
   };
+  const onMac = Boolean(o.open || o.host);
   const stopped = (...stops: string[]) => ({ ...said, stops });
   if (!changes.length) return stopped('it changes nothing');
   if (changes.length > MOST.files)
@@ -82,7 +87,8 @@ export async function gate(
       ...spelledTwice(changes, all.filter(Boolean)),
       ...(await unsigned(folder, { from, head })),
     ];
-    return await judged(folder, at.folder, changes, { ...said, stops }, { ...o, author });
+    const begun = { ...said, stops: onMac ? [] : stops };
+    return await judged(folder, at.folder, changes, begun, { ...o, author });
   } catch (error) {
     return stopped(wordsOf(error, at.folder));
   } finally {
@@ -152,6 +158,8 @@ async function judged(
   const proposed = await publishersOf(feed);
   const found: Judged = judge(its, { ...standing, proposed });
   const { id, rules, refused } = found;
+  const onMac = Boolean(o.open || o.host);
+  const ofIt: Verdict = { ...before, id };
   const said: Verdict = {
     ...{ ...before, id, needs: found.needs, stops: [...before.stops, ...refused] },
     notes: found.removed.map((one) => `${one} would leave the feed`),
@@ -171,8 +179,10 @@ async function judged(
   try {
     return await looked();
   } catch (error) {
+    const why = wordsOf(error, feed);
+    if (onMac) return { ...ofIt, stops: [why] };
     // Where its paths say why already, what the tool then tripped over adds nothing.
-    return refused.length ? said : { ...said, stops: [...said.stops, wordsOf(error, feed)] };
+    return refused.length ? said : { ...said, stops: [...said.stops, why] };
   }
 
   async function looked(): Promise<Verdict> {
@@ -189,7 +199,7 @@ async function judged(
       if (!wasWrong.has(line) || touched.some((one) => line.includes(one)))
         (stops ? said.stops : said.warns).push(line);
     const newest = (await feed.revisions()).filter((one) => one.id === id).at(-1);
-    if (!newest) return said;
+    if (!newest) return onMac ? ofIt : said;
     const made = await make(feed, newest);
     for (const gone of found.removed)
       if (standing.approved.has(gone) && !standing.keeps && !isTheirsBefore(gone))
@@ -210,10 +220,20 @@ async function judged(
           (one) =>
             // Whether anybody tried it, all the jobs say together (`tried`).
             one.check !== 'works.untried' &&
+            (!onMac || levelOnMac(one.check) !== null) &&
             one.outcome === outcome &&
             (outcome === 'notes' || isWrong(one) || outcome === 'not-run'),
         ),
       );
+    const looked = {
+      ...{ revision: made.revision, levels: [...(report?.levels ?? [])] },
+      ...{ runsOn: runsOn(made.manifest), tried: triedOn(report?.checks ?? []) },
+    };
+    if (onMac)
+      return {
+        ...{ ...ofIt, ...looked, stops: lines('stops'), warns: lines('warns') },
+        ...{ unasked: [...lines('not-run'), ...failed], notes: lines('notes') },
+      };
     // The offline checks said some of it already, with the package's name before it.
     const known = new Set([...said.stops, ...said.warns]);
     const fresh = (some: readonly string[]) =>
@@ -221,13 +241,11 @@ async function judged(
     const warns = [...said.warns, ...fresh(lines('warns'))];
     const name = made.id.split('/')[0] as string;
     return {
-      ...{ ...said, id: made.id, revision: made.revision },
+      ...{ ...said, id: made.id, ...looked },
       review: howMuch(made, was, {
         ...{ publisher: publishers.get(name) ?? null, isNew: !publishers.has(name) },
         ...{ keeps: standing.keeps, warned: warns.length > 0 },
       }),
-      levels: [...(report?.levels ?? [])],
-      ...{ runsOn: runsOn(made.manifest), tried: triedOn(report?.checks ?? []) },
       ...{ stops: [...said.stops, ...fresh(lines('stops'))], warns },
       unasked: [...lines('not-run'), ...failed],
       notes: [...said.notes, ...lines('notes')],

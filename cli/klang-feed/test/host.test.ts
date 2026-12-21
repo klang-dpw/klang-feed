@@ -36,7 +36,12 @@ test('Audio Units of macOS itself, where they lie', async () => {
 });
 
 const rounded = (state: Played['state']) => ({
-  ...{ ...state, apart: Math.round(state.apart ?? 0), changed: Math.round(state.changed ?? 0) },
+  ...state,
+  ...(state.moved && {
+    moved: Object.fromEntries(
+      Object.entries(state.moved).map(([name, of]) => [name, Math.round(of)]),
+    ),
+  }),
 });
 test('one that is right plays what it is given, and keeps its settings', async () => {
   const right = await said('right');
@@ -46,7 +51,7 @@ test('one that is right plays what it is given, and keeps its settings', async (
   assert.ok(Math.abs(right.moved.peak - 20 * Math.log10(0.5)) < 0.1, String(right.moved.peak));
   assert.deepStrictEqual([right.sound.broken, right.moved.broken, right.again], [0, 0, -400]);
   assert.deepStrictEqual(rounded(right.state), {
-    ...{ bytes: 8, kept: true, opens: true, same: true, lost: [], apart: -400, changed: -12 },
+    ...{ bytes: 8, kept: true, opens: true, same: true, lost: [] },
   });
   // One that opens them when the main thread comes by has them, too.
   assert.deepStrictEqual((await said('late')).state, right.state);
@@ -54,17 +59,20 @@ test('one that is right plays what it is given, and keeps its settings', async (
   assert.deepStrictEqual(rounded((await said('stale')).state), {
     ...rounded(right.state),
     lost: ['7'],
+    moved: { again: -400, delay: 0, peak: -10, apart: -400, changed: -24 },
   });
 });
 
 test('what goes wrong is told apart, and takes nothing with it', async () => {
   const forgets = await said('forgets');
   assert.deepStrictEqual(rounded(forgets.state), {
-    ...{ bytes: 8, kept: true, opens: true, same: false, lost: ['7'], apart: -12, changed: -400 },
+    ...{ bytes: 8, kept: true, opens: true, same: false, lost: ['7'] },
+    moved: { again: -400, delay: 0, peak: -12, apart: -24, changed: -400 },
   });
   // Saved again it is the same, as it never saves what was set.
   assert.deepStrictEqual(rounded((await said('empty')).state), {
-    ...{ bytes: 8, kept: false, opens: true, same: true, lost: ['7'], apart: -12, changed: -400 },
+    ...{ bytes: 8, kept: false, opens: true, same: true, lost: ['7'] },
+    moved: { again: -400, delay: 0, peak: -12, apart: -24, changed: -400 },
   });
   // An instrument that hears MIDI alone, and breaks when a control moves under a note.
   const midi = await said('midi');

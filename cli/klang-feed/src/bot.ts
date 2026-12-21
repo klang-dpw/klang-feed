@@ -15,6 +15,7 @@ import { digestOf, type FeedFolder, type Revision, Wrong } from './folder.ts';
 import type { TestHost } from './host.ts';
 import { type Made, make } from './made.ts';
 import { draft } from './new.ts';
+import { nextOf } from './offer.ts';
 import { code, text } from './pages.ts';
 import { factsOf, placesOf } from './review.ts';
 import { newer } from './validate/files.ts';
@@ -205,8 +206,9 @@ export async function take(folder: FeedFolder, said: unknown, which: string, now
   const was = await make(folder, last);
   const { manifest } = await readManifest(await writeManifest(its.manifest));
   if (manifest.id !== which) throw new Wrong(`It names ${manifest.id} as ${which}.`);
-  if (manifest.revision !== its.after + 1)
-    throw new Wrong(`It is revision ${manifest.revision}, and the next is ${its.after + 1}.`);
+  const next = await nextOf(folder, which);
+  if (manifest.revision !== next)
+    throw new Wrong(`It is revision ${manifest.revision}, and the next is ${next}.`);
   mustBeRelease(manifest, was, now);
 
   const work = await workFolder('take');
@@ -226,6 +228,9 @@ export async function take(folder: FeedFolder, said: unknown, which: string, now
         `${text(product.maker)} has released ${text(product.name)} ${text(release?.version ?? '')}, as ${code(release?.tag ?? '')}.`,
         '',
         'Found, measured and proposed by a machine. Its words and its picture are the last version’s: a person looks whether they still hold.',
+        ...(next === last.revision
+          ? ['', `It takes the place of revision ${next} here, which nobody has approved yet.`]
+          : []),
         ...(its.notes.length ? ['', ...its.notes.map((note) => `- ${code(note)}`)] : []),
         '',
       ].join('\n'),

@@ -316,23 +316,24 @@ NSDictionary* tried(Bundle& bundle, const std::string& nativeId, const std::stri
     state[@"same"] = @(same);
     state[@"bytes"] = @(saved.size());
     state[@"lost"] = lost;
-    // What a plug-in shows of its controls can be behind what it does. So it is heard, too.
-    const Sound has = played(*other, in);
-    state[@"apart"] = decibels(between(played(*first, in), has));
-    state[@"changed"] = decibels(between(out, has));
-    if (!folder.empty() && [state[@"opens"] boolValue]) {
+    // What a plug-in shows of its controls can be behind what it does: then it is heard, too.
+    if ((!folder.empty() || lost.count) && [state[@"opens"] boolValue]) {
       // At its ends a control may switch everything off. A little way there it is as somebody has it.
       moveAll(0.25);
       const auto little = first->save();
       const With one(bundle, nativeId, little, same), again(bundle, nativeId, little, same);
-      leave(little, movedSettingsIn(folder));
-      leave(one.sound, movedSoundIn(folder));
+      if (!folder.empty()) {
+        leave(little, movedSettingsIn(folder));
+        leave(one.sound, movedSoundIn(folder));
+      }
       Level loud;
       loud.add(one.sound, int(kLength));
       state[@"moved"] = @{
         @"again" : decibels(between(one.sound, again.sound)),
         @"delay" : number(one.delay),
-        @"peak" : decibels(loud.peak)
+        @"peak" : decibels(loud.peak),
+        @"apart" : decibels(between(played(*first, in), one.sound)),
+        @"changed" : decibels(between(out, one.sound))
       };
     }
   } catch (const Problem& problem) {

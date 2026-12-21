@@ -49,6 +49,7 @@ async function of(
   author: string | Account,
   propose: () => unknown,
   signed = '-sqm',
+  on: { open?: boolean } = {},
 ): Promise<Verdict> {
   try {
     await propose();
@@ -60,7 +61,7 @@ async function of(
     const found = await gate(
       studio.folder,
       { base, head, author: typeof author === 'string' ? who(author) : author },
-      { web: null, now: new Date(studio.at) },
+      { web: null, now: new Date(studio.at), ...on },
     );
     return verdict.parse(JSON.parse(JSON.stringify(cut(found))));
   } finally {
@@ -90,6 +91,20 @@ test('a maker’s next version passes, and says what it changes and how closely 
     (await of('mallory', next)).stops.join(),
     /own accounts alone \(acme-dev\), and mallory, whose number on GitHub is 102/,
   );
+});
+
+test('on a Mac it says what takes a Mac, and never who may: the gate says that, as it is now', async () => {
+  const [gated, onMac] = [
+    await of('mallory', next, '-qm'),
+    await of('mallory', next, '-qm', { open: true }),
+  ];
+  assert.match(gated.stops.join(), /isn’t signed off[\s\S]*own accounts alone/);
+  assert.deepStrictEqual([onMac.stops, onMac.changes], [[], []]);
+  assert.deepStrictEqual(
+    [onMac.proposes, onMac.id, onMac.revision],
+    [gated.proposes, 'acme/gate', 2],
+  );
+  assert.ok(onMac.unasked.some((line) => /level 4 could not be run/.test(line)));
 });
 
 test('what decides about a proposal is the feed’s, and never the proposal’s', async () => {

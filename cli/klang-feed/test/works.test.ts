@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import type { KlangPackage } from '@klang-feed/package';
 import { ONE } from '../../../packages/package/test/examples.ts';
-import { TestHost } from '../src/host.ts';
+import { type Played, TestHost } from '../src/host.ts';
 import { works } from '../src/validate/works.ts';
 
 const root = join(import.meta.dirname, '../../../host');
@@ -164,6 +164,44 @@ describe('level 5', { concurrency: true }, () => {
     assert.deepStrictEqual(await found(next, ['stale'], first), [
       'works.recall stale: 1 of its 1 controls show old values, though its sound comes back',
     ]);
+  });
+
+  test('what nobody can hear proves nothing', async () => {
+    const mac = await host.mac();
+    // The same answers, but for how loud it was or how far apart.
+    const saying = (by: (played: Played) => unknown): TestHost => {
+      const own = host.asOn(mac);
+      const play = async (...of: Parameters<TestHost['play']>) => {
+        const said = structuredClone(await own.play(...of));
+        if (said.how === 'answered') by(said.said);
+        return said;
+      };
+      const other = { describe: own.describe.bind(own), after: own.after.bind(own), play };
+      return { ...other, asOn: () => other } as unknown as TestHost;
+    };
+    const of = async (id: string, check: string, by: (played: Played) => unknown) =>
+      (await works(subject(next, [id]), subject(first, [id]), { host: saying(by), mac })).find(
+        (look) => look.check === check,
+      );
+    // It lost its controls, and only a volume that went to nothing sounds the same; or some of it is another sound.
+    const told = [
+      { peak: -110 },
+      { apart: -30 },
+      { changed: -400 },
+      { apart: -30, again: -20 },
+    ].map((moved) =>
+      of('stale', 'works.keeps', (all) => Object.assign(all.state.moved as object, moved)),
+    );
+    const [, , , unsteady] = await Promise.all(told);
+    for (const each of await Promise.all(told))
+      assert.match(each?.found ?? '', /1 of its 1 controls don’t come back/);
+    assert.match(unsteady?.found ?? '', /never sounds the same twice, so its sound can’t tell/);
+    // A hiss can never differ by as much as counts.
+    const hiss = await of('right', 'works.same-sound', (all) => {
+      Object.assign(all.sound, { peak: -110 });
+      Object.assign(all.state.moved as object, { peak: -110 });
+    });
+    assert.deepStrictEqual([hiss?.saw, hiss?.found], ['nothing', 'it made no sound to compare']);
   });
 
   test('silence is like any silence, so it is never found the same', async () => {

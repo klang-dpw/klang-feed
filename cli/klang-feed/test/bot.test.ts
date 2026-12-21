@@ -8,7 +8,7 @@ import { digestOf } from '../../../packages/package/test/examples.ts';
 import { type Found, likeIt, lookForNewer, measureNewer, take } from '../src/bot.ts';
 import { make } from '../src/made.ts';
 import { fixturePackage, fixtureZip, host, makeFixture } from './fixture.ts';
-import { Studio } from './studio.ts';
+import { at, change, Studio } from './studio.ts';
 import { bytes, json, sites, web } from './world.ts';
 
 before(makeFixture);
@@ -17,7 +17,10 @@ const REPOSITORY = 'https://github.com/example/fixture';
 const urlOf = (tag: string) =>
   `${REPOSITORY}/releases/download/${tag}/Fixture-${tag.slice(1)}-macOS.zip`;
 /** A feed with version 1.1 of it, whose maker has released 1.2 since. */
-async function released(more: object = {}, o: { digest?: string | null; askFirst?: string } = {}) {
+async function released(
+  more: object = {},
+  o: { digest?: string | null; askFirst?: string; open?: boolean } = {},
+) {
   const studio = new Studio();
   await studio.begin();
   const first = fixtureZip('build/Fixture.clap', join(studio.top, 'first.zip'));
@@ -59,6 +62,10 @@ async function released(more: object = {}, o: { digest?: string | null; askFirst
   const into = join(studio.folder.path, 'publishers/klang/fixture/1');
   mkdirSync(join(into, 'media'), { recursive: true });
   writeFileSync(join(into, 'manifest.json'), JSON.stringify(manifest));
+  if (o.open)
+    change(at(studio, 'feed/feed.json'), (text) =>
+      JSON.stringify({ ...JSON.parse(text), open: true }),
+    );
   const zip = readFileSync(next);
   sites.set(new URL(urlOf('v1.2')).href.slice(8), bytes(zip, '"2"'));
   const asset = (tag: string, name: string, size: number, digest: string | null) => ({
@@ -126,6 +133,15 @@ test('one that can’t be told, or isn’t what GitHub says, is left for a perso
   const other = await released({}, { digest: `sha256:${'a'.repeat(64)}` });
   using _ = other.studio;
   await assert.rejects(other.measured(), /another file than GitHub says/);
+});
+
+test('where others send packages, it takes the place of one that nobody approved yet', async () => {
+  const { studio, measured, take } = await released({}, { open: true });
+  using _ = studio;
+  const taken = await take(await measured());
+  assert.strictEqual(taken.revision, 1);
+  assert.match(taken.body, /takes the place of revision 1 here, which nobody has approved/);
+  assert.strictEqual((await studio.folder.revisions()).length, 1);
 });
 
 test('that its maker asked first the last time keeps nobody from the next', async () => {

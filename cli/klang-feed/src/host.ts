@@ -46,15 +46,21 @@ export interface Played {
     readonly kept?: boolean;
     /** Whether they are the same, saved again. */
     readonly same?: boolean;
-    /** How far its sound was then from that of the one that saved them, and from that of a new one. */
-    readonly apart?: number;
-    readonly changed?: number;
     /** The controls that weren't where they had been, by what the plug-in shows of them. */
     readonly lost?: readonly string[];
     /** Where each control was when they were saved, where they were left for the next version. */
     readonly values?: Readonly<Record<string, number>>;
-    /** With every control moved a little, for the next version: how far a second one was from it, its delay, and how loud it is. */
-    readonly moved?: { readonly again: number; readonly delay: number; readonly peak: number };
+    /**
+     * With every control moved a little: how far a second one was from it, its delay, how loud it is, and how far it is
+     * from the one that saved those settings and from a new one.
+     */
+    readonly moved?: {
+      readonly again: number;
+      readonly delay: number;
+      readonly peak: number;
+      readonly apart: number;
+      readonly changed: number;
+    };
   };
 }
 /** A plug-in held against what the version before it left. */

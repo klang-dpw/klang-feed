@@ -41,6 +41,15 @@ export function signedSoFar(approvals: readonly Approval[]): Map<string, Uint8Ar
 /** The highest revision of a package that was ever approved; 0: none was. */
 export const approvedOf = (approvals: readonly Approval[], id: string): number =>
   highestOf(everSigned(approvals), id);
+/**
+ * Which revision a package's next one is. Where others send packages one waits at a time, so what nobody approved yet is
+ * replaced; in a feed of one's own nothing is.
+ */
+export async function nextOf(folder: FeedFolder, id: string): Promise<number> {
+  const { open } = await folder.settings();
+  if (open) return approvedOf(await folder.approvals(), id) + 1;
+  return ((await folder.revisions()).filter((each) => each.id === id).at(-1)?.revision ?? 0) + 1;
+}
 /** The digest each file of a plugin was ever signed with, by its path. */
 export const everSigned = (approvals: readonly Approval[]): Map<string, string> =>
   new Map(

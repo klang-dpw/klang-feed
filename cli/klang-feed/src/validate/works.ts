@@ -20,6 +20,8 @@ const ALIKE = -90;
 /** In dB of full scale, on sound that peaks at −12: louder than this as it comes is a fault, and no taste. */
 const LOUDEST = 40;
 const SILENCE = -200;
+/** Of a sound below this nothing could be told: a difference in it is too small to count. */
+const HEARD = -60;
 
 /** A package, and the way to its files. */
 interface Subject extends Bringing {
@@ -183,7 +185,9 @@ function byItself(tried: Tried): Look[] {
   const mostly = lost.length > moving / 2;
   // Some show a host old values of what they did open. That they did is heard: it sounds as the one that saved them, and
   // no more as a new one.
-  const isBack = (state.apart ?? 0) <= ALIKE && (state.changed ?? -400) > ALIKE;
+  const { apart = 0, changed = -400, peak = -400, again = -400 } = state.moved ?? {};
+  const isSteady = again <= ALIKE;
+  const isBack = apart <= ALIKE && changed > ALIKE && peak >= HEARD;
   return [
     looked('works.loads', about, null),
     looked(
@@ -207,7 +211,9 @@ function byItself(tried: Tried): Look[] {
         state.problem && `its settings can’t be saved: ${state.problem}`,
         state.opens === false && 'it refuses the settings it saved',
         moving > 0 && state.kept === false && 'it saves nothing of what was set',
-        mostly && !isBack && `${lost.length} of its ${moving} controls don’t come back`,
+        mostly &&
+          !isBack &&
+          `${lost.length} of its ${moving} controls don’t come back${isSteady ? '' : ', by what it shows of them: it never sounds the same twice, so its sound can’t tell'}`,
       ),
     ),
     looked(
@@ -312,8 +318,8 @@ function sameSound(about: string, old: Played, own: Played, after: Trial<After>)
       away('with its controls moved', moved.apart),
   );
   if (other) return looked(check, about, other);
-  // Silence is like any silence: one that waits for a file, or lets nothing through, was compared with nothing.
-  if (!old.outputs || Math.max(old.sound.peak, old.state.moved?.peak ?? -400) < SILENCE)
+  // Silence is like any silence, and so is a hiss: one that waits for a file was compared with nothing.
+  if (!old.outputs || Math.max(old.sound.peak, old.state.moved?.peak ?? -400) < HEARD)
     return unknown(check, about, 'it made no sound to compare');
   if (!steady || (moved?.opens && (old.state.moved?.again ?? 0) > ALIKE))
     return unknown(check, about, 'it never sounds the same twice');

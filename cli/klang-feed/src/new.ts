@@ -32,7 +32,7 @@ import { digestOf, type FeedFolder, manifestAt, Wrong } from './folder.ts';
 import type { TestHost } from './host.ts';
 import { TO_WRITE } from './made.ts';
 import { comesCloseTo } from './names.ts';
-import { approvedOf } from './offer.ts';
+import { nextOf } from './offer.ts';
 import { leaveFolder, workFolder } from './work.ts';
 
 type Component = KlangPackage['contents']['bundles'][number]['components'][number];
@@ -91,11 +91,9 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
   const notes: string[] = [];
   try {
     const before = await lastOf(folder, o.id);
-    const approved = approvedOf(await folder.approvals(), o.id);
     // A maker takes their own. Of somebody else's plugin nobody but its sender knows who did.
     const credit = who?.curates ? undefined : before?.manifest.product.maker;
-    // Where others send packages, one waits at a time: what nobody approved yet is replaced.
-    const revision = (open ? approved : (before?.manifest.revision ?? 0)) + 1;
+    const revision = await nextOf(folder, o.id);
     if (!o.files.length) {
       if (!before) throw new Wrong('Give the plugin’s own file: --file <zip, dmg or pkg>.');
       const pictures = o.pictures.length ? await webps(o.pictures, work) : before.pictures;
