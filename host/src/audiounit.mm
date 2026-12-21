@@ -1,6 +1,7 @@
 // Audio Units, version 2. The bundle names its components and their factories; each is registered in this process
 // alone, so a plug-in is tried without lying in any folder that a DAW reads.
 #include "host.h"
+#include <map>
 #import <AudioToolbox/AudioToolbox.h>
 #import <Foundation/Foundation.h>
 
@@ -119,6 +120,7 @@ class Unit : public Instance {
   double rate_ = 0;
   Float64 at_ = 0;
   const std::vector<std::vector<float>>* in_ = nullptr;
+  std::map<UInt32, std::vector<float>> room_;
   std::vector<uint8_t> list_;
   std::vector<AudioUnitParameterID> ids_;
 
@@ -146,7 +148,13 @@ class Unit : public Instance {
     auto* in = static_cast<Unit*>(self)->in_;
     for (UInt32 i = 0; i < list->mNumberBuffers; i++) {
       auto* into = (float*)list->mBuffers[i].mData;
-      if (!into) return kAudioUnitErr_NoConnection;
+      if (!into) {
+        // It has no room of its own, and asks for ours.
+        auto& room = static_cast<Unit*>(self)->room_[bus * 64 + i];
+        room.resize(frames);
+        list->mBuffers[i].mData = into = room.data();
+        list->mBuffers[i].mDataByteSize = frames * sizeof(float);
+      }
       if (bus == 0 && in && i < in->size()) memcpy(into, (*in)[i].data(), frames * sizeof(float));
       else memset(into, 0, frames * sizeof(float));
     }

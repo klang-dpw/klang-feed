@@ -18,7 +18,13 @@ constexpr size_t kMostMoved = 1000;
 using Sound = std::vector<std::vector<float>>;
 
 // A plug-in's window, timers and messages live on the main thread's run loop: it gets a moment of it.
-void breathe(double seconds = 0.02) { CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, false); }
+void breathe(Instance& of, double seconds = 0.02) {
+  for (double left = seconds; left > 0; left -= 0.02) {
+    of.idle();
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, std::min(left, 0.02), false);
+  }
+  of.idle();
+}
 // Sound is made on a thread of its own, as in a DAW. A problem there is this thread's.
 void onItsOwnThread(const std::function<void()>& work) {
   std::exception_ptr fault;
@@ -118,7 +124,7 @@ NSArray* described(Bundle& bundle) {
 
 NSDictionary* tried(Bundle& bundle, const std::string& nativeId) {
   auto first = bundle.make(nativeId, kRate, kFrames);
-  breathe();
+  breathe(*first);
   const auto parameters = first->parameters();
   NSMutableArray* controls = [NSMutableArray array];
   for (const auto& each : parameters)
@@ -132,19 +138,23 @@ NSDictionary* tried(Bundle& bundle, const std::string& nativeId) {
   Level level;
   const Sound out = played(*first, in);
   level.add(out, int(kLength));
+  // Now, and not once every control was at its ends: that is another delay.
+  breathe(*first);
+  const double delay = first->latency();
 
   // Another one plays the same: what isn't, plays differently every time by design, or by chance.
   double differs = 0;
   {
     auto other = bundle.make(nativeId, kRate, kFrames);
-    breathe();
+    breathe(*other);
     const Sound again = played(*other, in);
     for (size_t channel = 0; channel < out.size(); channel++)
       for (size_t i = 0; i < out[channel].size(); i++)
         differs = std::max(differs, std::fabs(double(out[channel][i]) - again[channel][i]));
   }
 
-  // Every control to its ends, while it plays. Of very many, some from all over.
+  // Every control to its ends, while it plays: an instrument a note, struck again as it dies away. Of very many
+  // controls, some from all over.
   std::vector<size_t> moving;
   for (size_t i = 0; i < parameters.size(); i++)
     if (parameters[i].moves) moving.push_back(i);
@@ -156,6 +166,12 @@ NSDictionary* tried(Bundle& bundle, const std::string& nativeId) {
     size_t at = kLoudest;
     for (size_t i = 0; i < all; i += step, count++) {
       const auto& each = parameters[moving[i]];
+      if (count % 8 == 0) {
+        if (count) first->note(false);
+        first->note(true);
+        block.play(in, at);
+        moved.add(block.out, kFrames);
+      }
       for (double value : {each.least, each.most, each.usual}) {
         first->set(moving[i], value);
         at = at + kFrames * 2 > kLoudestEnd ? kLoudest : at + kFrames;
@@ -163,8 +179,9 @@ NSDictionary* tried(Bundle& bundle, const std::string& nativeId) {
         moved.add(block.out, kFrames);
       }
     }
+    if (count) first->note(false);
   });
-  breathe();
+  breathe(*first);
 
   // Each control at the end farther from its usual place, which every kind of control can hold; saved; and opened in
   // another one. What moved and isn't there again was lost.
@@ -177,18 +194,21 @@ NSDictionary* tried(Bundle& bundle, const std::string& nativeId) {
     Block block(*first);
     for (int i = 0; i < 8; i++) block.play(in, 0);
   });
-  breathe(0.5);  // what a plug-in saves follows its controls on a timer
+  breathe(*first, 0.5);  // what a plug-in saves follows its controls on a timer
   try {
     const auto saved = first->save();
     auto other = bundle.make(nativeId, kRate, kFrames);
     other->parameters();
+    breathe(*other);
+    // One that saves what a new one saves has saved nothing of what was set, however well that opens.
+    state[@"kept"] = @(other->save() != saved);
     state[@"opens"] = @(other->load(saved));
-    // Some open them later, on a timer or with the next sound: they get two seconds.
-    // Saved again they are the same, or every control is where it was: either says that they were opened.
+    // Some open them later, on a timer or with the next sound: they get two seconds, or until every control is where
+    // it was.
     NSMutableArray* lost = [NSMutableArray array];
     bool same = false;
     for (int tries = 0; tries < 20; tries++) {
-      breathe(0.1);
+      breathe(*other, 0.1);
       onItsOwnThread([&] { Block(*other).play(in, 0); });
       [lost removeAllObjects];
       for (size_t i : moving) {
@@ -196,7 +216,7 @@ NSDictionary* tried(Bundle& bundle, const std::string& nativeId) {
         if (std::fabs(other->get(i) - first->get(i)) > 0.01 * std::fabs(each.most - each.least)) [lost addObject:text(each.id)];
       }
       same = other->save() == saved;
-      if (same || !lost.count) break;
+      if (same && !lost.count) break;
     }
     state[@"same"] = @(same);
     state[@"bytes"] = @(saved.size());
@@ -207,7 +227,7 @@ NSDictionary* tried(Bundle& bundle, const std::string& nativeId) {
   return @{
     @"inputs" : @(first->inputs),
     @"outputs" : @(first->outputs),
-    @"delay" : number(first->latency()),
+    @"delay" : number(delay),
     @"controls" : controls,
     @"sound" : @{@"peak" : decibels(level.peak), @"level" : decibels(level.rms()), @"broken" : @(level.broken)},
     @"again" : decibels(differs),

@@ -250,14 +250,21 @@ class Vst3 : public Instance {
     }
     return all;
   }
+  // Its controls live on the main thread: they hear there what was set and, as only the host can tell them, what the
+  // plug-in itself moved while it played.
+  void idle() override {
+    if (!controller_) return;
+    for (const auto& all : {set_, told_}) {
+      for (const auto& each : all->all) controller_->setParamNormalized(each->getParameterId(), each->last());
+      all->all.clear();
+    }
+  }
   double get(size_t index) override {
-    // What the plug-in itself moved while it played: the host is who tells its controls.
-    for (const auto& each : told_->all) controller_->setParamNormalized(each->getParameterId(), each->last());
-    told_->all.clear();
+    idle();
     return controller_->getParamNormalized(ids_.at(index));
   }
   void set(size_t index, double value) override {
-    controller_->setParamNormalized(ids_.at(index), value);
+    set_->all.push_back(owned(new Queue(ids_.at(index), value)));
     changes_->all.push_back(owned(new Queue(ids_.at(index), value)));
   }
   void note(bool on) override {
@@ -327,7 +334,8 @@ class Vst3 : public Instance {
   IPtr<Vst::IEditController> controller_;
   IPtr<Vst::IConnectionPoint> from_, to_;
   IPtr<Handler> handler_ = owned(new Handler);
-  IPtr<Changes> changes_ = owned(new Changes), told_ = owned(new Changes);
+  // For the sound, for its controls, and from the sound.
+  IPtr<Changes> changes_ = owned(new Changes), set_ = owned(new Changes), told_ = owned(new Changes);
   IPtr<Events> events_ = owned(new Events), played_ = owned(new Events);
   std::vector<Vst::ParamID> ids_;
   std::vector<Vst::AudioBusBuffers> from_buses_, to_buses_;

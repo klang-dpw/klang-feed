@@ -346,7 +346,7 @@ describe('a wrong manifest is refused', () => {
     [
       'a file at an address Klang doesn’t know',
       way({ files: [{ ...file, url: 'https://example.org/a.zip' }] }),
-      'is no way',
+      'is no address that every reader',
     ],
     [
       'a path that leads out',
@@ -417,7 +417,7 @@ describe('a wrong manifest is refused', () => {
       way({
         files: [{ ...file, url: 'https://github.com/a/b/releases/download/../x.zip' }],
       }),
-      'is no way',
+      'is no address that every reader',
     ],
     [
       'a day that never was',

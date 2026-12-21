@@ -42,12 +42,24 @@ test('one that is right plays what it is given, and keeps its settings', async (
   // Twice as loud with its one control at its end.
   assert.ok(Math.abs(right.moved.peak - 20 * Math.log10(0.5)) < 0.1, String(right.moved.peak));
   assert.deepStrictEqual([right.sound.broken, right.moved.broken, right.again], [0, 0, -400]);
-  assert.deepStrictEqual(right.state, { bytes: 8, opens: true, same: true, lost: [] });
+  assert.deepStrictEqual(right.state, { bytes: 8, kept: true, opens: true, same: true, lost: [] });
+  // One that opens them when the main thread comes by has them, too.
+  assert.deepStrictEqual((await said('late')).state, right.state);
 });
 
 test('what goes wrong is told apart, and takes nothing with it', async () => {
   const forgets = await said('forgets');
-  assert.deepStrictEqual(forgets.state, { bytes: 8, opens: true, same: false, lost: ['7'] });
+  assert.deepStrictEqual(forgets.state, {
+    ...{ bytes: 8, kept: true, opens: true, same: false, lost: ['7'] },
+  });
+  // Saved again it is the same, as it never saves what was set.
+  assert.deepStrictEqual((await said('empty')).state, {
+    ...{ bytes: 8, kept: false, opens: true, same: true, lost: ['7'] },
+  });
+  // An instrument that hears MIDI alone, and breaks when a control moves under a note.
+  const midi = await said('midi');
+  assert.ok(midi.sound.peak > -7 && midi.sound.broken === 0);
+  assert.ok(midi.moved.broken > 0);
   assert.strictEqual((await said('refuses')).state.opens, false);
   assert.ok((await said('broken')).sound.broken > 0);
   assert.deepStrictEqual(await play('crashes'), { how: 'crashed', why: 'SIGABRT' });

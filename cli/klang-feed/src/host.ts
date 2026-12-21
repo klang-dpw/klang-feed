@@ -41,13 +41,18 @@ export interface Played {
     readonly bytes?: number;
     /** Whether it said that it opened its settings. */
     readonly opens?: boolean;
+    /** Whether they are others than a new one saves: if not, nothing of what was set is in them. */
+    readonly kept?: boolean;
     /** Whether they are the same, saved again. */
     readonly same?: boolean;
     /** The controls that weren't where they had been. */
     readonly lost?: readonly string[];
   };
 }
-/** `crashed` and `hung` are the plug-in's doing: the host itself ends, and says why it couldn't. */
+/**
+ * `crashed` and `hung` are the plug-in's doing: the host itself ends, and says why it couldn't. None of it is evidence
+ * against a plug-in that means harm: it runs in the process that answers, and could write the answer itself.
+ */
 export type Trial<T> =
   | { readonly how: 'answered'; readonly said: T }
   | { readonly how: 'refused' | 'crashed' | 'hung'; readonly why: string };
@@ -75,6 +80,8 @@ export class TestHost {
       execFile(this.program, words, limits, (error, stdout) => {
         if (error?.code === 'ENOENT')
           return reject(new Error(`There is no test host at ${this.program}.`));
+        if (error?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
+          return resolve({ how: 'crashed', why: 'it printed without end' });
         if (error?.killed)
           return resolve({ how: 'hung', why: `no answer in ${this.longestMs / 1000} s` });
         let said: (T & { problem?: string }) | null = null;

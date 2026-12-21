@@ -15,12 +15,14 @@ One process tries one plug-in and ends, so a crash or a hang is an answer: whoev
 
 1. plays silence, a tone, a sweep and noise through it as it comes, at 48 kHz, and measures what comes out (`sound`);
 2. does the same with another one, and says how far apart they are (`again`, in dB; −400 is no difference). Many
-   plug-ins differ by design: noise, a free-running modulation;
-3. moves every control to its ends while it plays, or a thousand from all over (`moved`);
+   plug-ins differ by design: noise, a free-running modulation. `delay` is what it says now that it holds sound back;
+3. moves every control to its ends while it plays (an instrument a note), or a thousand from all over (`moved`);
 4. sets every control away from its usual place, saves its settings, opens them in another one, and says whether they
-   came back (`state`): `same`, saved again they are the same bytes; or `lost`, which controls are elsewhere.
+   came back (`state`): `kept`, whether they are others than a new one saves, as else nothing was saved; `same`, saved
+   again they are the same bytes; and `lost`, which controls are elsewhere.
 
-**It reports, and judges nothing.** What stops a plug-in from being offered is for whoever asks.
+**It reports, and judges nothing.** What stops a plug-in from being offered is for whoever asks. And it finds
+accidents, never malice: a plug-in runs in the process that writes the answer, so one that wants to can write it itself.
 
 It is a universal program: which processor's code of the plug-in it loads is its own, so
 `arch -x86_64 host/build/klang-test-host …` tries the Intel code on an Apple silicon Mac.

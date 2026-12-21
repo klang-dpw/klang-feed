@@ -29,8 +29,9 @@ class Instance {
   virtual double latency() = 0;  // in samples
   virtual std::vector<Parameter> parameters() = 0;
   virtual double get(size_t index) = 0;                // in the parameter's own range
-  virtual void set(size_t index, double value) = 0;    // heard from the next block on
+  virtual void set(size_t index, double value) = 0;    // heard from the next block on; from any thread
   virtual void note(bool on) = 0;                      // middle C, heard from the next block on
+  virtual void idle() {}  // what waits for the main thread, on it
   virtual void process(const std::vector<std::vector<float>>& in, std::vector<std::vector<float>>& out,
                        int frames) = 0;
   virtual std::vector<uint8_t> save() = 0;

@@ -1,19 +1,21 @@
 // CLAP. A plug-in is made, asked and saved on the main thread, and plays on another, as the format says.
 #include "host.h"
+#include <atomic>
 #include <clap/clap.h>
 #include <cstring>
 #include <deque>
+#include <thread>
 #import <Foundation/Foundation.h>
 
 namespace {
 const void* nothing(const clap_host_t*, const char*) { return nullptr; }
 void quiet(const clap_host_t*) {}
-const clap_host_t HOST = {CLAP_VERSION, nullptr, "klang-test-host", "klang-feed", "", "1", nothing, quiet, quiet, quiet};
+void asked(const clap_host_t* host) { static_cast<std::atomic<bool>*>(host->host_data)->store(true); }
 
 class Clap : public Instance {
  public:
   Clap(const clap_plugin_factory_t* factory, const std::string& id, double rate, int mostFrames) {
-    plugin_ = factory->create_plugin(factory, &HOST, id.c_str());
+    plugin_ = factory->create_plugin(factory, &host_, id.c_str());
     if (!plugin_) throw Problem("It made no plug-in.");
     if (!plugin_->init(plugin_)) {
       plugin_->destroy(plugin_);
@@ -22,6 +24,11 @@ class Clap : public Instance {
     params_ = extension<clap_plugin_params_t>(CLAP_EXT_PARAMS);
     state_ = extension<clap_plugin_state_t>(CLAP_EXT_STATE);
     latency_ = extension<clap_plugin_latency_t>(CLAP_EXT_LATENCY);
+    if (auto* notes = extension<clap_plugin_note_ports_t>(CLAP_EXT_NOTE_PORTS)) {
+      clap_note_port_info_t info = {};
+      if (notes->count(plugin_, true) && notes->get(plugin_, 0, true, &info))
+        midi_ = !(info.supported_dialects & CLAP_NOTE_DIALECT_CLAP) && info.supported_dialects & CLAP_NOTE_DIALECT_MIDI;
+    }
     if (auto* ports = extension<clap_plugin_audio_ports_t>(CLAP_EXT_AUDIO_PORTS)) {
       inputs = channels(ports, true, ins_);
       outputs = channels(ports, false, outs_);
@@ -35,9 +42,13 @@ class Clap : public Instance {
     spare_.assign(size_t(mostFrames), 0);
   }
   ~Clap() override {
-    if (playing_) plugin_->stop_processing(plugin_);
+    // Where it played, and not here.
+    if (playing_) std::thread([this] { plugin_->stop_processing(plugin_); }).join();
     if (active_) plugin_->deactivate(plugin_);
     plugin_->destroy(plugin_);
+  }
+  void idle() override {
+    if (wanted_.exchange(false)) plugin_->on_main_thread(plugin_);
   }
   double latency() override { return latency_ ? latency_->get(plugin_) : 0; }
   std::vector<Parameter> parameters() override {
@@ -68,6 +79,14 @@ class Clap : public Instance {
   }
   void note(bool on) override {
     Event event = {};
+    if (midi_) {
+      event.midi.header = {sizeof(clap_event_midi_t), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, 0};
+      event.midi.data[0] = on ? 0x90 : 0x80;
+      event.midi.data[1] = 60;
+      event.midi.data[2] = on ? 100 : 0;
+      events_.push_back(event);
+      return;
+    }
     const uint16_t type = on ? CLAP_EVENT_NOTE_ON : CLAP_EVENT_NOTE_OFF;
     event.note.header = {sizeof(clap_event_note_t), 0, CLAP_CORE_EVENT_SPACE_ID, type, 0};
     event.note.note_id = 1;
@@ -146,6 +165,7 @@ class Clap : public Instance {
     clap_event_header_t header;
     clap_event_param_value_t param;
     clap_event_note_t note;
+    clap_event_midi_t midi;
   };
   const clap_plugin_t* plugin_ = nullptr;
   const clap_plugin_params_t* params_ = nullptr;
@@ -155,7 +175,9 @@ class Clap : public Instance {
   std::vector<uint32_t> ins_, outs_;
   std::deque<Event> events_;
   std::vector<float> silence_, spare_;
-  bool active_ = false, playing_ = false;
+  bool active_ = false, playing_ = false, midi_ = false;
+  std::atomic<bool> wanted_ = false;
+  const clap_host_t host_ = {CLAP_VERSION, &wanted_, "klang-test-host", "klang-feed", "", "1", nothing, quiet, quiet, asked};
   int64_t at_ = 0;
 
   template <class T>
