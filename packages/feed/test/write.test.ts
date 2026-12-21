@@ -7,6 +7,7 @@ import { FeedProblem, openFeed } from '../src/index.ts';
 import {
   bodyOf,
   composeRoot,
+  lockKey,
   makeKey,
   memoryTrust,
   pemSigner,
@@ -228,7 +229,7 @@ describe('the keys', () => {
   });
 
   test('a passphrase is asked of the one that has one', async () => {
-    const pem = makeKey('p256', 'open sesame');
+    const pem = lockKey(makeKey('p256'), 'open sesame');
     assert.match(pem, /ENCRYPTED/);
     assert.throws(() => pemSigner(pem));
     assert.throws(() => pemSigner(pem, 'open'));

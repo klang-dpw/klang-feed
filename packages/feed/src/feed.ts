@@ -19,6 +19,7 @@ import {
   bodyDigest,
   catalogPath,
   checkApproval,
+  feedId,
   filePath,
   ID,
   INDEX,
@@ -115,7 +116,7 @@ type Remembered = Trusted['remembered'];
 const nothing = (approval: number): Remembered => ({ approval, withdrawn: [], unfit: [] });
 
 export function openFeed(o: FeedOptions): Feed {
-  const id = sha256(o.root);
+  const id = feedId(o.root);
   const clock = o.clock ?? Date.now;
   return {
     id,

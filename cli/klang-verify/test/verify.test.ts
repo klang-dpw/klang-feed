@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { bundleDigest, type Receipt } from '@klang-feed/verify';
+import { digestOf } from '../../../packages/package/test/examples.ts';
+import { decide } from '../../klang-feed/src/decide.ts';
+import { BUNDLE, Studio } from '../../klang-feed/test/studio.ts';
+import { feedAt, receiptsIn, verify } from '../src/verify.ts';
+
+test('a Mac is checked against the disk, the feed and the maker’s own files', async () => {
+  using studio = new Studio();
+  await studio.begin();
+  await studio.add('acme/gate', 1);
+  await studio.approve();
+  await studio.publish();
+  const { id, root } = await feedAt(studio.place.source);
+  const library = join(studio.top, 'Library');
+  const plugins = join(library, 'Audio/Plug-Ins');
+  const at = join(plugins, 'VST3', BUNDLE);
+  const place = (code: string) => {
+    rmSync(at, { recursive: true, force: true });
+    mkdirSync(join(plugins, 'VST3'), { recursive: true });
+    execFileSync('/usr/bin/ditto', ['-x', '-k', studio.zip(code), join(plugins, 'VST3')]);
+  };
+  place('acme/gate 1');
+  const digest = await studio.folder.revisions().then(async ([of]) => {
+    const { make } = await import('../../klang-feed/src/made.ts');
+    return of ? (await make(studio.folder, of)).digest : '';
+  });
+  const receipt: Receipt = {
+    format: 'klang-receipt/4',
+    from: { feed: id, id: 'acme/gate', revision: 1, digest, signedBy: null },
+    ...{ name: 'Example Gate', maker: 'Acme', version: '1.1.0', components: [], plugins: {} },
+    of: [digestOf(readFileSync(studio.zip('acme/gate 1')))],
+    ...{ signing: [], installedAt: '2027-01-10T08:00:00Z' },
+    items: [{ root: 'plugins', place: `VST3/${BUNDLE}`, sha256: await bundleDigest(at) }],
+  };
+  const check = async (
+    of = receipt,
+    feeds = new Map([[id, { root, source: studio.place.source }]]),
+  ) => {
+    const [verdict] = await verify({
+      ...{ receipts: [of], places: { plugins, library }, feeds, made: true },
+      clock: () => studio.at,
+    });
+    if (!verdict) throw new Error('nothing');
+    return verdict;
+  };
+  assert.deepStrictEqual(await check(), {
+    ...{ name: 'Example Gate', version: '1.1.0', from: 'acme/gate 1' },
+    ...{ wrong: [], unchecked: [], inFeed: 'offered' },
+  });
+
+  // Changed after it was placed.
+  writeFileSync(join(at, 'Contents/MacOS/gate'), 'other');
+  assert.deepStrictEqual((await check()).wrong, [`VST3/${BUNDLE} is not what was placed.`]);
+  // An installer that lied: the receipt agrees with the disk, and neither with the maker's file.
+  const lie = { ...receipt, items: [{ ...receipt.items[0], sha256: await bundleDigest(at) }] };
+  assert.deepStrictEqual((await check(lie as Receipt)).wrong, [
+    `VST3/${BUNDLE} is not in the maker’s files.`,
+  ]);
+  rmSync(at, { recursive: true });
+  assert.deepStrictEqual((await check()).wrong, [`VST3/${BUNDLE} is gone.`]);
+  place('acme/gate 1');
+  const other = { ...receipt, from: { ...receipt.from, digest: 'a'.repeat(64) } };
+  assert.deepStrictEqual((await check(other)).wrong, ['Its feed doesn’t know this package.']);
+  assert.match((await check(receipt, new Map())).unchecked.join(), /isn’t one you named/);
+
+  await decide(studio.folder, 'withdraw', ['acme/gate', '1'], { why: 'Harm' });
+  await studio.publish();
+  assert.match((await check()).wrong.join(), /withdrawn/);
+
+  const receipts = join(studio.top, 'receipts');
+  mkdirSync(receipts);
+  writeFileSync(join(receipts, 'a.json'), JSON.stringify(receipt));
+  writeFileSync(
+    join(receipts, 'b.json'),
+    JSON.stringify({ ...receipt, format: 'klang-receipt/3' }),
+  );
+  const read = await receiptsIn(receipts);
+  assert.deepStrictEqual(
+    read.map((each) => [each.file, each.receipt !== null]),
+    [
+      ['a.json', true],
+      ['b.json', false],
+    ],
+  );
+});

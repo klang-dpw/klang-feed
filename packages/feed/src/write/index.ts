@@ -1,8 +1,16 @@
 /** Writing a klang-feed/1 feed: keys, roots, approvals, the daily roles, and publishing. */
 
-export { type ApprovalPlan, type Composed, composeApproval, type PluginFile } from './approval.ts';
+export { storedAt } from '../form.ts';
+export {
+  APPROVAL_DAYS,
+  type ApprovalPlan,
+  type Composed,
+  composeApproval,
+  type PluginFile,
+} from './approval.ts';
 export {
   type KeyKind,
+  lockKey,
   makeKey,
   type PublicKey,
   pemSigner,
@@ -20,6 +28,15 @@ export {
   publishedRoles,
   readBack,
 } from './publish.ts';
-export { type Body, bodyOf, type Holders, isBy, signaturesOf, signed, signMore } from './roles.ts';
+export {
+  type Body,
+  bodyOf,
+  type Holders,
+  isBy,
+  signaturesOf,
+  signed,
+  signMore,
+  standsFor,
+} from './roles.ts';
 export { composeRoot, type Keepers, readRoot } from './root.ts';
 export { folderStore } from './stores.ts';

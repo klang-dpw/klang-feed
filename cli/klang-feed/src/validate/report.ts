@@ -1,0 +1,285 @@
+/**
+ * What validation knows of one package, as klang-report/1 writes it: every check with what came of it, and since when. The
+ * last report is the next run's memory, so it alone says whether a finding is new, how often a link was tried, and which
+ * commit a tag named. What follows from a report (may it be published, what is paused) is decided here and nowhere else.
+ */
+import type { Place } from '@klang-feed/feed';
+import type { Decisions } from '../documents.ts';
+
+export const TOOL = { name: 'klang-feed', version: '0.0.0' };
+
+type Outcome = 'stops' | 'warns' | 'notes';
+/** Every check there is, with what it does when it finds something. */
+export const CHECKS = {
+  'form.schema': 'stops',
+  'form.digest': 'stops',
+  'form.duplicate': 'stops',
+  'form.words': 'warns',
+  'form.picture': 'warns',
+  'link.gone': 'warns',
+  'link.moved': 'notes',
+  'link.hollow': 'warns',
+  'repository.archived': 'warns',
+  'file.gone': 'stops',
+  'file.changed': 'stops',
+  'tag.moved': 'stops',
+  'release.newer': 'notes',
+  'rights.licence': 'stops',
+  'rights.agreement': 'stops',
+  'rights.hosting': 'stops',
+  'rights.credit': 'warns',
+} as const satisfies Record<string, Outcome>;
+export type Check = keyof typeof CHECKS;
+/** What a person may take as it is: a warning, and a licence only where GitHub can't tell which it is. */
+export const canAccept = (check: string): boolean =>
+  check === 'rights.licence' ||
+  (Object.hasOwn(CHECKS, check) && CHECKS[check as Check] === 'warns');
+
+/** What a level saw, before it is held against what was seen before. */
+export interface Look {
+  readonly check: Check;
+  /** Which of the package's things it is about, by its field or address. Null: the package. */
+  readonly about: string | null;
+  readonly saw: 'right' | 'wrong' | 'nothing';
+  readonly expected?: string | undefined;
+  readonly found?: string | undefined;
+  /** It may be the weather: only the third try, over most of a day, makes it news. */
+  readonly mayPass?: boolean;
+  /** A person has to look, where the check itself can't tell. */
+  readonly outcome?: 'warns';
+  /** What to hold the next look against. */
+  readonly mark?: string | undefined;
+  /** When the thing itself was last compared whole. */
+  readonly compared?: string | undefined;
+}
+
+export interface Result {
+  readonly check: Check;
+  readonly about: string | null;
+  /** `not-run` is never read as a pass. With `tries`: it was wrong, and not yet often enough to say so. */
+  readonly outcome: 'passes' | 'not-run' | Outcome;
+  readonly expected: string | null;
+  readonly found: string | null;
+  /** When what is wrong began. */
+  readonly since: string | null;
+  /** When it was last looked at. */
+  readonly at: string;
+  readonly tries: number;
+  readonly mark: string | null;
+  readonly compared: string | null;
+  /** Who took it as it is, why, and until when. */
+  readonly accepted: { readonly by: string; readonly why: string; readonly until: string } | null;
+}
+export interface Report {
+  readonly format: 'klang-report/1';
+  readonly tool: { readonly name: string; readonly version: string };
+  readonly package: string;
+  /** The report counts for this revision alone, which is why one can be kept of what is out and one of what is next. */
+  readonly revision: number;
+  readonly digest: string;
+  readonly at: string;
+  /** Which of the levels ran. */
+  readonly levels: readonly number[];
+  /** Too many broke at once to be believed: nothing is paused for it until a person has looked. */
+  readonly held: boolean;
+  readonly checks: readonly Result[];
+}
+
+const HOUR = 3_600_000;
+/** To the second. */
+export const timeOf = (now: Date): string => `${now.toISOString().slice(0, 19)}Z`;
+/** Wrong, and tried again before anybody is told. */
+export const isUnsure = ({ outcome, tries }: Result): boolean => outcome === 'not-run' && tries > 0;
+const TRIES = 3;
+const OVER = 12 * HOUR;
+/** An answer that can't be had today stands for this long. One that stops stands until another is had. */
+const STANDS = 14 * 24 * HOUR;
+
+/** Text from someone's server, made fit for a line of a report or a message. */
+const line = (text: string | undefined): string | null =>
+  text === undefined
+    ? null
+    : text
+        .replace(/[\p{C}\s]+/gu, ' ')
+        .trim()
+        .slice(0, 300);
+
+export const before = (last: Report | null, check: Check, about: string | null): Result | null =>
+  last?.checks.find((each) => each.check === check && each.about === about) ?? null;
+
+/** Whether it is time to look again. What was wrong, or was never seen, is looked at every time. */
+export const isDue = (was: Result | null, hours: number, now: Date): boolean =>
+  !(was?.outcome === 'passes' || was?.outcome === 'notes') ||
+  now.getTime() - Date.parse(was.at) >= hours * HOUR;
+
+export function settled(look: Look, was: Result | null, now: Date): Result {
+  const at = timeOf(now);
+  const { check, about, saw } = look;
+  const mark = look.mark ?? was?.mark ?? null;
+  const compared = look.compared ?? was?.compared ?? null;
+  const said = { expected: line(look.expected), found: line(look.found) };
+  const base = { check, about, ...said, at, mark, compared, accepted: null };
+  if (saw === 'right') return { ...base, outcome: 'passes', since: null, tries: 0 };
+  if (saw === 'nothing')
+    return was &&
+      (was.outcome !== 'not-run' || isUnsure(was)) &&
+      // It answered another question: the licence, or the file, that the package named before.
+      was.expected === said.expected &&
+      (was.outcome === 'stops' || now.getTime() - Date.parse(was.at) < STANDS)
+      ? was
+      : { ...base, outcome: 'not-run', since: was?.since ?? at, tries: 0 };
+  const same = was !== null && was.since !== null && (was.outcome !== 'not-run' || isUnsure(was));
+  const since = same && was.since ? was.since : at;
+  const tries = same ? was.tries + 1 : 1;
+  const sure =
+    !look.mayPass ||
+    // Wrong in another way than before is no reason to let it go meanwhile.
+    was?.outcome === 'stops' ||
+    (tries >= TRIES && now.getTime() - Date.parse(since) >= OVER);
+  return { ...base, outcome: sure ? (look.outcome ?? CHECKS[check]) : 'not-run', since, tries };
+}
+
+/** With what a person accepted, for as long as they did. Only a warning can be. */
+export const accepting = (
+  id: string,
+  results: readonly Result[],
+  accepted: Decisions['accepted'],
+  now: Date,
+): Result[] =>
+  results.map((each) => {
+    const yes = accepted.find(
+      (one) =>
+        one.id === id &&
+        one.check === each.check &&
+        (one.about === undefined || one.about === each.about) &&
+        // To the end of that day, wherever it is.
+        Date.parse(one.until) + 36 * HOUR > now.getTime(),
+    );
+    const { by = '', why = '', until = '' } = yes ?? {};
+    return { ...each, accepted: each.outcome === 'warns' && yes ? { by, why, until } : null };
+  });
+
+const stops = (report: Report) => report.checks.filter(({ outcome }) => outcome === 'stops');
+export const isWrong = (each: Result): boolean =>
+  each.outcome === 'stops' || (each.outcome === 'warns' && each.accepted === null);
+
+/** More than this many breaking in one run says that we are wrong, or our line is, and not all of them. */
+const AT_ONCE = 3;
+/** One revision's report, the one before it, and what the owner does about that package already. */
+interface Ran {
+  readonly report: Report;
+  readonly last: Report | null;
+  /** People can install it now, so it can be paused. */
+  readonly offered: boolean;
+  /** Where the package can be had from at all. */
+  readonly places: readonly Place[];
+  readonly paused: Decisions['paused'];
+}
+/** The reports of one run, with the brake on where too many would newly be paused. */
+export function braked(all: readonly Ran[]): {
+  reports: Report[];
+  held: string[];
+} {
+  const newly = new Set(
+    all
+      .filter(({ report, last, offered, places, paused }) => {
+        // Both by place: what stopped it before and paused nothing people use says nothing about now.
+        const known = [
+          ...pausesOf(last).map(({ place }) => place),
+          ...paused.map(({ way }) => way),
+        ];
+        return (
+          offered &&
+          pausesOf(report).some(({ place }) => places.includes(place) && !known.includes(place))
+        );
+      })
+      .map(({ report }) => report.package),
+  );
+  const held = newly.size > AT_ONCE ? newly : new Set<string>();
+  return {
+    reports: all.map(({ report }) => ({ ...report, held: held.has(report.package) })),
+    held: [...held],
+  };
+}
+
+export interface Pause {
+  readonly place: Place;
+  /** The check that stops it. */
+  readonly why: string;
+  readonly since: string;
+}
+/** What can't be had from where, by what stops it. A file that is gone says nothing about a copy elsewhere. */
+export function pausesOf(report: Report | null): Pause[] {
+  if (!report || report.held) return [];
+  const found = new Map<Place, Pause>();
+  for (const { check, since } of stops(report))
+    for (const place of check.startsWith('file.')
+      ? (['maker'] as const)
+      : check === 'tag.moved'
+        ? (['source'] as const)
+        : (['maker', 'feed', 'package', 'source'] as const))
+      if (!found.has(place)) found.set(place, { place, why: check, since: since ?? report.at });
+  return [...found.values()];
+}
+
+/** The levels that run without a Mac. A package is published only once all of them have. */
+export const LEVELS = [1, 2, 3, 6] as const;
+/** A report says how things stand, and not for long. */
+const COUNTS = 3 * 24 * HOUR;
+/** Why a package that is new, or changed, can't be published yet. Nothing: it can. */
+export function keepsBack(report: Report | null, digest: string, now: Date): string[] {
+  if (report?.digest !== digest) return ['it was not validated as it is now'];
+  if (now.getTime() - Date.parse(report.at) > COUNTS)
+    return [`it was last validated on ${report.at.slice(0, 10)}`];
+  const missing = LEVELS.filter((level) => !report.levels.includes(level));
+  return [
+    ...missing.map((level) => `level ${level} did not run`),
+    ...report.checks
+      .filter(
+        (each) =>
+          isWrong(each) ||
+          // What only notes keeps nothing back, also where it couldn't be asked.
+          (CHECKS[each.check] !== 'notes' && each.outcome === 'not-run'),
+      )
+      .map(told),
+  ];
+}
+
+const WORDS = {
+  ...{ stops: 'stops', warns: 'warns', notes: 'notes', passes: 'is right' },
+  'not-run': 'could not be checked',
+};
+/** One result as a line. */
+export const told = (of: Result): string => {
+  const { check, about, outcome, expected, found, since, accepted } = of;
+  return [
+    `${check} ${isUnsure(of) ? 'is tried again' : WORDS[outcome]}`,
+    about ? `, ${about}` : '',
+    found ? `: ${found}` : '',
+    expected ? ` (expected ${expected})` : '',
+    since ? `, since ${since.slice(0, 10)}` : '',
+    accepted ? `. Accepted until ${accepted.until}: ${accepted.why} (${accepted.by})` : '',
+  ].join('');
+};
+
+/** A site that is gone is gone, whether it says 500 today or 503. */
+const saying = ({ check, found }: Result) => (check.endsWith('.gone') ? null : found);
+/** What a person should hear of since the last run: what began, and what is right again. */
+export function news(report: Report, last: Report | null): string[] {
+  const heard = (each: Result | null) =>
+    each !== null && (isWrong(each) || each.outcome === 'notes');
+  const lines = report.checks.flatMap((each) => {
+    const was = before(last, each.check, each.about);
+    if (heard(each))
+      return heard(was) && was?.outcome === each.outcome && saying(was) === saying(each)
+        ? []
+        : [told(each)];
+    return was && isWrong(was) && each.outcome === 'passes' ? [`${told(each)} again`] : [];
+  });
+  const now = stops(report);
+  if (last?.held && !report.held && now.length)
+    lines.push(
+      `not held any more, so paused where ${now.map(({ check }) => check).join(', ')} says`,
+    );
+  return lines.map((each) => `${report.package}: ${each}`);
+}

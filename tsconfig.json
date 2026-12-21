@@ -1,1 +1,1 @@
-{ "files": [], "references": [{ "path": "packages/package" }, { "path": "packages/feed" }, { "path": "packages/verify" }] }
+{"files": [], "references": [{"path": "packages/package"}, {"path": "packages/feed"}, {"path": "packages/verify"}, {"path": "cli/klang-feed"}, {"path": "cli/klang-verify"}]}

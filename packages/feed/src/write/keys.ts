@@ -96,16 +96,19 @@ export function programSigner(publicPem: string, [program, ...args]: readonly st
   };
 }
 
-/** A new key, as PEM. With a passphrase its file alone is no use to anyone. */
-export function makeKey(kind: KeyKind, passphrase?: string): string {
+/** The same key behind a passphrase, without which its file is no use to anyone. */
+export const lockKey = (pem: string, passphrase: string): string =>
+  String(
+    createPrivateKey(pem).export({
+      ...{ type: 'pkcs8', format: 'pem' },
+      ...{ cipher: 'aes-256-cbc', passphrase },
+    }),
+  );
+/** A new key, as PEM. */
+export function makeKey(kind: KeyKind): string {
   const { privateKey } =
     kind === 'p256'
       ? generateKeyPairSync('ec', { namedCurve: 'P-256' })
       : generateKeyPairSync('ed25519');
-  return String(
-    privateKey.export({
-      ...{ type: 'pkcs8', format: 'pem' },
-      ...(passphrase === undefined ? {} : { cipher: 'aes-256-cbc', passphrase }),
-    }),
-  );
+  return String(privateKey.export({ type: 'pkcs8', format: 'pem' }));
 }

@@ -64,6 +64,9 @@ export function storedAt(path: string, sha256: string): string {
 export const sha256 = (bytes: Uint8Array): string =>
   createHash('sha256').update(bytes).digest('hex');
 
+/** A feed's identity (§1.3): of its very first root's bytes. */
+export const feedId = (firstRoot: Uint8Array): string => sha256(firstRoot);
+
 export type Signed = Record<string, unknown> & { readonly expires: string };
 /** The signed part of a metadata file; what is no metadata is `malformed`. */
 export function signedOf(bytes: Uint8Array, name: string): Signed {
