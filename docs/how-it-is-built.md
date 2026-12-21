@@ -30,7 +30,13 @@ cli/klang-feed ───┼─→ packages/verify ─→ packages/feed ─→ pa
 | `klang-feed/pages` | What people read of a plugin where the folder is browsed |
 | `klang-feed/recover` | How an old copy of the folder is brought up to what is published |
 | `klang-feed/doubt` | What keeps something from being approved |
+| `klang-feed/fit` | Whether a release may install by itself, from its report alone |
+| `klang-feed/proposal` | Who may change what in an open feed, by the paths alone |
+| `klang-feed/gate`, `/review`, `/verdict` | One proposal held against the feed without it; how closely a person has to look; what is said of it |
+| `klang-feed/bot` | New releases: found by what may write nothing, taken by what believes little of that |
+| `klang-feed/bring` | Where a plugin's file comes from: the folder, or its address |
 | `klang-feed/approve` | What an approval is made of, and making one again |
+| `klang-feed/validate/opened`, `/contents`, `/works` | Makers' files opened for as long as they are looked at; what is in them; whether they work, and as before |
 | `klang-feed/validate/report` | What a finding means: news, a pause, a reason to refuse |
 
 ## The contracts
@@ -46,7 +52,8 @@ never trusted: what they give is checked by signature and digest.
   then code. A rule in the code alone is a bug.
 - **Two readers.** `conformance/readers/reference/` shares no code with `packages/`. A change to what is accepted
   changes both.
-- **Nothing downloaded is run**, but by `klang-feed new` and the test host, which say so.
+- **Nothing downloaded is run**, but by `klang-feed new`, `newer`, `validate --try` and `gate --try`, in the test host. They say so.
+- **What ran beside a stranger's code is that code's word**: it can speak against a plugin, and never for it.
 - **Fail closed.** What can't be checked is refused, and says why with one of the kinds the specification lists.
 - **The same input gives the same bytes**: packages, approvals and vectors can be made again by anyone.
 - Dependencies: `tuf-js`, `@tufjs/models` and `zod`, pinned. Another one needs a reason.

@@ -47,6 +47,8 @@ export interface NewOptions {
   readonly pictures: readonly string[];
   readonly host: TestHost;
   readonly now: Date;
+  /** The day its release says; without it, today, and a person looks. */
+  readonly publishedAt?: string;
 }
 export interface Draft {
   readonly folder: string;
@@ -122,7 +124,7 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
     const version = first.reportedVersion ?? write('its version');
     const was = before?.manifest.release;
     const isSame = was?.version === version;
-    if (!isSame)
+    if (!isSame && !o.publishedAt)
       notes.push('It says that it came out today: if it didn’t, change “release.publishedAt”.');
     const own = o.files.some(({ url }) => url === null);
     if (own && !way?.permission)
@@ -139,7 +141,8 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
           : pictures.map(({ bytes }) => mediaOf(bytes, credit)),
       release: {
         ...{ version, tag: from?.tag ?? null },
-        publishedAt: isSame && was ? was.publishedAt : o.now.toISOString().slice(0, 10),
+        publishedAt:
+          o.publishedAt ?? (isSame && was ? was.publishedAt : o.now.toISOString().slice(0, 10)),
         ...{ notes: isSame ? was.notes : null, askFirst: isSame ? was.askFirst : null },
         alsoOffers: before?.manifest.release?.alsoOffers ?? [],
       },

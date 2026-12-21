@@ -1,12 +1,10 @@
 /** Whether a release may install by itself: only what was run and found the same, and never by anybody's word. */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
 import type { KlangPackage } from '@klang-feed/package';
-import { measure, signingOf } from '@klang-feed/verify';
-import { digestOf, ONE } from '../../../packages/package/test/examples.ts';
+import { ONE } from '../../../packages/package/test/examples.ts';
 import { add } from '../src/add.ts';
 import { doubtsOf } from '../src/doubt.ts';
 import { fitnessOf, letItself } from '../src/fit.ts';
@@ -14,11 +12,10 @@ import { TestHost } from '../src/host.ts';
 import { type Made, make } from '../src/made.ts';
 import { Reports, validate } from '../src/validate/index.ts';
 import type { Report, Result } from '../src/validate/report.ts';
+import { fixturePackage, fixtureZip, host, makeFixture } from './fixture.ts';
 import { Studio } from './studio.ts';
 
-const root = join(import.meta.dirname, '../../../host');
-const host = new TestHost(join(root, 'build/klang-test-host'), 20_000);
-before(() => void execFileSync('/usr/bin/make', ['-s', '-C', root], { stdio: 'pipe' }));
+before(makeFixture);
 
 const DIGEST = 'a'.repeat(64);
 /** A package that is signed, for both kinds of Mac. */
@@ -107,60 +104,16 @@ test('whatever isn’t the same, wasn’t run, or was taken as it is, makes it w
   );
 });
 
-/** The fixture as somebody's package, which says of it what is so. */
-async function addFixture(
-  studio: Studio,
-  revision: number,
-  bundle: string,
-  /** The plug-ins of it that the package speaks of. */
-  ids: readonly string[],
-): Promise<void> {
-  const at = join(root, bundle);
-  const zip = join(studio.top, `${revision}.zip`);
-  execFileSync('/usr/bin/ditto', ['-c', '-k', '--keepParent', at, zip]);
-  const all = ids.map((name) => ({ nativeId: `org.example.${name}`, name }));
-  const { bytes, minimumMacos, reportedVersion } = await measure(at);
-  const signing = await Promise.all(
-    (['arm64', 'x86_64'] as const).map(async (each) => {
-      const { level, sealed, team } = await signingOf(at, each);
-      return { bundle: 'Fixture.clap', for: [each], level, sealed, team };
-    }),
-  );
-  const [way] = ONE.install;
-  if (way?.how !== 'ready-made') throw new Error('lost');
-  const file = readFileSync(zip);
-  const manifest = {
-    ...{ ...ONE, id: 'acme/fixture', revision, media: [] },
-    release: { ...ONE.release, version: `1.${revision}.0` },
-    contents: {
-      plugins: all.map(({ name }) => ({ name, kind: 'effect' })),
-      bundles: [
-        {
-          ...{ name: 'Fixture.clap', format: 'CLAP', bytes, reportedVersion },
-          minimumMacos: minimumMacos ?? '10.13',
-          components: all.map((each) => ({ ...each, plugin: each.name })),
-        },
-      ],
-      data: [],
-    },
-    install: [
-      {
-        ...{ how: 'ready-made', data: [], signing },
-        files: [
-          {
-            ...{ for: ['arm64', 'x86_64'], archive: 'zip', url: null },
-            ...{ bytes: file.length, sha256: digestOf(file) },
-          },
-        ],
-        permission: { basis: 'own', reference: null, source: null },
-      },
-    ],
-  };
+const addFixture = async (studio: Studio, revision: number, bundle: string, ids: string[]) => {
+  const zip = fixtureZip(bundle, join(studio.top, `${revision}.zip`));
+  const own = { basis: 'own', reference: null, source: null };
+  const manifest = await fixturePackage({ id: 'acme/fixture', revision, bundle, ids, zip });
+  for (const way of manifest.install) Object.assign(way, { permission: own });
   const from = join(studio.top, `package-${revision}`);
   mkdirSync(from);
   writeFileSync(join(from, 'manifest.json'), JSON.stringify(manifest));
   await add(studio.folder, from, { files: [zip] });
-}
+};
 
 test('a run on a Mac ends in a report that an approval can go by', async () => {
   using studio = new Studio();

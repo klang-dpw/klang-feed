@@ -5,11 +5,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { after, before, beforeEach, test } from 'node:test';
+import { after, beforeEach, test } from 'node:test';
 import type { KlangPackage } from '@klang-feed/package';
 import { ONE, PICTURE } from '../../../packages/package/test/examples.ts';
 import { UNDECIDED } from '../src/documents.ts';
@@ -18,7 +16,8 @@ import { make } from '../src/made.ts';
 import { newer } from '../src/validate/files.ts';
 import { Reports, type Validated, validate } from '../src/validate/index.ts';
 import { isUnsure, keepsBack, pausesOf, type Report, toldOf } from '../src/validate/report.ts';
-import { createWeb, isPublic, NotNow, Refused } from '../src/validate/web.ts';
+import { isPublic, NotNow, Refused } from '../src/validate/web.ts';
+import { asked, bytes, home, json, page, type Serve, sites, to, WORLD, web } from './world.ts';
 
 /** There is one, and it says this. */
 const only = (all: readonly string[], what: string | RegExp) => {
@@ -34,45 +33,8 @@ const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 const COMMIT = 'a'.repeat(40);
 const OTHER = 'b'.repeat(40);
 
-type Serve = (request: IncomingMessage, response: ServerResponse) => void;
-let server: Server;
-let port = 0;
-/** By host and path. What isn't here is a 404. */
-const sites = new Map<string, Serve>();
-const asked: string[] = [];
-const page =
-  (title: string, status = 200): Serve =>
-  (_, response) =>
-    void response.writeHead(status).end(`<title>${title}</title><p>Words.</p>`);
-const json =
-  (value: unknown): Serve =>
-  (_, response) =>
-    void response.writeHead(200).end(JSON.stringify(value));
-const bytes =
-  (body: Buffer, etag: string): Serve =>
-  (_, response) =>
-    void response.writeHead(200, { 'content-length': body.length, etag }).end(body);
-const to =
-  (location: string, status = 302): Serve =>
-  (_, response) =>
-    void response.writeHead(status, { location }).end();
-
 let root = '';
-before(async () => {
-  server = createServer((request, response) => {
-    const [path = ''] = (request.url ?? '').split('?');
-    asked.push(`${request.method} ${request.headers.host}${path}`);
-    (sites.get(`${request.headers.host}${path}`) ?? page('Nothing', 404))(request, response);
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  port = (server.address() as AddressInfo).port;
-});
-after(() => {
-  server.closeAllConnections();
-  server.close();
-  rmSync(root, { recursive: true, force: true });
-});
-
+after(() => rmSync(root, { recursive: true, force: true }));
 const ADDRESS = (name: string) =>
   `https://github.com/example/${name}/releases/download/v1.0/${name}.zip`;
 /** A package of its own in every way that validation compares, which is right in every way. */
@@ -173,22 +135,6 @@ const pausing = (names: readonly string[], reason: string) =>
 const pauses = (report: Report | null) =>
   pausesOf(report).map(({ place, why }) => ({ place, why }));
 
-const WORLD = '140.82.121.4';
-/** Where a name leads, if not out into the world. */
-const home = new Map<string, string[]>();
-const web = (more: Parameters<typeof createWeb>[0] = {}) =>
-  createWeb({
-    // Every name is out in the world but where a test says otherwise, and the wire leads here. Only from the address
-    // that was checked: any other is nobody's.
-    names: async (name) =>
-      home.get(name) ?? (/(?:github\.com|example\.org)$/.test(name) ? [WORLD] : []),
-    wire: ({ address }) => ({
-      address: address === WORLD ? '127.0.0.1' : '127.0.0.9',
-      port,
-      secure: false,
-    }),
-    ...{ gapMs: 0, quietMs: 150, pageMs: 400, ...more },
-  });
 type More = Partial<Omit<Parameters<typeof validate>[0], 'offered'>> & {
   offered?: readonly KlangPackage[];
 };

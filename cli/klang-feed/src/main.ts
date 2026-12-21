@@ -15,6 +15,7 @@ import { PackageProblem } from '@klang-feed/package';
 import { ContentsProblem } from '@klang-feed/verify';
 import { add } from './add.ts';
 import { prepare, sign } from './approve.ts';
+import { lookForNewer, take } from './bot.ts';
 import { rootChanges } from './changes.ts';
 import { check } from './check.ts';
 import { sourceOf } from './commit.ts';
@@ -70,6 +71,9 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
   klang-feed pause <id> <revision> --why <reason> [--from <maker|feed|package|source>]
   klang-feed resume <id> <revision>
   klang-feed withdraw <id> <revision> --why <reason>      never again: the package and its files
+  klang-feed newer [<id>…] --to <file>    looks for new releases, and measures each. Loads what is in them, as “new” does
+  klang-feed take <file> <id>             one of those, as the next revision of its plugin
+             [--to <folder>]              title.txt and body.md, for a pull request
   klang-feed fit <id>                     lets its newest revision install by itself, where its report shows it may
   klang-feed approve [--key <file>]       shows what would be signed, asks, and signs
              [--yes]                      without asking you
@@ -135,7 +139,7 @@ const parse = () =>
 /** How many words come after a command; one that isn't here takes as many as there are. */
 const WORDS: Readonly<Record<string, number>> = {
   ...{ init: 0, new: 1, check: 0, approve: 0, publish: 0, status: 0, recover: 0, root: 1 },
-  ...{ gate: 0, fit: 1 },
+  ...{ gate: 0, fit: 1, take: 2 },
   ...{ pause: 2, resume: 2, withdraw: 2 },
 };
 /** What was typed. What nothing takes is said, as it would be left out without a word. */
@@ -393,6 +397,30 @@ async function run(): Promise<number> {
       say(
         `Written: ${many(written, 'page')}${rest.length ? '' : ', and the list of them, publishers/README.md'}.`,
       );
+      return RIGHT;
+    }
+    case 'newer': {
+      const to = resolve(needs(values.to, 'where to write what was found: --to <file>'));
+      const all = await lookForNewer(folder, {
+        ...{ ids: rest.length ? rest : undefined, web: createWeb(), now: new Date(), tell: say },
+        ...{ token: process.env.GITHUB_TOKEN, host: await testHost() },
+      });
+      await writeFile(to, `${JSON.stringify(all, null, 2)}\n`);
+      for (const { id, why } of all.left) say(`${id}: left for a person: ${why}`);
+      say(`${many(all.found.length, 'new release')}, and ${all.left.length} left for a person.`);
+      return RIGHT;
+    }
+    case 'take': {
+      const [from, id] = [
+        needs(rest[0], 'which file “newer” wrote'),
+        needs(rest[1], 'which plugin'),
+      ];
+      const taken = await take(folder, JSON.parse(await readFile(resolve(from), 'utf8')), id);
+      if (values.to) {
+        await writeFile(join(resolve(values.to), 'title.txt'), `${taken.title}\n`);
+        await writeFile(join(resolve(values.to), 'body.md'), taken.body);
+      }
+      say(`${taken.id}, revision ${taken.revision}, is in the feed’s folder: ${taken.title}.`);
       return RIGHT;
     }
     case 'gate': {

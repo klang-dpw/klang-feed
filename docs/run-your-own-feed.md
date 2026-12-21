@@ -171,6 +171,21 @@ history is lost too, approve again before you publish.
 still the ones you approved. A file that is gone, or another one than was approved, is paused at the next publishing by
 itself, and offered again once it is right. Everything else it finds is for you. Run it before the daily `publish`.
 
+**What is in the files** takes a Mac. `validate --open` brings and opens them, and holds what the package says (each
+bundle, its size, version, oldest macOS, processors, signature) against what is there; nothing of them runs. `approve` does
+that by itself for what is new. `validate --try` then loads each plug-in in [the test host](../host/README.md), plays through
+it, moves its controls and saves its settings, and holds it against the version people have: another sound, a control or an ID
+that is gone, settings that open otherwise. **That runs their code as you**: on a Mac you can throw away, or for makers you
+trust, and never on the Mac with your keys. It finds accidents, and nobody who means harm.
+
+What a Mac found of a package stands in its report for as long as the package is the same. One of the other kind of Mac,
+given the same `--reports` folder, adds what it finds.
+
+**Installing by itself** is a question of its own. `klang-feed fit acme/gate` answers it from the report alone: every plug-in
+tried on that kind of Mac over the revision before, and found the same, signed by a team, with no warning that somebody took
+as it is. If so it writes `byItself` into `feed/decisions.json`, for the next approval to sign. `approve` refuses one that no
+report shows.
+
 **Pages to browse.** `klang-feed pages` writes a page for each plugin and a list of them all, in `publishers/`, from the
 manifests. They are for whoever looks at the folder, on GitHub say; no Mac reads them.
 
@@ -180,7 +195,18 @@ maker's own teams; every plugin has its page (`add` writes it, and `approve` the
 to its licence; its pictures take 2 MB at most, and hold nothing but the picture; one revision at a time waits for an
 approval; a file that the feed serves is named in `hosted.json` by the address publishing takes it from (`from`), as no
 proposal carries it; and nothing lies among the packages that is no part of one. `reserved` in `feed.json` lists names
-that no publisher may have, or come close to.
+that no publisher may have, or come close to, and `accounts` who keeps the feed, by their names on GitHub.
+
+**Whether a proposal may be merged**: `klang-feed gate --base main --head <commit> --author <name>` holds one against the
+feed as it is without it. Who may change what, what was approved, what the feed says of itself: all of that is read from
+`--base`, and the proposal out of git as data. A publisher's folder is changed by its own accounts, a curator's by anyone;
+one proposal is for one plugin; what was approved never changes, and nothing that was signed goes; everything but the packages
+and the documents is changed by those who keep the feed. `--to` keeps the verdict, and `klang-feed comment` writes one comment out
+of one or several. [klang-plugins](https://github.com/ORG/plugins/tree/main/.github) has the workflows for GitHub.
+
+**New releases**: `klang-feed newer --to found.json` looks for one of every plugin, brings and measures it, and loads it, as `new`
+does. `klang-feed take found.json acme/gate` makes the next revision of it. The two are apart so that what loads a stranger's
+plug-in never needs a right to write: `take` believes nothing but what a release may change, from where the last one came.
 
 A publisher says:
 

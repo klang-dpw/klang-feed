@@ -65,8 +65,18 @@ const LEVEL: Record<number, string> = {
   ...{ 1: 'its form', 2: 'its links', 3: 'its files’ digests', 4: 'what is in its files' },
   ...{ 5: 'whether it works', 6: 'its licence' },
 };
+/** As long as GitHub takes. */
+const MOST = 60_000;
 /** The one comment on a pull request. */
 export function commentOf(all: readonly Verdict[]): string {
+  const whole = said(all);
+  if (whole.length <= MOST) return whole;
+  const less = said(
+    all.map((one) => ({ ...one, changes: ['It is longer than fits here: look at the files'] })),
+  );
+  return less.length <= MOST ? less : `${less.slice(0, MOST)}…\n`;
+}
+function said(all: readonly Verdict[]): string {
   const [first] = all;
   if (!first) throw new Error('There is no verdict to tell of.');
   const each = (key: 'stops' | 'warns' | 'unasked' | 'notes') => [
@@ -98,6 +108,11 @@ export function commentOf(all: readonly Verdict[]): string {
     ...(passes(all)
       ? [
           needs === 'owner' ? 'It waits for this feed’s owner.' : 'It waits for a reviewer.',
+          ...(id && !levels.includes(5)
+            ? [
+                'Nobody has tried it on a Mac yet: a reviewer starts that, once they know what it is.',
+              ]
+            : []),
           ...(review
             ? [
                 review.full

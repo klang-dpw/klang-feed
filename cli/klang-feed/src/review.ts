@@ -44,12 +44,12 @@ export function howMuch(
 const some = (all: readonly string[]) =>
   [...all.slice(0, 6), ...(all.length > 6 ? [`and ${all.length - 6} more`] : [])].join(', ');
 /** All it says but what it is, with the files under no digest of theirs, which every release changes. */
-const factsOf = ({ manifest }: Made) => {
+export const factsOf = ({ manifest }: Pick<Made, 'manifest'>) => {
   const { format: _, id: _id, revision: _revision, ...says } = manifest;
   return facts(says);
 };
 /** Whose place each address is: on GitHub a project, elsewhere a site. */
-const placesOf = ({ manifest }: Made): string[] =>
+export const placesOf = ({ manifest }: Pick<Made, 'manifest'>): string[] =>
   [
     ...manifest.licence.texts,
     ...manifest.install.flatMap((way) =>

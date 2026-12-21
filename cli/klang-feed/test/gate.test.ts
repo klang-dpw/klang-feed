@@ -202,6 +202,9 @@ test('a comment says a stranger’s words as words, and believes no more than it
   assert.throws(() => verdict.parse({ ...found, more: 1 }));
   assert.ok(!passes([found, { ...found, stops: ['It crashed'] }]));
   assert.ok(!passes([]));
+  const long = Array.from({ length: 200 }, () => 'y'.repeat(600));
+  assert.match(commentOf([{ ...found, changes: long }]), /longer than fits here[\s\S]*for that\./);
+  assert.ok(commentOf([{ ...found, changes: long, warns: long }]).length <= 60_002);
 });
 
 test('a light review is for the same maker’s same plugin, signed by the same team, from the same place', async () => {
