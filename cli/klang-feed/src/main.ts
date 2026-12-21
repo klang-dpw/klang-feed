@@ -16,6 +16,7 @@ import { look, waitingIn } from './look.ts';
 import { TO_WRITE } from './made.ts';
 import { draft } from './new.ts';
 import { policyOf } from './offer.ts';
+import { writePage, writePages, wrongInOpen } from './open.ts';
 import { publishTo, servedFrom } from './publish.ts';
 import { recover } from './recover.ts';
 import { firstRoot, newKey, nextRoot, type Signing, signRoot } from './roots.ts';
@@ -32,6 +33,7 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
   klang-feed add <package or folder>…     a package, or a new revision of one, into the feed
              [--file <plugin file>]…      the plugin's own files, for the feed to serve
   klang-feed check                        whether everything in the feed is well made; asks nobody
+  klang-feed pages                        a page for each plugin, and the list of them, for people to browse
   klang-feed validate [<id>…]             asks the web too: links, files, newer releases, licences
              [--news]                     says only what is new since the last time
   klang-feed pause <id> <revision> --from <maker|feed|package|source> --why <reason>
@@ -99,9 +101,10 @@ const id = async () => feedId((await folder.roots())[0] as Uint8Array);
 
 async function init(): Promise<void> {
   const name = needs(values.name, 'what the feed is called: --name');
+  const { bins, repository } = values;
   const settings = {
-    ...{ format: 'klang-feed-folder/1' as const, bits: Number(values.bins ?? 8) },
-    ...{ repository: values.repository ?? null, licences: [] },
+    ...(bins === undefined ? {} : { bits: Number(bins) }),
+    ...(repository === undefined ? {} : { repository }),
   };
   await folder.mayBegin(settings);
   const passphrase = values['no-passphrase']
@@ -147,8 +150,9 @@ async function check(): Promise<number> {
       .filter(isWrong)
       .map((one) => ({ stops: one.outcome === 'stops', line: `${each.package}: ${told(one)}` })),
   );
+  for (const line of await wrongInOpen(folder)) wrong.push({ stops: true, line });
   // An approval would find these as well: revisions that were changed, or don't rise.
-  if (!wrong.some(({ stops }) => stops)) {
+  if ((await folder.hasRoot()) && !wrong.some(({ stops }) => stops)) {
     const { offer } = await prepare(folder, { at: Date.now(), source: null });
     for (const made of offer.unsigned)
       for (const each of await servedWrongly(folder, made, null))
@@ -174,6 +178,8 @@ async function approve(): Promise<void> {
   if (!lines.length) say('Nothing changed. Approving again renews it for six months.');
   else say('What each package says of itself, and what you decided:');
   for (const line of lines) say(line);
+  const open = await wrongInOpen(folder);
+  if (open.length) throw new Wrong(['Not approved:', ...open].map(plain).join('\n'));
   if (changed.length) {
     const names = changed.map(({ id, revision }) => `${id} ${revision}`).join(', ');
     if (!values.unchecked) say(`Validating ${names} …`);
@@ -206,6 +212,7 @@ async function approve(): Promise<void> {
   const { number } = await sign(folder, prepared, [
     await signerOf(await id(), 'approval', values.key),
   ]);
+  if ((await folder.settings()).open) await writePages(folder);
   say(`Approval ${number} is signed. “klang-feed publish” puts it out.`);
 }
 
@@ -276,6 +283,7 @@ async function run(): Promise<number> {
       if (!rest.length) needs(undefined, 'which package');
       for (const from of rest) {
         const added = await add(folder, resolve(from), { files: values.file ?? [] });
+        if ((await folder.settings()).open) await writePage(folder, added.id);
         const its = (await folder.revisions()).filter(({ id }) => id === added.id).length;
         say(
           `${added.id}, revision ${added.revision}, is in the feed’s folder${its === 1 ? ', and new to it' : ''}.`,
@@ -283,6 +291,11 @@ async function run(): Promise<number> {
       }
       return RIGHT;
     }
+    case 'pages':
+      say(
+        `${many(await writePages(folder), 'plugin')} have their pages, and publishers/README.md lists them.`,
+      );
+      return RIGHT;
     case 'check':
       return check();
     case 'validate': {

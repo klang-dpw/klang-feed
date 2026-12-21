@@ -1,5 +1,6 @@
 /** What a feed's folder holds beside its packages: what the feed is, and what its owner decided. */
 import { ID, PLAIN } from '@klang-feed/feed';
+import { isAddress } from '@klang-feed/package';
 import * as z from 'zod/mini';
 import { canAccept } from './validate/report.ts';
 
@@ -17,6 +18,7 @@ const day = z.string().check(
 const say = z
   .string()
   .check(z.minLength(1), z.maxLength(600), z.regex(PLAIN, 'is no plain text on one line'));
+const DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 /** A check whose word a person may overrule. */
 const warning = z.string().check(z.refine(canAccept, 'is no check that only warns'));
 const place = z.enum(['maker', 'feed', 'package', 'source']);
@@ -37,6 +39,8 @@ export const settings = z.strictObject({
   repository: z.nullable(z.string().check(z.regex(/^https:\/\/\S+$/, 'is no https address'))),
   /** Licences its owner has read, beside the well-known ones, as its packages name them. */
   licences: z._default(z.array(z.string()), []),
+  /** Others send packages to it, so everybody a package is from is named, and each plugin has a page (open.ts). */
+  open: z._default(z.boolean(), false),
 });
 export type Settings = z.infer<typeof settings>;
 
@@ -76,6 +80,44 @@ export const UNDECIDED: Decisions = {
   ...{ format: 'klang-decisions/1', paused: [], withdrawn: [], unfit: [] },
   ...{ resumed: [], floors: {}, byItself: [], accepted: [] },
 };
+
+/** `publishers/<publisher>/publisher.json`: who answers for the packages below it. */
+export const publisher = z
+  .strictObject({
+    format: z.literal('klang-publisher/1'),
+    name: say,
+    /** It has other people's plugins, each with its maker named, and none of its own. */
+    curates: z.boolean(),
+    website: z.nullable(z.string().check(z.refine(isAddress, 'is no https address'))),
+    /** Who may change what lies in its folder, by their names on GitHub. */
+    accounts: z.array(
+      z.string().check(z.regex(/^[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}$/, 'is no name on GitHub')),
+    ),
+    /** The Apple Developer teams that sign its plugins. */
+    teams: z.array(z.string().check(z.regex(/^[A-Z0-9]{10}$/, 'is no team, as ABCDE12345'))),
+    /** A domain it has shown to be its own, and when; null: none. */
+    domain: z.nullable(
+      z.strictObject({ name: z.string().check(z.regex(DOMAIN, 'is no domain')), since: day }),
+    ),
+    /** Where a security problem is told, an https address or one for mail; null: to the feed's owner. */
+    contact: z.nullable(
+      z
+        .string()
+        .check(
+          z.refine(
+            (to) => isAddress(to) || /^mailto:[^\s@<>]+@[^\s@<>]+$/.test(to),
+            'is no https or mailto address',
+          ),
+        ),
+    ),
+  })
+  .check(
+    z.refine(
+      ({ curates, teams }) => !curates || !teams.length,
+      'one that curates has no teams of its own',
+    ),
+  );
+export type Publisher = z.infer<typeof publisher>;
 
 /** `<revision>/hosted.json`: which of its files the feed serves itself. */
 export const hosted = z.strictObject({

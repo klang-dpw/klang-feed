@@ -1,0 +1,188 @@
+/**
+ * What people read of a feed's packages where its folder is browsed: a page for each plugin, and the list of them all.
+ * Made from the manifests alone, so a page says what is offered and nobody writes it by hand. What a maker wrote is
+ * shown as the text it is: no link, picture or heading of theirs is one here.
+ */
+import { basename } from 'node:path';
+import {
+  bundlePlace,
+  byVersion,
+  type KlangPackage,
+  type PackageBundle,
+  type PackageFile,
+  type ReadyMade,
+} from '@klang-feed/package';
+
+/** A revision, with its pictures by digest: the name of each in its `media` folder. */
+export interface Shown {
+  readonly manifest: KlangPackage;
+  readonly pictures: ReadonlyMap<string, string>;
+}
+type Signing = ReadyMade['signing'][number];
+
+const MADE = '<!-- Made by “klang-feed pages” from the manifests. Change those, never this. -->';
+const LEVEL: Record<Signing['level'], string> = {
+  notarized: 'Signed and notarized',
+  'developer-id': 'Signed by its developer, not notarized',
+  'ad-hoc': 'By no developer (ad-hoc)',
+  none: 'Not signed',
+};
+const CHIP = { arm64: 'Apple silicon', x86_64: 'Intel' } as const;
+const KIND = { effect: 'Effect', instrument: 'Instrument', midi: 'MIDI' } as const;
+
+/** Their words, as text: what would be Markdown in them is none here. */
+const text = (said: string) =>
+  said
+    .replace(/[\\`*_[\]|~]|&(?=#?\w+;)/g, '\\$&')
+    .replace(/^(\s*)([-+=#]|\d+(?=[.)](?:\s|$)))/gm, (_, space, mark) =>
+      /\d/.test(mark) ? `${space}${mark}\\` : `${space}\\${mark}`,
+    );
+const code = (said: string) => `\`${said.replaceAll('`', '’').replaceAll('|', '¦')}\``;
+const link = (said: string, to: string) => `[${text(said)}](<${to.replaceAll('|', '%7C')}>)`;
+const linked = (to: string) => link(to.replace(/^https:\/\//, ''), to);
+const table = (head: readonly string[], rows: readonly (readonly string[])[]) =>
+  [head, head.map(() => '---'), ...rows].map((row) => `| ${row.join(' | ')} |`).join('\n');
+const macs = (of: readonly PackageFile['for'][number][]) =>
+  of.map((each) => CHIP[each]).join(' and ');
+const size = (bytes: number) =>
+  bytes < 1_000_000
+    ? `${Math.max(1, Math.round(bytes / 1000))} kB`
+    : `${Math.round(bytes / 1e6)} MB`;
+const each = <T>(all: readonly T[]) => [...new Set(all)];
+
+/** How a bundle is signed, said once where both kinds of Mac are alike. */
+function signingOf(bundle: string, signing: readonly Signing[]): string {
+  const its = signing.filter((one) => one.bundle === bundle);
+  const words = ({ level, sealed, team }: Signing) =>
+    `${LEVEL[level]}${sealed || level === 'none' ? '' : ', its code alone'}${team ? `, team ${code(team)}` : ''}`;
+  if (each(its.map(words)).length > 1)
+    return its.map((one) => `${macs(one.for)}: ${words(one)}`).join('<br>');
+  return its[0] ? words(its[0]) : 'Not said';
+}
+const typeOf = ({ contents, product }: KlangPackage) => {
+  const kinds = each(contents.plugins.map(({ kind }) => (kind ? KIND[kind] : 'Plugin')));
+  const rest = product.categories.filter((one) => !kinds.some((kind) => kind === one));
+  return [kinds.join(', '), ...(rest.length ? [text(rest.join(', '))] : [])].join(': ');
+};
+const formatsOf = (bundles: readonly PackageBundle[]) => each(bundles.map(({ format }) => format));
+
+function licenceOf({ licence }: KlangPackage): string {
+  const [first] = licence.texts;
+  const plugin = licence.plugin ?? 'not said';
+  const shown = first ? link(plugin, first) : text(plugin);
+  return !licence.source || licence.source === licence.plugin
+    ? shown
+    : `${shown}; its source is under ${text(licence.source)}`;
+}
+
+/** What somebody without an installer does with the maker's own files. */
+function byHand(way: ReadyMade, bundles: readonly PackageBundle[]): string {
+  const files = way.files.map((file) => {
+    const what = file.url
+      ? link(decodeURIComponent(basename(file.url)), file.url)
+      : `a ${file.archive} that this feed serves`;
+    return `   - ${macs(file.for)}: ${what}, ${size(file.bytes)}<br>SHA-256 ${code(file.sha256)}`;
+  });
+  const given = bundles.filter(({ format }) => way.gives?.includes(format) ?? true);
+  return [
+    `1. Download ${files.length === 1 ? 'the file' : 'the files for your Mac'}, and compare the digest:`,
+    ...files,
+    '2. Open it. Where it holds an installer package, that installs for every user of the Mac and asks for a password. Otherwise copy:',
+    ...given.map(
+      (one) =>
+        `   - ${code(one.name)} to ${code(`~/Library/Audio/Plug-Ins/${bundlePlace(one).split('/')[0]}/`)}`,
+    ),
+    '3. Start your DAW again.',
+  ].join('\n');
+}
+function install(way: KlangPackage['install'][number], bundles: readonly PackageBundle[]): string {
+  if (way.how === 'ready-made') return byHand(way, bundles);
+  return `Built from ${linked(way.repository)}, commit ${code(way.commit)}, with ${way.recipe.system}.`;
+}
+
+export function pluginPage({ manifest, pictures }: Shown): string {
+  const { product, licence, links, release, contents, revision, id } = manifest;
+  const { bundles, plugins } = contents;
+  const oldest = bundles
+    .map(({ minimumMacos }) => minimumMacos)
+    .toSorted(byVersion)
+    .at(-1);
+  const facts: [string, string | false | null | undefined][] = [
+    ['Maker', text(product.maker)],
+    ['Type', typeOf(manifest)],
+    ['Plugins in it', plugins.length > 1 && text(plugins.map(({ name }) => name).join(', '))],
+    ['Licence', licenceOf(manifest)],
+    ['Copyright', licence.copyright && text(licence.copyright)],
+    [
+      'Parts under other terms',
+      licence.thirdParty
+        .map((one) => text(one.licence ? `${one.name}: ${one.licence}` : one.name))
+        .join('; '),
+    ],
+    ['Version', release && `${text(release.version)}, of ${release.publishedAt}`],
+    ['Website', links.website && linked(links.website)],
+    ['Manual', links.manual && linked(links.manual)],
+    ['Source', links.source && linked(links.source)],
+    ['Formats', formatsOf(bundles).join(', ')],
+    ['Its maker also has', release && text(release.alsoOffers.join(', '))],
+    ['Oldest macOS', oldest],
+    ['Size on disk', bundles.length > 0 && size(bundles.reduce((sum, one) => sum + one.bytes, 0))],
+    ['Package', `${code(id)}, revision ${revision}`],
+  ];
+  const signing = manifest.install.flatMap((way) => (way.how === 'ready-made' ? way.signing : []));
+  const site = links.website ?? links.source;
+  const parts: (string | false)[] = [
+    MADE,
+    `# ${text(product.name)}`,
+    `**${text(product.tagline)}**`,
+    ...manifest.media.flatMap(({ sha256, alt }) => {
+      const name = pictures.get(sha256);
+      return name ? [`![${text(alt)}](<${revision}/media/${name}>)`] : [];
+    }),
+    text(product.description),
+    product.features.length > 0 &&
+      `## What it offers\n\n${product.features.map((one) => `- ${text(one)}`).join('\n')}`,
+    `## Facts\n\n${table(
+      ['', ''],
+      facts.flatMap(([name, value]) => (value ? [[name, value]] : [])),
+    )}`,
+    product.notes.length > 0 &&
+      `## Good to know\n\n${product.notes.map((one) => `- ${text(one)}`).join('\n')}`,
+    `## Without an installer\n\n${
+      manifest.install.map((way) => install(way, bundles)).join('\n\nOr:\n\n') ||
+      `This feed describes the plugin and has no way to install it.${site ? ` Its maker does: ${linked(site)}.` : ''}`
+    }`,
+    bundles.length > 0 &&
+      `## What is placed\n\n${table(
+        ['Bundle', 'Plug-in', 'Native ID', 'Says it is', 'Signed'],
+        bundles.flatMap((bundle) =>
+          bundle.components.map((one) => [
+            ...[code(bundle.name), text(one.name), code(one.nativeId)],
+            text(bundle.reportedVersion ?? 'no version'),
+            signingOf(bundle.name, signing),
+          ]),
+        ),
+      )}`,
+  ];
+  return `${parts.filter((part) => part !== false).join('\n\n')}\n`;
+}
+
+/** Every plugin, by what it is and then by its name. */
+export function listPage(all: readonly Shown[]): string {
+  const by = ({ manifest: { contents, product } }: Shown) =>
+    [contents.plugins[0]?.kind ?? '', product.categories[0] ?? '', product.name].join('\n');
+  const rows = [...all]
+    .sort((a, b) => by(a).localeCompare(by(b), 'en', { numeric: true }))
+    .map((one) => {
+      const { id, revision, product, release, media } = one.manifest;
+      const name = one.pictures.get(media[0]?.sha256 ?? '');
+      return [
+        name ? `<img src="${id}/${revision}/media/${name}" width="160" alt="">` : '',
+        `[${text(product.name)}](<${id}/README.md>)<br>${text(product.tagline)}`,
+        ...[typeOf(one.manifest), text(product.maker), text(one.manifest.licence.plugin ?? '')],
+        text(release?.version ?? ''),
+      ];
+    });
+  const head = ['', 'Plugin', 'Type', 'Maker', 'Licence', 'Version'];
+  return `${[MADE, '# The plugins', table(head, rows)].join('\n\n')}\n`;
+}

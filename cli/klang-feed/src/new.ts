@@ -83,15 +83,16 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
       notes.push('It says that the file is yours to pass on: if it isn’t, change “permission”.');
     const pictures = before && !o.pictures.length ? before.pictures : await webps(o.pictures, work);
 
+    const from = releaseOf(o.files.find(({ url }) => url)?.url ?? null);
     const manifest: KlangPackage = {
-      ...(before?.manifest ?? wordsFor(o.id, plugins)),
+      ...(before?.manifest ?? wordsFor(o.id, plugins, from)),
       ...{ format: 'klang-package/1', id: o.id, revision: (before?.manifest.revision ?? 0) + 1 },
       media:
         before && !o.pictures.length
           ? before.manifest.media
           : pictures.map((bytes) => mediaOf(bytes, before?.manifest.product.maker)),
       release: {
-        ...{ version: first.reportedVersion ?? write('its version'), tag: null },
+        ...{ version: first.reportedVersion ?? write('its version'), tag: from?.tag ?? null },
         ...{ publishedAt: o.now.toISOString().slice(0, 10), notes: null, askFirst: null },
         alsoOffers: before?.manifest.release?.alsoOffers ?? [],
       },
@@ -231,7 +232,15 @@ async function signingFor(bundles: readonly Bundle[]): Promise<Signing[]> {
   return all.sort((a, b) => (a.bundle < b.bundle ? -1 : 1));
 }
 
-const wordsFor = (id: string, [plugin]: readonly Plugin[]) => ({
+/** What the address of a file in a GitHub release says of it. */
+function releaseOf(
+  url: string | null,
+): { readonly repository: string; readonly tag: string } | null {
+  const [, repository, tag] =
+    /^(https:\/\/github\.com\/[^/]+\/[^/]+)\/releases\/download\/([^/]+)\//.exec(url ?? '') ?? [];
+  return repository && tag ? { repository, tag: decodeURIComponent(tag) } : null;
+}
+const wordsFor = (id: string, [plugin]: readonly Plugin[], from: ReturnType<typeof releaseOf>) => ({
   product: {
     ...{ name: plugin?.name ?? id, maker: write('whose plugin it is') },
     tagline: write('what it is, in a line'),
@@ -239,12 +248,12 @@ const wordsFor = (id: string, [plugin]: readonly Plugin[]) => ({
     description: write('all there is to say about it'),
     ...{ features: [], categories: [], notes: [] },
   },
-  links: { website: null, manual: null, source: null },
+  links: { website: null, manual: null, source: from?.repository ?? null },
   licence: {
     plugin: write('its licence, as SPDX names it, or LicenseRef- and a name'),
     ...{ source: null, texts: [], mustAccept: false, copyright: null, thirdParty: [] },
   },
-  updates: null,
+  updates: from && { repository: from.repository, tagPrefix: null, rolling: false },
   provenance: {
     origin: 'human' as const,
     madeWith: { name: 'klang-feed', version: '0' },

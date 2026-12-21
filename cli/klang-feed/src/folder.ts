@@ -5,6 +5,8 @@
  *     feed/feed.json, feed/decisions.json           what the feed is, and what its owner decided
  *     feed/root/<n>.root.json                       its roots
  *     feed/approvals/<n>/                           each approval: the roles it signed, and its policy to read
+ *     publishers/<publisher>/publisher.json         who that is, where others send packages (open.ts)
+ *     publishers/<publisher>/<plugin>/README.md     the plugin's page, made from its newest revision (pages.ts)
  *     publishers/<publisher>/<plugin>/<revision>/   manifest.json, media/, and hosted.json
  *     files/<sha256>.<archive>                      plugins' files the feed serves itself
  */
@@ -31,6 +33,8 @@ import {
   decisions,
   type Hosted,
   hosted,
+  type Publisher,
+  publisher,
   type Settings,
   settings,
   UNDECIDED,
@@ -137,18 +141,40 @@ export class FeedFolder {
     if (!read) throw new Wrong(`${this.path} is no feed’s folder. “klang-feed init” makes one.`);
     return read;
   }
-  /** Whether a feed can begin here, and as this: asked before a key is made for it. */
-  async mayBegin(o: Settings): Promise<void> {
-    held(settings, o, 'feed/feed.json');
-    if (await orNull(stat(join(this.path, 'feed'))))
+  /** Whether it has its keys: a feed's folder may be laid out, and filled, before anybody makes them. */
+  hasRoot = async (): Promise<boolean> => (await namesIn(join(this.path, 'feed/root'))).length > 0;
+  /**
+   * What a feed that begins here is, asked before a key is made for it: what its folder says already, or else this.
+   * Never where one has begun: its new keys would open nothing of it.
+   */
+  async mayBegin(o: Partial<Settings>): Promise<Settings> {
+    const said = await this.#json('feed/feed.json', settings);
+    if (!said) {
+      if (await orNull(stat(join(this.path, 'feed'))))
+        throw new Wrong(
+          `${this.path}/feed is there, and has no feed.json: it is no feed’s folder.`,
+        );
+      const { bits = 8, repository = null } = o;
+      const begins = { format: 'klang-feed-folder/1', bits, repository };
+      return held(settings, begins, 'feed/feed.json');
+    }
+    if ((await this.hasRoot()) || (await orNull(stat(join(this.path, 'feed/approvals')))))
       throw new Wrong(`${this.path} is a feed’s folder already.`);
+    for (const what of ['bits', 'repository'] as const)
+      if (o[what] !== undefined && o[what] !== said[what])
+        throw new Wrong(
+          `Its feed.json says otherwise: “${what}” is ${JSON.stringify(said[what])}.`,
+        );
+    return said;
   }
-  /** Begins a feed. Never over one that is there: its keys would open nothing any more. */
-  async begin(o: Settings, root: Uint8Array): Promise<void> {
-    await this.mayBegin(o);
+  /** Begins a feed. What its folder has already stays. */
+  async begin(o: Partial<Settings>, root: Uint8Array): Promise<void> {
+    const is = await this.mayBegin(o);
+    const decided = join(this.path, 'feed/decisions.json');
+    if (!(await orNull(stat(decided)))) await place(decided, written(UNDECIDED));
+    await place(join(this.path, 'feed/feed.json'), written(is));
+    // Last: what makes it a feed that can't begin again.
     await this.addRoot(root);
-    await place(join(this.path, 'feed/decisions.json'), written(UNDECIDED));
-    await place(join(this.path, 'feed/feed.json'), written(o));
     const ignored = join(this.path, '.gitignore');
     // Validation's memory and unfinished drafts are nobody else's.
     if (!(await orNull(stat(ignored)))) await place(ignored, 'drafts/\nreports/\n');
@@ -174,7 +200,8 @@ export class FeedFolder {
       return number ? [Number(number)] : [];
     });
     found.sort((a, b) => a - b);
-    if (!found.length || found.some((number, index) => number !== index + 1))
+    if (!found.length) throw new Wrong('This feed has no keys yet: “klang-feed init” makes them.');
+    if (found.some((number, index) => number !== index + 1))
       throw new Wrong('feed/root doesn’t hold every root from the first.');
     const roots = await Promise.all(
       found.map((number) => bytesAt(join(folder, `${number}.root.json`))),
@@ -191,9 +218,13 @@ export class FeedFolder {
    * not take back, is told by these. So nothing in them is anybody's word who can only write in the folder.
    */
   async approvals(): Promise<Approval[]> {
+    const numbers = (await namesIn(join(this.path, 'feed/approvals')))
+      .filter((name) => /^[1-9]\d*$/.test(name))
+      .map(Number);
+    // Nobody could have signed any.
+    if (!numbers.length && !(await this.hasRoot())) return [];
     const holders = (await this.roots()).map((root) => readRoot(root).keepers.approval);
     const folder = join(this.path, 'feed/approvals');
-    const numbers = (await namesIn(folder)).filter((name) => /^[1-9]\d*$/.test(name)).map(Number);
     numbers.sort((a, b) => a - b);
     if (numbers.some((number, index) => number !== (numbers[0] as number) + index))
       throw new Wrong('feed/approvals lacks one between those it has.');
@@ -268,6 +299,18 @@ export class FeedFolder {
       throw new Wrong(`${folder} is a link, and no folder of the feed’s.`);
     return Promise.all((await namesIn(folder)).map((name) => bytesAt(join(folder, name))));
   }
+  /** What each picture's file is called, by its digest. */
+  async namesOfPictures(of: Revision): Promise<Map<string, string>> {
+    const [names, all] = await Promise.all([namesIn(join(of.folder, 'media')), this.pictures(of)]);
+    const digests = all.map((bytes) => createHash('sha256').update(bytes).digest('hex'));
+    return new Map(digests.map((digest, index) => [digest, names[index] as string]));
+  }
+  /** Who answers for a publisher's packages; null: nobody says. */
+  publisher = (name: string): Promise<Publisher | null> =>
+    this.#json(`publishers/${name}/publisher.json`, publisher);
+  /** A plugin's page as it lies there; null: it has none. */
+  page = (id: string): Promise<string | null> =>
+    orNull(textAt(join(this.path, 'publishers', id, 'README.md')));
   async hosted(of: Revision): Promise<Hosted['files']> {
     const path = relative(this.path, join(of.folder, 'hosted.json'));
     return (await this.#json(path, hosted))?.files ?? [];

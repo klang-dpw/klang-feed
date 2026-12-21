@@ -19,6 +19,8 @@ mkdir acme-feed && cd acme-feed
 klang-feed init --name "Acme" --bins 4
 ```
 
+In a folder that has a `feed/feed.json` and no keys yet, it makes the keys for what lies there.
+
 It asks for a passphrase for the root and approval keys (at least 12 characters, longer is better: whoever steals the
 files can try as often as they like), makes the three keys in `~/.klang-feed/`, and says the feed's
 **identity**: a long number that is this feed's name for ever, whatever its address. Copy the keys folder somewhere safe
@@ -167,6 +169,24 @@ is gone.
 still the ones you approved. A file that is gone, or another one than was approved, is paused at the next publishing by
 itself, and offered again once it is right. Everything else it finds is for you. Run it before the daily `publish`.
 
+**Pages to browse.** `klang-feed pages` writes a page for each plugin and a list of them all, in `publishers/`, from the
+manifests. They are for whoever looks at the folder, on GitHub say; no Mac reads them.
+
+**Others send you packages.** With `"open": true` in `feed/feed.json`, `check` and `approve` ask more: each publisher has
+a `publishers/<publisher>/publisher.json` that says who that is, a maker's plugins are signed by the maker's own teams,
+every plugin has its page (`add` writes it, and `approve` the list), a revision's pictures take 2 MB at most, a file that the
+feed serves is named in `hosted.json` by the address publishing takes it from (`from`), as no proposal carries it, and
+nothing lies among the packages that is no part of one:
+
+```json
+{ "format": "klang-publisher/1", "name": "Acme", "curates": false, "website": "https://acme.example",
+  "accounts": ["acme-dev"], "teams": ["ABCDE12345"], "domain": null, "contact": "https://acme.example/security" }
+```
+
+`accounts` are the GitHub accounts that may change its folder. `curates` is for a publisher that has other people's
+plugins, and so no team of its own. `domain` is one it showed to be its own, and when; `contact` is where a security
+problem is told.
+
 **The commit an approval came from.** Kept in a public git repository, with its address given to `init` as
 `--repository`, an approval names the commit it was made from, and anybody can make it again and compare every digest.
 
@@ -176,7 +196,7 @@ itself, and offered again once it is right. Everything else it finds is for you.
 
 | | |
 | --- | --- |
-| `feed/feed.json` | What the feed is: its bins, repository, and the `licences` you have read |
+| `feed/feed.json` | What the feed is: its bins, repository, the `licences` you have read, and whether others send packages (`open`) |
 | `feed/decisions.json` | What you decided: paused, withdrawn, floors, warnings accepted. The commands write it; you may too |
 | `feed/root/`, `feed/approvals/` | Everything that was ever signed. Keep it all: an approval is made on the one before |
 | `publishers/<publisher>/<plugin>/<revision>/` | A package: `manifest.json`, `media/`, and `hosted.json` for files the feed serves |

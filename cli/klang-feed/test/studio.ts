@@ -38,10 +38,7 @@ export class Studio {
     const one = (key: typeof root) => ({ keys: [key.public], threshold: 1 });
     const keepers = { root: one(root), approval: one(approval), online: online.public };
     const first = await firstRoot({ name: 'Acme', keepers, signers: [root], at: this.at });
-    await this.folder.begin(
-      { format: 'klang-feed-folder/1', bits: 3, repository, licences: [] },
-      first,
-    );
+    await this.folder.begin({ bits: 3, repository }, first);
   }
   /** The plugin's own file: a ZIP with a bundle whose program is this text. */
   zip(code: string): string {
