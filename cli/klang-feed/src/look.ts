@@ -55,6 +55,8 @@ export async function look(o: {
   readonly now: number;
   /** Fetches everything a Mac could, not only what is signed of it. */
   readonly whole: boolean;
+  /** In hours: published longer ago than that, or without an approval the folder has, is a problem. */
+  readonly within?: number | undefined;
 }): Promise<Look> {
   const trust = memoryTrust();
   const feed = openFeed({
@@ -72,6 +74,7 @@ export async function look(o: {
     const seen = await feed.read(async (view) => {
       const problems: string[] = [];
       const [paused, withdrawn]: string[][] = [[], []];
+      if (o.within !== undefined) problems.push(...(await behind(view, o.within, o)));
       if (!view.status) problems.push(`Its status can’t be used: ${words(view.statusFault)}`);
       const offered = await view.offered();
       const policy = await view.policy();
@@ -121,6 +124,26 @@ export async function look(o: {
   } finally {
     await leaveFolder(work);
   }
+}
+/**
+ * Whether publishing goes on. A feed lasts a week, so one that nobody publishes any more looks well for days; and whoever
+ * stole the online key can go on with the approval before, which only a copy of the folder can tell.
+ */
+async function behind(
+  view: View,
+  hours: number,
+  { now, folder }: { readonly now: number; readonly folder: FeedFolder | null },
+): Promise<string[]> {
+  const at = view.status?.at;
+  const last = (await folder?.approvals())?.at(-1)?.number ?? 0;
+  return [
+    ...(at && now - Date.parse(at) <= hours * 3_600_000
+      ? []
+      : [
+          `It was last published at ${at ?? 'no time that anybody can tell'}, more than ${hours} h ago.`,
+        ]),
+    ...(last > view.approval.version ? [`Approval ${last} isn’t published.`] : []),
+  ];
 }
 /** What a Mac couldn't have of a package: itself, a picture, or a file the feed serves. */
 async function faultsOf(view: View, id: string, revision: number, into: string) {

@@ -126,6 +126,11 @@ klang-feed status --at https://plugins.acme.example
 It reads the published feed as a Mac that never saw it, checks every signature and package, and says what is offered,
 paused, waiting for an approval, or about to run out.
 
+**Watch it from another machine.** A feed that nobody publishes any more looks well for a week. With `--within 26`, `status`
+ends with 1 as soon as the daily publishing was left out, or an approval in the folder it is run in isn't out. Run it each hour in a
+clone that is brought up to date first, somewhere that doesn't go down with what publishes, and have it tell you when it
+fails twice in a row, as publishing takes some minutes.
+
 ## Later
 
 **A new release**: `klang-feed new acme/gate --file ~/Desktop/Gate-1.1.zip` makes revision 2, with the words of the last

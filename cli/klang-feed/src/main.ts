@@ -86,6 +86,7 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
              [--repair]                   compares every file that lies there, and mends it
   klang-feed status --at <folder or https address>        what is published, and what waits
              [--identity <identity>]      from anywhere else than the feed's own folder
+             [--within <hours>]           for a watcher: it is wrong, too, if it wasn't published since then
   klang-feed recover --from <folder or https address>     an old copy of this folder, up to what is published
   klang-feed gate --base <commit> --head <commit> --author <name> --author-id <number>   whether a proposal to an open feed may be merged
              [--open] [--try]             with its files opened, and run, as “validate” does
@@ -137,7 +138,11 @@ const parse = () =>
         try: { type: 'boolean' },
         repair: { type: 'boolean' },
       },
-      ...{ identity: { type: 'string' }, 'not-withdrawn': { type: 'string', multiple: true } },
+      ...{
+        identity: { type: 'string' },
+        within: { type: 'string' },
+        'not-withdrawn': { type: 'string', multiple: true },
+      },
       ...{ root: { type: 'string', multiple: true }, threshold: { type: 'string' } },
       ...{ help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' } },
     },
@@ -343,6 +348,9 @@ async function status(): Promise<number> {
   const at = needs(values.at, 'where it is published: --at <folder or https address>');
   const source = placeAt(at);
   const { identity } = values;
+  const within = values.within === undefined ? undefined : Number(values.within);
+  if (within !== undefined && !(within > 0))
+    throw new Wrong('--within is how many hours ago it was published at most: 26, say.');
   let root: Uint8Array;
   if (identity === undefined) root = (await folder.roots())[0] as Uint8Array;
   else {
@@ -352,7 +360,7 @@ async function status(): Promise<number> {
     root = got.bytes;
   }
   const seen = await look({
-    ...{ root, source, now: Date.now(), whole: true },
+    ...{ root, source, now: Date.now(), whole: true, within },
     folder: identity === undefined ? folder : null,
   });
   say(`${seen.name}, approval ${seen.approval}: ${many(seen.offered.length, 'package')}`);

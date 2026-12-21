@@ -131,6 +131,20 @@ describe('a studio’s feed', () => {
       ).problems;
     assert.deepStrictEqual(await at(3), []);
     assert.match((await at(5)).join(), /timestamp ends/);
+    // Whoever watches it hears of the first day that was left out, and of an approval that isn't out.
+    const watched = async (hours: number) =>
+      (
+        await look({
+          ...{ root, source: studio.place.source, folder: studio.folder, whole: false },
+          ...{ now: studio.at + hours * 3_600_000, within: 26 },
+        })
+      ).problems;
+    assert.deepStrictEqual(await watched(25), []);
+    assert.match((await watched(27)).join(), /last published at .*, more than 26 h ago/);
+    await studio.add('acme/gate', 2);
+    await studio.approve();
+    assert.deepStrictEqual(await watched(1), ['Approval 2 isn’t published.']);
+    await studio.publish();
     studio.at += 160 * DAY;
     await studio.publish();
     assert.match((await at(0)).join(), /targets ends/);
