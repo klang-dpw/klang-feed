@@ -218,7 +218,7 @@ feed as it is without it. Who may change what, what was approved, what the feed 
 one proposal is for one plugin; what was approved never changes, and nothing that was signed goes; everything but the packages
 and the documents is changed by those who keep the feed. It always answers, also where it can't make sense of what was sent.
 `--report` keeps what was found in full; `--to` keeps the verdict, and `klang-feed comment` writes one comment out
-of one or several. [klang-plugins](https://github.com/ORG/plugins/tree/main/.github) has the workflows for GitHub.
+of one or several. [klang-plugins](https://github.com/klang-dpw/plugins/tree/main/.github) has the workflows for GitHub.
 
 **New releases**: `klang-feed newer` says which plugins have one. `klang-feed newer acme/gate --to found.json` brings and measures
 it, and loads it, as `new` does. `klang-feed take found.json acme/gate` makes the next revision of it. They are apart so that what
