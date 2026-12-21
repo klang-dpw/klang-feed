@@ -14,7 +14,6 @@ export function lines(folder) {
     const byName = new Map();
     for (const entry of readdirSync(at, { encoding: 'buffer' })) {
       const name = utf8(entry, 'a name');
-      if (name === '.DS_Store') continue;
       const composed = name.normalize('NFC');
       if (byName.has(composed)) throw new Error(`${composed} is there twice`);
       byName.set(composed, join(at, name));
@@ -30,7 +29,7 @@ export function lines(folder) {
         out.push(`D ${r}`);
         walk(path, r);
       } else if (!st.isFile()) throw new Error(`${r} is no file, folder or link`);
-      else if (r !== 'Contents/CodeResources')
+      else if (name !== '.DS_Store' && r !== 'Contents/CodeResources')
         out.push(
           `F ${r} ${st.mode & 0o111 ? 'x' : '-'} ${createHash('sha256').update(readFileSync(path)).digest('hex')}`,
         );

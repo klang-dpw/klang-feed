@@ -6,12 +6,13 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, extname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { type KlangPackage, type Placing, placingOf } from '@klang-feed/package';
 import { ONE } from '../../package/test/examples.ts';
@@ -65,7 +66,7 @@ const placing = (
   const [way] = ONE.install;
   if (way?.how !== 'ready-made') throw new Error('lost');
   const contents = { ...ONE.contents, data };
-  const of = placingOf({ contents }, { ...way, data: data.length ? [PRESETS] : [] }, 'arm64');
+  const of = placingOf({ contents }, { ...way, data: data.length ? [PRESETS] : [] }, 'arm64', null);
   if (!of) throw new Error('lost');
   return [of, contents];
 };
@@ -137,6 +138,50 @@ describe('a plugin’s files', () => {
     assert.strictEqual(await linked('MacOS/gate'), 'nothing');
     for (const link of ['../../x', '/etc/hosts', 'nowhere', '../../../../../../etc/hosts'])
       assert.strictEqual(await linked(link), 'link', link);
+    // What lies around the bundle in its archive is not what lies around it once it is placed.
+    const around = plant(fresh(), {
+      ...Object.fromEntries(Object.entries(GATE).map(([path, text]) => [`a/b/${path}`, text])),
+      [`a/b/${NAME}/Contents/link`]: { link: '../../../Preferences/Contents/MacOS/gate' },
+      'a/Preferences': { link: `b/${NAME}` },
+    });
+    assert.strictEqual(await kind(take(zipOf(around))), 'link');
+    assert.strictEqual(await linked('../Contents/link'), 'link', 'round and round');
+  });
+
+  test('a link among an archive’s files leads no other archive out of its folder', async () => {
+    for (const inner of [zipOf(plant(fresh(), { 'config.txt': 'theirs' })), imageOf()]) {
+      const mine = plant(fresh(), { 'config.txt': 'mine' });
+      const name = `x${extname(inner)}`;
+      const outer = plant(fresh(), GATE);
+      execFileSync('/bin/cp', [inner, join(outer, name)]);
+      for (const each of [`${name}.opened`, '1', 'files', '1/files', 'image'])
+        if (!each.includes('/')) symlinkSync(mine, join(outer, each));
+      const into = join(fresh(), 'o');
+      await openFiles([{ path: zipOf(outer), archive: 'zip' }], into);
+      assert.deepStrictEqual(readdirSync(mine), ['config.txt']);
+      assert.strictEqual(readFileSync(join(mine, 'config.txt'), 'utf8'), 'mine');
+      // And never where something lies already.
+      await assert.rejects(openFiles([{ path: zipOf(outer), archive: 'zip' }], into));
+    }
+  });
+
+  test('a disk image of any name is closed again', async () => {
+    const outer = fresh();
+    execFileSync('/bin/cp', [imageOf(), join(outer, 'a\nb.dmg')]);
+    const into = join(fresh(), 'o');
+    assert.strictEqual((await openFiles([{ path: zipOf(outer), archive: 'zip' }], into)).length, 2);
+    assert.ok(!execFileSync('/sbin/mount', { encoding: 'utf8' }).includes(into));
+  });
+
+  test('two files in one place on disk are refused', async () => {
+    const twice = placing([
+      { to: PRESETS.to, purpose: 'Factory presets' },
+      { to: `${PRESETS.to}/STRASSE`, purpose: 'More' },
+    ]);
+    const from = { from: 'More', to: `${PRESETS.to}/STRASSE` };
+    const of = { ...twice[0], way: { ...twice[0].way, data: [PRESETS, from] } };
+    const folder = plant(fresh(), { ...GATE, [`${PRESETS.from}/straße/A`]: '1', 'More/a': '1' });
+    assert.strictEqual(await kind(take(zipOf(folder), 'zip', [of, twice[1]])), 'differs');
   });
 
   test('presets are taken file by file, without links and Finder’s own files', async () => {
@@ -182,6 +227,7 @@ describe('a file that is no plugin’s', () => {
     assert.strictEqual(await most({}), 'nothing');
     assert.strictEqual(await most({ bytes: 9_000 }), 'too-large');
     assert.strictEqual(await most({ entries: 3 }), 'too-large');
+    assert.strictEqual(await most({ archives: 0 }), 'too-large');
     const none = join(fresh(), 'x.zip');
     writeFileSync(none, 'hello');
     for (const archive of ['zip', 'dmg', 'pkg'] as const)

@@ -45,7 +45,8 @@ export function folderStore(folder: string): FeedStore {
             }
             if (hash.digest('hex') !== sha256) throw new Error(`${path} is not the file it names.`);
           },
-          createWriteStream(part, { flags: 'wx' }),
+          // On the disk before it has its name: a power cut would else leave a name with nothing in it.
+          createWriteStream(part, { flags: 'wx', flush: true }),
         );
         await rename(part, at);
       } finally {
@@ -54,11 +55,14 @@ export function folderStore(folder: string): FeedStore {
     },
     async commit(metadata) {
       // Every file but the timestamp has its version in its name, so nobody reads one before the timestamp says so.
-      const last = 'timestamp.json';
-      for (const [name, bytes] of metadata)
-        if (name !== last) await place(`metadata/${name}`, bytes);
-      const timestamp = metadata.get(last);
-      if (timestamp) await place(`metadata/${last}`, timestamp);
+      // A new root alone is read at once: it comes just before the timestamp that its keys signed.
+      const turn = (name: string) =>
+        name === 'timestamp.json' ? 2 : name.endsWith('.root.json') ? 1 : 0;
+      for (const [name, bytes] of [...metadata].sort(([a], [b]) => turn(a) - turn(b))) {
+        const path = `metadata/${name}`;
+        const digest = createHash('sha256').update(bytes).digest('hex');
+        if ((await digestAt(join(folder, path))) !== digest) await place(path, bytes);
+      }
     },
     async *list() {
       const found = await readdir(folder, { recursive: true, withFileTypes: true }).catch(() => []);

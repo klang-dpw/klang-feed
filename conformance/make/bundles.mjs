@@ -22,6 +22,14 @@ const vectors = {
       'Contents/CodeResources': { file: 'a stapled ticket' },
     },
   ],
+  'finder-names': [
+    'A folder and a link of the name .DS_Store count: Finder makes a file',
+    {
+      ...base,
+      '.DS_Store': { link: 'Contents' },
+      'Contents/.DS_Store/hidden': { file: 'code' },
+    },
+  ],
   'deeper-code-resources': [
     'A CodeResources file deeper than Contents/ counts',
     { ...base, 'Contents/Resources/CodeResources': { file: 'not a ticket' } },

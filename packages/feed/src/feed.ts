@@ -3,6 +3,7 @@
  * says now, and the one decision that matters, whether a revision may be installed. Everything is answered inside
  * `read`, which holds the feed's trust for as long as it runs and keeps what it learnt, also when it refuses.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -11,9 +12,10 @@ import {
   type OpenedPackage,
   PackageProblem,
   type ReadyMade,
+  readManifest,
   withPackage,
 } from '@klang-feed/package';
-import { type BinIndex, type Catalog, type Policy, read, type Status } from './documents.ts';
+import { type BinIndex, type Place, type Policy, read, type Status } from './documents.ts';
 import { fetchInto } from './fetch.ts';
 import {
   bodyDigest,
@@ -46,26 +48,23 @@ export interface FeedOptions {
   readonly root: Uint8Array;
   readonly source: FeedSource;
   readonly trust: TrustStore;
-  readonly floor?: Floor | null;
-  /** When this reader was built: an earlier clock is wrong (§5). */
-  readonly built?: number;
+  readonly floor: Floor | null;
+  /** When this reader was built: an earlier clock is wrong (§5). Null: nobody knows, and any clock is believed. */
+  readonly built: number | null;
   readonly clock?: () => number;
 }
 
-/** Where an install's files come from (§5.6). */
-export const PLACES = ['maker', 'feed', 'package', 'source'] as const;
-export type Place = (typeof PLACES)[number];
 export interface Ask {
   readonly id: string;
   readonly revision: number;
   readonly place: Place;
   readonly processor: 'arm64' | 'x86_64';
   /** The revision installed from this feed; null: none. */
-  readonly installed?: number | null;
+  readonly installed: number | null;
   /** A person chose to go back to an older revision. */
   readonly goingBack?: boolean;
-  /** Nobody asked for it: an update on its own. */
-  readonly byItself?: boolean;
+  /** Whether somebody asked for it, or it is an update on its own, for which more must hold. */
+  readonly by: 'person' | 'itself';
 }
 /** What may be installed: the package as it lies on this disk, the way, and every file it needs with where it is. */
 export interface Allowed {
@@ -78,7 +77,7 @@ export interface Allowed {
 /** A package the feed offers, to show. */
 export interface Offered {
   readonly digest: string;
-  readonly manifest: Catalog['packages'][number]['manifest'];
+  readonly manifest: KlangPackage;
   readonly paused: Status['paused'];
   readonly unfit: Status['unfit'];
 }
@@ -100,8 +99,13 @@ export interface View {
   isWithdrawn(digests: readonly string[]): Promise<boolean>;
   /** What is signed of a plugin's file; null: nothing. */
   lookup(path: string): Promise<TargetInfo | null>;
-  /** A plugin's file onto the disk, checked. */
+  /**
+   * A picture or sound of a plugin onto the disk, or what `allow` answered with: checked. Any other file is refused, as
+   * nobody asked whether it may be installed.
+   */
   fetch(path: string, into: string): Promise<void>;
+  /** Any file that is signed, one that was withdrawn too: to look into, and never to install. */
+  fetchToLookInto(path: string, into: string): Promise<void>;
   /** Every step of §5.6. Throws a FeedProblem where it may not. The package is left in `folder`. */
   allow(ask: Ask, folder: string): Promise<Allowed>;
 }
@@ -122,6 +126,8 @@ export function openFeed(o: FeedOptions): Feed {
     id,
     async read(work, signal = new AbortController().signal) {
       const now = clock();
+      if (reading.getStore()?.has(id))
+        throw new Error('This feed is being read: use the view that is open.');
       if (now < (o.built ?? 0))
         throw new FeedProblem('clock', 'The clock is earlier than this was made. Check it.');
       const release = await o.trust.hold(id, signal);
@@ -133,15 +139,23 @@ export function openFeed(o: FeedOptions): Feed {
         if (!files.has('root')) files.set('root', o.root);
         const session = await Session.open(files, { source: o.source, now, signal });
         const memory = { remembered: before?.remembered ?? nothing(0) };
-        try {
-          return await work(await refreshed(session, memory, id, { ...o, clock }, signal));
-        } finally {
-          // As far as it held: what was believed once is what refuses an older one next time.
-          const trusted = [...(await session.files())].map(
+        // As far as it held: what was believed once is what refuses an older one next time.
+        const keep = async () => {
+          const files = [...(await session.files())].map(
             ([role, bytes]) => [role, { role, bytes }] as const,
           );
-          await o.trust.save(id, { files: new Map(trusted), remembered: memory.remembered });
-          await session.close();
+          await o.trust.save(id, { files: new Map(files), remembered: memory.remembered });
+        };
+        let ended = false;
+        try {
+          const view = await refreshed(session, memory, id, { ...o, clock }, signal);
+          // Before a long install begins, which may be stopped halfway: what the status took away is known by then.
+          await keep();
+          const open = whileOpen(view, () => !ended);
+          return await reading.run(new Set([...(reading.getStore() ?? []), id]), () => work(open));
+        } finally {
+          ended = true;
+          await keep().finally(() => session.close());
         }
       } finally {
         await release();
@@ -149,6 +163,22 @@ export function openFeed(o: FeedOptions): Feed {
     },
   };
 }
+
+/** The feeds that whoever runs now has open: another read of one would wait for itself. */
+const reading = new AsyncLocalStorage<ReadonlySet<FeedId>>();
+/** The view, whose answers are good only as long as its feed is held. */
+const whileOpen = (view: View, is: () => boolean): View =>
+  Object.fromEntries(
+    Object.entries(view).map(([name, of]) => [
+      name,
+      typeof of !== 'function'
+        ? of
+        : async (...given: unknown[]) => {
+            if (!is()) throw new Error('This view of the feed is closed: read it again.');
+            return of(...given);
+          },
+    ]),
+  ) as unknown as View;
 
 /** The refresh of §5, and the view it gives. */
 async function refreshed(
@@ -242,6 +272,13 @@ async function refreshed(
     if (stream === 'missing') throw new FeedProblem('missing', `It has no ${info.path}.`);
     await fetchInto(stream, into, { bytes: info.length, sha256: info.sha256 }, signal);
   };
+  const brought = async (path: string, into: string) => {
+    const info = await lookup(path);
+    if (!info) throw new FeedProblem('not-found', `It has no ${path}.`);
+    await fetch(info, into);
+  };
+  /** The files of what `allow` said yes to. */
+  const handedOver = new Set<string>();
 
   return {
     id,
@@ -253,10 +290,11 @@ async function refreshed(
     isWithdrawn,
     lookup,
     async fetch(path, into) {
-      const info = await lookup(path);
-      if (!info) throw new FeedProblem('not-found', `It has no ${path}.`);
-      await fetch(info, into);
+      if (!path.startsWith('media/') && !handedOver.has(path))
+        throw new Error(`${path} is no picture, and nobody asked whether it may be installed.`);
+      await brought(path, into);
     },
+    fetchToLookInto: (path, into) => brought(path, into),
     async offered() {
       const parts = signs.filter((path) => /^catalog\/[1-9]\d*\.json$/.test(path));
       const all = await Promise.all(
@@ -274,13 +312,15 @@ async function refreshed(
         const entry = await entryOf(manifest.id);
         // They agree with each other, or the package is left out (§3.1).
         if (entry?.offered !== manifest.revision || digestOf(manifest) !== digest) continue;
+        const said = await readable(manifest);
+        if (!said) continue;
         const info = await lookup(packagePath(manifest.id, manifest.revision));
         if (custom(info)?.manifest !== digest || manifest.revision < entry.floor) continue;
         if (await isWithdrawn([digest, info?.sha256 ?? ''])) continue;
         const its = (each: { id: string; revision: number }) =>
           each.id === manifest.id && each.revision === manifest.revision;
         offered.push({
-          ...{ digest, manifest },
+          ...{ digest, manifest: said },
           paused: status.said?.paused.filter(its) ?? [],
           unfit: status.said?.unfit.filter(its) ?? [],
         });
@@ -294,8 +334,8 @@ async function refreshed(
       const what = `${plugin} ${revision}`;
       if (!status.said) throw status.fault;
       // An act can come long after its refresh.
-      for (const role of ['timestamp', 'status']) session.stillGood(role, o.clock());
-      if (ask.installed != null && revision < ask.installed && !ask.goingBack)
+      session.allStillGood(o.clock());
+      if (ask.installed !== null && revision < ask.installed && !ask.goingBack)
         throw new FeedProblem('older', `${plugin} ${ask.installed} is installed.`);
       const entry = ID.test(plugin) ? await entryOf(plugin) : undefined;
       if (entry && revision < entry.floor)
@@ -337,7 +377,7 @@ async function refreshed(
         each.id === plugin && each.revision === revision;
       const paused = status.said.paused.find((each) => its(each) && each.way === place);
       if (paused) throw new FeedProblem('paused', `${what} is paused: ${paused.reason}`);
-      if (ask.byItself) {
+      if (ask.by === 'itself') {
         const { release, licence } = allowed.manifest;
         const fit = entry?.byItself.some(
           (each) =>
@@ -354,6 +394,10 @@ async function refreshed(
         )
           throw new FeedProblem('ask', `${what} installs only when a person says so.`);
       }
+      // And it can take long: a package is fetched in it.
+      session.allStillGood(o.clock());
+      for (const { at } of allowed.files) if (at) handedOver.add(at);
+      handedOver.add(path);
       return allowed;
     },
   };
@@ -390,6 +434,15 @@ async function wayFrom(
 /** What a package's target says beside its digest (§3.2). */
 const custom = (info: TargetInfo | null) =>
   info?.custom.klang as { id?: unknown; revision?: unknown; manifest?: unknown } | undefined;
+/** A manifest out of a catalog, as its package would be read; null: this reader can't. */
+const readable = (manifest: unknown): Promise<KlangPackage | null> =>
+  readManifest(new TextEncoder().encode(canonical(manifest))).then(
+    (read) => read.manifest,
+    (error: unknown) => {
+      if (error instanceof PackageProblem) return null;
+      throw error;
+    },
+  );
 /** The digest a manifest has in its package. One that has no such writing has none. */
 function digestOf(manifest: unknown): string | null {
   try {

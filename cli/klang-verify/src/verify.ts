@@ -80,7 +80,21 @@ export async function verify(o: {
     const at = id === null ? undefined : o.feeds.get(id);
     const all = async (view: View | null, why: string | null) => {
       for (const receipt of receipts)
-        verdicts.push(await one(receipt, view, why, { ...o, signal }));
+        verdicts.push(
+          await one(receipt, view, why, { ...o, signal }).catch((error: unknown) => {
+            if (signal.aborted) throw error;
+            const { name, version, from } = receipt;
+            const unchecked = [`It can’t be checked: ${words(error)}`];
+            return {
+              name,
+              version,
+              from: `${from.id} ${from.revision}`,
+              wrong: [],
+              unchecked,
+              inFeed: null,
+            };
+          }),
+        );
     };
     if (!at) {
       await all(
@@ -93,6 +107,8 @@ export async function verify(o: {
     }
     const feed = openFeed({
       ...{ root: at.root, source: at.source, trust: memoryTrust() },
+      // A stranger's feed: nobody built an approval of it in, or knows when this was made.
+      ...{ floor: null, built: null },
       ...(o.clock ? { clock: o.clock } : {}),
     });
     await feed
@@ -138,7 +154,7 @@ async function one(
   const work = await mkdtemp(join(tmpdir(), 'klang-verify-'));
   try {
     const file = join(work, 'plugin.klang-package');
-    await view.fetch(packagePath(id, revision), file);
+    await view.fetchToLookInto(packagePath(id, revision), file);
     const { manifest } = await withPackage(file, async (opened) => opened);
     // What it is called is the package's to say: a receipt is anybody's file.
     const { name, maker } = manifest.product;
@@ -177,7 +193,7 @@ async function againstItsFiles(
   const bring = async (of: PackageFile): Promise<string> => {
     const into = join(o.work, `${of.sha256}.${of.archive}`);
     const own = filePath(receipt.from.id, of.sha256, of.archive);
-    if (await view.lookup(own)) await view.fetch(own, into);
+    if (await view.lookup(own)) await view.fetchToLookInto(own, into);
     else {
       if (!of.url) throw new Error('nobody offers them any more');
       const answer = await fetch(of.url, { signal });

@@ -14,6 +14,7 @@ import { ONE, PICTURE } from '../../package/test/examples.ts';
 import { sha256 } from '../src/form.ts';
 import { folderSource, type Policy, packagePath, type Status } from '../src/index.ts';
 import {
+  type ApprovalPlan,
   type ApprovedFeed,
   bodyOf,
   composeApproval,
@@ -24,6 +25,7 @@ import {
   type PluginFile,
   pemSigner,
   publish,
+  type SignedBefore,
   type Signer,
   signed,
 } from '../src/write/index.ts';
@@ -112,15 +114,32 @@ export class Feed {
       ...over,
     };
   }
+  /** What was signed so far of the plugins' files, and the last policy. */
+  get followed(): SignedBefore {
+    const files = new Map<string, string>();
+    for (const [role, bytes] of this.roles) {
+      if (!role.startsWith('bin-')) continue;
+      const { targets } = bodyOf(bytes) as unknown as {
+        targets: Record<string, { hashes: { sha256: string } }>;
+      };
+      for (const [path, { hashes }] of Object.entries(targets)) files.set(path, hashes.sha256);
+    }
+    const policy = this.documents.get('policy.json');
+    return { files, policy: policy ? JSON.parse(new TextDecoder().decode(policy)) : null };
+  }
   compose(policy = this.policy(), notWithdrawn: readonly string[] = []) {
-    return composeApproval({
+    return composeApproval(this.plan(policy, notWithdrawn));
+  }
+  plan(policy = this.policy(), notWithdrawn: readonly string[] = []): ApprovalPlan {
+    return {
       ...{ at: this.at, before: this.roles, keepers: this.keepers, bits: 3, policy },
+      followed: this.followed,
       packages: this.files
         .filter(({ manifest }) => policy.packages[manifest.id]?.offered === manifest.revision)
         .map(({ manifest, digest }) => ({ digest, manifest })),
       files: this.files.map(({ file }) => file),
       ...{ source: null, tool: { name: 'test', version: '1' }, notWithdrawn },
-    });
+    };
   }
   async approve(policy = this.policy(), notWithdrawn?: readonly string[]): Promise<string[]> {
     const { roles, documents } = this.compose(policy, notWithdrawn);

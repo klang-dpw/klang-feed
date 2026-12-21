@@ -8,6 +8,7 @@ export {
   composeApproval,
   type PluginFile,
 } from './approval.ts';
+export { highestOf, mustFollow, packageAt, type SignedBefore } from './follow.ts';
 export {
   type KeyKind,
   lockKey,

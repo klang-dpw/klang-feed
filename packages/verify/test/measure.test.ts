@@ -6,8 +6,10 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,6 +22,7 @@ import {
   asPackageSays,
   audioUnitsOf,
   codeBeside,
+  manifestSigner,
   markAsDownloaded,
   measure,
   noneRuns,
@@ -27,6 +30,7 @@ import {
   signingOf,
   slicesOf,
 } from '../src/index.ts';
+import { fallsShort, makerOf } from '../src/signing.ts';
 
 const top = mkdtempSync(join(tmpdir(), 'klang-measure-'));
 after(() => rmSync(top, { recursive: true, force: true }));
@@ -94,6 +98,33 @@ test('a bundle measured', async () => {
   assert.deepStrictEqual(await audioUnitsOf(unsigned), [['aufx', 'Gate', 'Exmp']]);
 });
 
+test('one that is another to macOS than to who reads it is not measured', async () => {
+  const at = join(top, 'twice', NAME);
+  cpSync(unsigned, at, { recursive: true });
+  const list = join(at, 'Contents/Info.plist');
+  const unclear = { kind: 'unclear' };
+  for (const key of ['CFBundleExecutable-macos', 'AudioComponents~mac', 'NSExecutable']) {
+    writeFileSync(list, LIST.replace('<dict>', `<dict><key>${key}</key><string>other</string>`));
+    for (const ask of [measure, audioUnitsOf, architecturesOf])
+      await assert.rejects(ask(at) as Promise<unknown>, unclear, key);
+  }
+  writeFileSync(list, LIST);
+  writeFileSync(join(at, 'Contents/Info-macos.plist'), LIST);
+  await assert.rejects(measure(at), unclear);
+  // To the letter: macOS doesn't trim a name, either.
+  rmSync(join(at, 'Contents/Info-macos.plist'));
+  writeFileSync(list, LIST.replace('<string>gate</string>', '<string>gate </string>'));
+  assert.deepStrictEqual(await architecturesOf(at), []);
+});
+
+test('a bundle that needs a newer macOS is not placed on an older one', () => {
+  const on = (macos: string | null) =>
+    placingOf(ONE, readyMade, 'arm64', macos)?.bundles.length ?? 0;
+  assert.strictEqual(on('10.15.7'), 0);
+  assert.strictEqual(on('11'), on(null));
+  assert.ok(on(null) > 0);
+});
+
 test('how a bundle is signed, and whether that is what its package says', async () => {
   const none = { level: 'none', sealed: false, team: null, name: null };
   assert.deepStrictEqual(await signingOf(unsigned, 'x86_64'), none);
@@ -116,9 +147,10 @@ test('how a bundle is signed, and whether that is what its package says', async 
       ONE,
       { ...readyMade, signing: [{ bundle: NAME, for: ['arm64', 'x86_64'], level, sealed, team }] },
       'arm64',
+      null,
     ) as Placing;
-  const as = (...[of, from]: [Placing, string]) =>
-    asPackageSays(of, ready(from), 'arm64').then(
+  const as = (of: Placing, from: string, signer: string | null = null) =>
+    asPackageSays(of, ready(from), 'arm64', signer).then(
       (each) => each,
       (error) => error.kind,
     );
@@ -130,6 +162,8 @@ test('how a bundle is signed, and whether that is what its package says', async 
     await as(placing('notarized', true, 'ABCDE12345'), signed),
     'signed-otherwise',
   );
+  // A maker who signs the package signs all that is in it.
+  assert.strictEqual(await as(placing('ad-hoc'), signed, 'ABCDE12345'), 'signed-otherwise');
   // Better than it says is no fault.
   assert.strictEqual((await as(placing('none', false), signed)).length, 1);
   const changed = join(top, 'changed', NAME);
@@ -142,6 +176,108 @@ test('how a bundle is signed, and whether that is what its package says', async 
     encoding: 'utf8',
   });
   assert.strictEqual(mark.trim(), '0081;41;A  test;');
+  // Also a file nobody may write, and never what a link leads to.
+  const [locked, mine] = [join(signed, 'Contents/locked'), join(top, 'mine')];
+  writeFileSync(locked, 'x', { mode: 0o444 });
+  writeFileSync(mine, 'x');
+  symlinkSync(mine, join(signed, 'Contents/link'));
+  await markAsDownloaded([signed], 'A', 0x10_000);
+  const marks = (path: string) => execFileSync('/usr/bin/xattr', [path], { encoding: 'utf8' });
+  assert.match(marks(locked), /quarantine/);
+  assert.strictEqual(marks(mine).includes('quarantine'), false);
+  assert.strictEqual(statSync(locked).mode & 0o777, 0o444);
+});
+
+test('less than was said is told from better, and from what Apple couldn’t be asked', () => {
+  const [mine, other] = ['ABCDE12345', 'ZZZZZ99999'];
+  const is = (
+    level: 'none' | 'ad-hoc' | 'developer-id' | 'notarized',
+    team = '',
+    sealed = true,
+  ) => ({
+    ...{ level, sealed, team: team || null },
+  });
+  for (const [said, found, falls] of [
+    [is('notarized', mine), is('notarized', mine), null],
+    [is('developer-id', mine), is('notarized', mine), null],
+    [is('notarized', mine), is('developer-id', mine), 'unconfirmed'],
+    [is('notarized', mine), is('developer-id', other), 'otherwise'],
+    [is('notarized', mine), is('notarized', other), 'otherwise'],
+    [is('notarized', mine), is('developer-id', mine, false), 'otherwise'],
+    [is('notarized', mine), is('ad-hoc'), 'otherwise'],
+    [is('ad-hoc'), is('none', '', false), 'otherwise'],
+    [is('none', '', false), is('notarized', other), null],
+  ] as const)
+    assert.strictEqual(fallsShort(said, found), falls, JSON.stringify([said, found]));
+});
+
+test('who a maker is, is only what Apple put in the certificate', async () => {
+  const certificate = (name: string, unit: string) => {
+    const out = join(top, 'certificate.der');
+    execFileSync(
+      '/usr/bin/openssl',
+      [
+        ...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(top, 'throwaway')],
+        ...['-subj', `/CN=${name}/OU=${unit}`, '-outform', 'DER', '-out', out],
+      ],
+      { stdio: 'pipe' },
+    );
+    return makerOf(readFileSync(out));
+  };
+  const name = 'Developer ID Application: Acme (ABCDE12345)';
+  assert.deepStrictEqual(certificate(name, 'ABCDE12345'), { team: 'ABCDE12345', name: 'Acme' });
+  assert.strictEqual(certificate(name, 'ZZZZZ99999'), null);
+  assert.strictEqual(certificate('Apple Development: Acme (ABCDE12345)', 'ABCDE12345'), null);
+
+  // Anybody can sign a manifest in another's name, without Apple.
+  const [file, detached] = [join(top, 'manifest.json'), join(top, 'detached')];
+  writeFileSync(file, '{}');
+  execFileSync('/usr/bin/codesign', ['--sign', '-', '--detached', detached, file], {
+    stdio: 'pipe',
+  });
+  const signature = (team: unknown) =>
+    Buffer.from(
+      JSON.stringify({
+        ...{ format: 'klang-signature/1', team },
+        detached: readFileSync(detached).toString('base64'),
+      }),
+    );
+  assert.strictEqual(await manifestSigner(Buffer.from('{}'), signature('ABCDE12345')), null);
+  assert.strictEqual(await manifestSigner(Buffer.from('{}'), signature('" or true')), null);
+});
+
+/** The makers of Node sign it with their Developer ID, which gives a real one to look at; not every copy has it. */
+const node = realpathSync(process.execPath);
+const itsArchitecture = process.arch === 'arm64' ? 'arm64' : 'x86_64';
+test('code that anybody added to a maker’s program takes the maker away', async (t) => {
+  const own = await signingOf(node, itsArchitecture);
+  if (own.team === null) return t.skip('this Node isn’t signed by its makers');
+  assert.ok(own.sealed && own.name && ['developer-id', 'notarized'].includes(own.level));
+  const [theirs, added] = [readFileSync(node), readFileSync('/usr/bin/true')];
+  // Of macOS's own program, the half for the other kind of Mac, called a kind nobody asks about.
+  const at =
+    [28, 48].find((entry) => added.readUInt32BE(entry - 20) !== theirs.readUInt32LE(4)) ?? 28;
+  const other = added.subarray(
+    added.readUInt32BE(at - 12),
+    added.readUInt32BE(at - 12) + added.readUInt32BE(at - 8),
+  );
+  const head = Buffer.alloc(0x4000);
+  const second = 0x4000 + Math.ceil(theirs.length / 0x4000) * 0x4000;
+  const words = [
+    ...[0xcafebabe, 2],
+    ...[theirs.readUInt32LE(4), theirs.readUInt32LE(8), 0x4000, theirs.length, 14],
+    ...[other.readUInt32LE(4), other.readUInt32LE(8), second, other.length, 14],
+  ];
+  for (const [index, word] of words.entries()) head.writeUInt32BE(word, index * 4);
+  const both = join(top, 'both');
+  writeFileSync(
+    both,
+    Buffer.concat([head, theirs, Buffer.alloc(second - 0x4000 - theirs.length), other]),
+    { mode: 0o755 },
+  );
+  assert.deepStrictEqual(await signingOf(both, itsArchitecture), {
+    ...{ level: 'ad-hoc', sealed: false, team: null, name: null },
+  });
 });
 
 test('what lies beside the plug-ins never runs', async () => {

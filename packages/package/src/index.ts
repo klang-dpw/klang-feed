@@ -19,6 +19,7 @@ export { checkPackage, SUMS, takeOut, withPackage, writePackage } from './node.t
 export {
   type Architecture,
   bundlePlace,
+  byVersion,
   type PackageBundle,
   type PackageFile,
   type Placing,

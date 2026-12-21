@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Policy, read, type Status } from '../documents.ts';
 import { openFeed, type View } from '../feed.ts';
-import { POLICY, packagePath, STATUS_PATH, sha256, storedAt } from '../form.ts';
+import { bodyDigest, POLICY, packagePath, STATUS_PATH, sha256, storedAt } from '../form.ts';
 import type { FeedSource, FeedStore, TrustStore } from '../interfaces.ts';
 import type { Signer } from './keys.ts';
 import { fileOf, type Roles, renew } from './online.ts';
@@ -126,6 +126,10 @@ function after(
     throw new NotWritten(
       `Approval ${was.version} is published already: every Mac that saw it refuses ${now.version}.`,
     );
+  if (now.version === was.version && bodyDigest(now) !== bodyDigest(was))
+    throw new NotWritten(
+      `Another approval ${was.version} is published already: every Mac that saw it refuses this one. Approve again.`,
+    );
   if ((out.decisions ?? 0) > next.decisions)
     throw new NotWritten(
       `This folder is older than the one that was published last: ${out.decisions} decisions were published, and it has ${next.decisions}. Bring it up to date first.`,
@@ -186,7 +190,7 @@ export async function readBack(o: {
 }): Promise<{ readonly offered: number }> {
   const feed = openFeed({
     ...{ root: o.root, source: o.source, trust: memoryTrust() },
-    clock: () => o.at,
+    ...{ clock: () => o.at, floor: null, built: null },
   });
   const work = await mkdtemp(join(tmpdir(), 'klang-feed-back-'));
   try {

@@ -32,6 +32,7 @@ export async function slicesOf(path: string): Promise<Slice[]> {
     const magic = head.readUInt32BE(0);
     const found: Slice[] = [];
     const take = async (offset: number) => {
+      if (!Number.isSafeInteger(offset)) return;
       const slice = await sliceAt(file, offset);
       if (slice && !found.some(({ architecture }) => architecture === slice.architecture))
         found.push(slice);

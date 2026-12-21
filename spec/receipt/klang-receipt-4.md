@@ -46,7 +46,7 @@ Versions 1 to 3 were never published. A reader refuses them.
 
 A bundle is a folder. Its digest is the SHA-256 of a text built by walking the folder:
 
-1. List each folder's entries. Leave out every entry named `.DS_Store`, and the regular file `Contents/CodeResources`
+1. List each folder's entries. Leave out every regular file named `.DS_Store`, and the regular file `Contents/CodeResources`
    directly in the bundle's `Contents` (where a stapled notarization ticket is written: stapling changes no code).
    Write each name in Unicode NFC, as disks differ in how they keep it, and sort the names by UTF-16 code units (not
    by code points: U+1F600 comes before U+FB01).
@@ -74,13 +74,27 @@ files like this:
   asks for a licence is opened only where the package says `mustAccept` and the person said yes. **Installer package**:
   expanded (`pkgutil --expand-full`), **never installed**: no script in it runs. A file found inside, outside any bundle, whose name ends in `.zip`,
   `.dmg` or `.pkg` (in any capitals) is opened the same way, at most
-  two levels deep; one that lies deeper is a file like any other. All that is opened for a way together is at most
-  32 GiB and 500,000 entries; beyond either the way fails.
+  two levels deep; one that lies deeper is a file like any other. **Each archive is opened into a new folder that no
+  archive's files lie in**, as a link among them could lead out. All that is opened for a way together is at most
+  32 GiB, 500,000 entries and 64 archives; beyond any of them the way fails.
 - **A bundle is found by its name**: a folder of that name, character for character in NFC,
   anywhere in the opened files with no folder above it whose name ends, in any capitals, in `.component`, `.vst3`, `.clap`, `.app`,
   `.framework`, `.bundle` or `.plugin`. Found more than once, all copies must have the same bundle digest, else the way fails.
-- **A link inside a bundle must be relative and end inside the bundle**; one that leads out of it, or nowhere, fails
-  the way.
+- **A link inside a bundle must be relative and stay inside the bundle at every step**, followed from the bundle's own top
+  and never through what lies around it: one that leads out of it, also on the way, or nowhere, fails the way.
+- **A bundle must be to macOS what it is to its readers.** One whose `Contents` holds `Info-….plist` or `Info~….plist`, or
+  whose `Info.plist` has `NSExecutable`, or `CFBundleExecutable`, `AudioComponents`, `LSMinimumSystemVersion`,
+  `CFBundleShortVersionString` or `CFBundleVersion` followed by `-` or `~`, which macOS reads in place of the plain ones,
+  fails the way.
+- **Nothing beside the bundles runs.** A data file that begins as a program (Mach-O, or one for several processors) or
+  with `#!` fails the way; the others are placed without an execute bit.
+- **A bundle is signed as its package says**, for every processor the way's `signing` speaks of that the opened files
+  are for: no less than its `level`, `sealed` where that says so, and by its `team`; and where the package has a maker's
+  signature, by that team ([klang-package/1 §7](../package/klang-package-1.md#7--the-makers-signature)). All of the
+  program's code counts, also for processors nobody asked about. Otherwise the way fails. Where the package says
+  `notarized` and Apple can't be asked, the way waits.
+- **An installer marks what Apple notarized as downloaded** (`com.apple.quarantine`), so that macOS goes on asking whether
+  that still stands. Of any other bundle it says so to the person, who decides.
 - **A data folder** is the folder, no more inside a bundle than a bundle is, whose path is the way's `from` or ends in `/` and it, part for part in NFC. Found more
   than once, all must hold the same files by the same paths and digests, else the way fails. A link in it is left out; its regular
   files are placed below `to`, each by its own digest, leaving out `.DS_Store`.

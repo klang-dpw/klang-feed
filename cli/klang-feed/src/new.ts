@@ -138,11 +138,11 @@ async function measureFiles({ files }: NewOptions, work: string) {
         throw new Wrong(`${path} is no .zip, .dmg or .pkg.`);
       const is = await stat(path).catch(() => null);
       if (!is?.isFile()) throw new Wrong(`There is no file at ${path}.`);
-      const [opened = ''] = await openFiles([{ path, archive }], join(work, `file-${index}`), {
+      const opened = await openFiles([{ path, archive }], join(work, `file-${index}`), {
         licence: true,
       });
       const bundles = await Promise.all(
-        (await foldersOfBundles(opened)).map(async (at) => ({
+        (await Promise.all(opened.map(foldersOfBundles))).flat().map(async (at) => ({
           ...(await measure(at)),
           ...{ at, digest: await bundleDigest(at) },
         })),

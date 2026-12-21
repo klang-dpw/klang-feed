@@ -94,7 +94,7 @@ export class Studio {
     return {
       id: feedId(root),
       root,
-      feed: openFeed({ root, source, trust, clock: () => this.at }),
+      feed: openFeed({ root, source, trust, clock: () => this.at, floor: null, built: null }),
     };
   }
 }

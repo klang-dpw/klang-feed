@@ -1,0 +1,34 @@
+{
+  "says": "A folder and a link of the name .DS_Store count: Finder makes a file",
+  "tree": {
+    "Contents/Info.plist": {
+      "file": "<plist/>"
+    },
+    "Contents/MacOS/Example Gate": {
+      "file": "machine code",
+      "x": true
+    },
+    "Contents/Resources/en.lproj/Strings.txt": {
+      "file": "Hello"
+    },
+    ".DS_Store": {
+      "link": "Contents"
+    },
+    "Contents/.DS_Store/hidden": {
+      "file": "code"
+    }
+  },
+  "lines": [
+    "L .DS_Store Contents",
+    "D Contents",
+    "D Contents/.DS_Store",
+    "F Contents/.DS_Store/hidden - 5694d08a2e53ffcae0c3103e5ad6f6076abd960eb1f8a56577040bc1028f702b",
+    "F Contents/Info.plist - 0269140040ae6b701ef751edba031273064d21fb7610528f930f391b6b2a2164",
+    "D Contents/MacOS",
+    "F Contents/MacOS/Example Gate x 5ace2a28c6f40875ef2baac027d8b91a2f65701271c7b43ecbd467664dca9ef0",
+    "D Contents/Resources",
+    "D Contents/Resources/en.lproj",
+    "F Contents/Resources/en.lproj/Strings.txt - 185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969"
+  ],
+  "digest": "2ca48c4b468436b8f4c9e345dd328ceb5643213fd4a19fdb1061b76fd66172af"
+}

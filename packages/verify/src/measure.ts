@@ -1,7 +1,7 @@
 /** What a plug-in's bundle is, by its own files: for whoever writes a package, and whoever checks one. */
 import { lstat, readdir, stat } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
-import type { Architecture, Format } from '@klang-feed/package';
+import { type Architecture, byVersion, type Format } from '@klang-feed/package';
 import { ContentsProblem } from './problem.ts';
 import { slicesOf } from './program.ts';
 import { run } from './run.ts';
@@ -20,11 +20,30 @@ export interface Measured {
 const FORMAT_OF: Record<string, Format> = { '.component': 'AU', '.vst3': 'VST3', '.clap': 'CLAP' };
 export const formatOf = (name: string): Format | null => FORMAT_OF[extname(name)] ?? null;
 
-/** One value of its Info.plist, as text; null: there is none. */
+/**
+ * Its Info.plist, as macOS reads it: not the plain names alone. `Info-macos.plist` goes before `Info.plist`, a name
+ * that ends in `-macos` or `~…` before the plain one, and an old name stands in for a missing one. No plug-in needs any
+ * of that, and one that has it is another plug-in to macOS than to whoever reads the plain names.
+ */
+async function listOf(bundle: string): Promise<string> {
+  const contents = join(bundle, 'Contents');
+  const names = await readdir(contents).catch(() => []);
+  const list = join(contents, 'Info.plist');
+  const { out } = await run('/usr/bin/plutil', ['-convert', 'xml1', '-o', '-', list]);
+  if (names.some((name) => /^info[-~].*\.plist$/i.test(name)) || TWICE.test(out))
+    throw new ContentsProblem(
+      'unclear',
+      `${basename(bundle)} says one thing to macOS and another to who reads its Info.plist.`,
+    );
+  return list;
+}
+const TWICE =
+  /<key>(?:NSExecutable|(?:CFBundleExecutable|AudioComponents|LSMinimumSystemVersion|CFBundleShortVersionString|CFBundleVersion)[-~][^<]*)<\/key>/;
+/** One value of it, as text and to the letter; null: there is none. */
 async function told(bundle: string, key: string): Promise<string | null> {
-  const list = join(bundle, 'Contents/Info.plist');
+  const list = await listOf(bundle);
   const { code, out } = await run('/usr/bin/plutil', ['-extract', key, 'raw', '-n', list]);
-  return code === 0 && out.trim() ? out.trim() : null;
+  return code === 0 && out ? out : null;
 }
 /** Its program. One that doesn't say has it under its own name. */
 export async function programOf(bundle: string): Promise<string | null> {
@@ -38,10 +57,7 @@ export async function programOf(bundle: string): Promise<string | null> {
  * every DAW goes by. Null: it has none that can be read. A CLAP and a VST3 say theirs only when they are run.
  */
 export async function audioUnitsOf(bundle: string): Promise<readonly string[][] | null> {
-  const contents = join(bundle, 'Contents');
-  // macOS reads `Info-macos.plist` in place of `Info.plist`, so a bundle with both says two things.
-  if ((await readdir(contents)).some((name) => /^info-.*\.plist$/i.test(name))) return null;
-  const list = join(contents, 'Info.plist');
+  const list = await listOf(bundle);
   const { code, out } = await run('/usr/bin/plutil', [
     ...['-extract', 'AudioComponents', 'json', '-o', '-', list],
   ]);
@@ -84,12 +100,4 @@ export async function measure(bundle: string): Promise<Measured> {
         .at(-1) ?? null,
     reportedVersion: short ?? full ?? null,
   };
-}
-export function byVersion(a: string, b: string): number {
-  const [left, right] = [a, b].map((each) => each.split('.').map(Number)) as [number[], number[]];
-  for (let index = 0; index < 3; index += 1) {
-    const by = (left[index] ?? 0) - (right[index] ?? 0);
-    if (by) return by;
-  }
-  return 0;
 }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import {
   mkdtempSync,
@@ -13,7 +14,15 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { FeedProblem, folderSource, folderTrust, httpsSource, openFeed } from '../src/index.ts';
+import { setTimeout as sleep } from 'node:timers/promises';
+import {
+  FeedProblem,
+  fetchInto,
+  folderSource,
+  folderTrust,
+  httpsSource,
+  openFeed,
+} from '../src/index.ts';
 import { memoryTrust } from '../src/write/index.ts';
 import { made, outWith } from './making.ts';
 
@@ -66,6 +75,10 @@ describe('a folder', () => {
     for (const path of ['../x', 'a/../../x', '/etc/hosts', 'a//b', 'a/./b', ''])
       assert.strictEqual(await kind(source.get(path, { most: 9, signal })), 'malformed', path);
     assert.strictEqual(await kind(source.get('hosts', { most: 1e6, signal })), 'another');
+    // A pipe would be waited on for ever.
+    execFileSync('/usr/bin/mkfifo', [join(folder, 'pipe')]);
+    assert.strictEqual(await kind(source.get('pipe', { most: 9, signal })), 'another');
+    assert.strictEqual(await kind(source.stream('pipe', { most: 9, signal })), 'another');
   });
 });
 
@@ -116,6 +129,52 @@ describe('an address', () => {
     assert.deepStrictEqual(reached, ['undefined']);
   });
 
+  test('may take long over a long file, and is never waited on for ever', async () => {
+    const part = Buffer.alloc(40 * 1024, 'x');
+    await using server = await serving(async (request, response) => {
+      const [, count = '0', each = '0', size = '0'] =
+        /(\d+)-(\d+)-(\d+)$/.exec(request.url ?? '') ?? [];
+      response.writeHead(200);
+      for (let index = 0; index < Number(count) && !response.destroyed; index += 1) {
+        response.write(part.subarray(0, Number(size)));
+        await sleep(Number(each));
+      }
+      response.end();
+    });
+    const source = httpsSource(server.address, { timeoutMs: 300 });
+    const read = async (path: string) =>
+      (await text(await source.stream(path, { most: 1e9, signal }))).length;
+    // Three times as long as an answer may be quiet, and never quiet.
+    assert.strictEqual(await read('18-50-40960'), 18 * 40_960);
+    // Quiet halfway, and a drip that would hold the feed for a day.
+    await assert.rejects(read('2-2000-40960'), /quiet for too long/);
+    await assert.rejects(read('200-20-1'), /quiet for too long/);
+    await assert.rejects(source.get('2-2000-40960', { most: 1e6, signal }), /quiet for too long/);
+  });
+
+  test('is never followed to one that isn’t https', async () => {
+    const moved = async () =>
+      Object.defineProperty(new Response('hello'), 'url', { value: 'http://example.org/x' });
+    const source = httpsSource('https://example.org/feed', { fetch: moved });
+    await assert.rejects(source.get('a', { most: 9, signal }), /isn’t https/);
+  });
+
+  test('that gives more than was signed doesn’t fill the disk', async () => {
+    let given = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(into) {
+        given += 1024;
+        if (given > 1e6) into.close();
+        else into.enqueue(new Uint8Array(1024));
+      },
+    });
+    const at = mkdtempSync(join(folder, 'endless-'));
+    const want = { bytes: 4096, sha256: '0'.repeat(64) };
+    assert.strictEqual(await kind(fetchInto(endless, join(at, 'x'), want, signal)), 'digest');
+    assert.ok(given < 100_000);
+    assert.deepStrictEqual(readdirSync(at), []);
+  });
+
   test('is one over https, with nothing hidden in it', () => {
     for (const address of [
       ...['http://example.org/feed', 'ftp://example.org/', 'https://me:x@example.org/'],
@@ -140,7 +199,14 @@ describe('an address', () => {
         response.writeHead(404).end();
       }
     });
-    const mac = openFeed({ root, trust, clock, source: httpsSource(server.address) });
+    const mac = openFeed({
+      root,
+      trust,
+      clock,
+      floor: null,
+      built: null,
+      source: httpsSource(server.address),
+    });
     const offered = () => mac.read(async (view) => (await view.offered()).length);
     assert.strictEqual(await offered(), 1);
     working = false;

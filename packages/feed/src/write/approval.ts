@@ -3,7 +3,6 @@
  * would be signed and the documents they name. No key and no clock: the same answer every time, so an approval can be
  * made again from the commit it names and compared, digest by digest.
  */
-import { Metadata, MetadataKind, Targets } from '@tufjs/models';
 import { type Catalog, type Policy, write } from '../documents.ts';
 import {
   BIN_PREFIX,
@@ -17,6 +16,8 @@ import {
   STATUS_PATH,
   sha256,
 } from '../form.ts';
+import { binsOf } from '../tuf.ts';
+import { mustFollow, type SignedBefore } from './follow.ts';
 import {
   type Body,
   body,
@@ -47,6 +48,8 @@ export interface ApprovalPlan {
   readonly at: number;
   /** The highest version of each role signed so far, by name: `targets`, `plugins`, `bin-…`. Empty for the first. */
   readonly before: ReadonlyMap<string, Uint8Array>;
+  /** What those approvals said, which this one may not take back. */
+  readonly followed: SignedBefore;
   readonly keepers: Keepers;
   /** For the life of the feed. */
   readonly bits: number;
@@ -101,6 +104,7 @@ export function composeApproval(plan: ApprovalPlan): Composed {
   const { approval, online } = plan.keepers;
   if (!Number.isInteger(bits) || bits < 1 || bits > MAX_BITS)
     throw new Error(`A feed’s bins are counted by 1 to ${MAX_BITS} bits.`);
+  mustFollow(plan.followed, plan);
   const expires = inDays(at, APPROVAL_DAYS);
   const next = (role: string) => {
     const file = before.get(role);
@@ -139,20 +143,15 @@ export function composeApproval(plan: ApprovalPlan): Composed {
   ).succinct_roles;
   if (was !== bits) throw new Error(`This feed’s bins are counted by ${was} bits, for its life.`);
 
-  // The TUF library places each path, as every reader's will.
-  const { signed } = Metadata.fromJSON(MetadataKind.Targets, {
-    ...{ signed: JSON.parse(JSON.stringify(plugins)), signatures: [] },
-  } as never);
-  const succinct = signed instanceof Targets ? signed.delegations?.succinctRoles : undefined;
-  if (!succinct) throw new Error('No bins.');
-  const bins = new Map([...succinct.getRoles()].map((name) => [name, [] as PluginFile[]]));
+  const places = binsOf(plugins);
+  const bins = new Map(places.names.map((name) => [name, [] as PluginFile[]]));
   if (new Set(files.map(({ path }) => path)).size !== files.length)
     throw new Error('A file is in the feed twice.');
   for (const file of byPath(files)) {
     const form = pluginPath(file.path);
     if (!form || (form.sha256 !== null && form.sha256 !== file.sha256))
       throw new Error(`${file.path} is no path of a plugin’s file.`);
-    bins.get(succinct.getRoleForTarget(file.path))?.push(file);
+    bins.get(places.of(file.path))?.push(file);
   }
   const index = {
     ...{ format: 'klang-bins/1' as const, plugins: standsFor(plugins) },

@@ -34,21 +34,29 @@ export interface OnDisk {
 }
 /** Step 1: whether everything is still what was placed. */
 export async function checkItems(receipt: Receipt, places: Places): Promise<OnDisk[]> {
-  return Promise.all(
-    receipt.items.map(async (item): Promise<OnDisk> => {
-      const at = join(places[item.root], item.place);
-      try {
-        const is = await lstat(at);
-        // Only a folder or a file has a digest: a pipe would be waited on for ever.
-        const digest =
-          is.isDirectory() || is.isFile() ? await digestAt(item, at, is.isDirectory()) : null;
-        return { item, state: digest === item.sha256 ? 'same' : 'changed' };
-      } catch (error) {
-        const { code } = error as NodeJS.ErrnoException;
-        return { item, state: code === 'ENOENT' || code === 'ENOTDIR' ? 'gone' : 'unreadable' };
-      }
-    }),
-  );
+  return inTurns(receipt.items, async (item): Promise<OnDisk> => {
+    const at = join(places[item.root], item.place);
+    try {
+      const is = await lstat(at);
+      // Only a folder or a file has a digest: a pipe would be waited on for ever.
+      const digest =
+        is.isDirectory() || is.isFile() ? await digestAt(item, at, is.isDirectory()) : null;
+      return { item, state: digest === item.sha256 ? 'same' : 'changed' };
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      return { item, state: code === 'ENOENT' || code === 'ENOTDIR' ? 'gone' : 'unreadable' };
+    }
+  });
+}
+/** A few at a time: a package may place more files than a program may have open. */
+async function inTurns<T, R>(all: readonly T[], work: (each: T) => Promise<R>): Promise<R[]> {
+  const done: R[] = [];
+  const next = all.entries();
+  const one = async () => {
+    for (const [index, each] of next) done[index] = await work(each);
+  };
+  await Promise.all(Array.from({ length: 16 }, one));
+  return done;
 }
 async function digestAt(item: Item, at: string, folder: boolean): Promise<string | null> {
   if (folder !== (item.root === 'plugins')) return null;
@@ -62,21 +70,24 @@ async function digestAt(item: Item, at: string, folder: boolean): Promise<string
 }
 
 /** Step 2: what the feed says of it today. */
-export type InFeed =
-  | { readonly state: 'offered' | 'earlier' | 'withdrawn' }
-  /** The feed names another package there, or none. */
-  | { readonly state: 'unknown' };
+export interface InFeed {
+  /** `unknown`: the feed names another package there, or none. */
+  readonly state: 'offered' | 'earlier' | 'withdrawn' | 'unknown';
+  /** Whether its status could be read: if not, one that was withdrawn since is still said to be offered. */
+  readonly current: boolean;
+}
 export async function checkFeed(receipt: Receipt, view: View): Promise<InFeed> {
   const { id, revision, digest } = receipt.from;
   const { packages } = await view.policy();
+  const current = view.status !== null;
   const info = await view.lookup(packagePath(id, revision));
   if (await view.isWithdrawn([digest, ...(info ? [info.sha256] : []), ...receipt.of]))
-    return { state: 'withdrawn' };
+    return { state: 'withdrawn', current };
   const says = (info?.custom.klang ?? {}) as { manifest?: unknown };
   const entry = Object.hasOwn(packages, id) ? packages[id] : undefined;
-  if (says.manifest !== digest || !entry) return { state: 'unknown' };
-  if (entry.offered === revision) return { state: 'offered' };
-  return { state: entry.earlier.includes(revision) ? 'earlier' : 'unknown' };
+  if (says.manifest !== digest || !entry) return { state: 'unknown', current };
+  if (entry.offered === revision) return { state: 'offered', current };
+  return { state: entry.earlier.includes(revision) ? 'earlier' : 'unknown', current };
 }
 
 /** Step 3: whether each item is one the package's own files give for that place. */
@@ -146,7 +157,7 @@ export async function checkMade(
 function usedBy(receipt: Receipt, { manifest }: OpenedPackage) {
   for (const way of manifest.install)
     for (const architecture of ['arm64', 'x86_64'] satisfies Architecture[]) {
-      const placing = placingOf(manifest, way, architecture);
+      const placing = placingOf(manifest, way, architecture, null);
       if (
         placing &&
         same(

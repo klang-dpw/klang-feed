@@ -4,6 +4,8 @@ export class ContentsProblem extends Error {
     | 'missing'
     | 'differs'
     | 'link'
+    /** Its Info.plist says one thing to some readers and another to others. */
+    | 'unclear'
     | 'no-digest'
     | 'too-large'
     | 'licence'

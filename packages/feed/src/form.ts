@@ -67,6 +67,9 @@ export const sha256 = (bytes: Uint8Array): string =>
 /** A feed's identity (§1.3): of its very first root's bytes. */
 export const feedId = (firstRoot: Uint8Array): string => sha256(firstRoot);
 
+/** The one form of a time that TUF gives: another is read in as many ways as there are readers. */
+const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+
 export type Signed = Record<string, unknown> & { readonly expires: string };
 /** The signed part of a metadata file; what is no metadata is `malformed`. */
 export function signedOf(bytes: Uint8Array, name: string): Signed {
@@ -77,9 +80,10 @@ export function signedOf(bytes: Uint8Array, name: string): Signed {
     // Told below: it is no metadata.
   }
   const of = signed as Signed | null;
-  if (of === null || typeof of !== 'object' || Number.isNaN(Date.parse(of.expires)))
+  const ends = of !== null && typeof of === 'object' ? of.expires : null;
+  if (typeof ends !== 'string' || !TIME.test(ends) || Number.isNaN(Date.parse(ends)))
     throw new FeedProblem('malformed', `${name} is not signed metadata.`);
-  return of;
+  return of as Signed;
 }
 /** The digest of a signed body: over TUF's canonical form, which is not RFC 8785 (spec/README.md, Conventions). */
 export const bodyDigest = (signed: unknown): string =>

@@ -13,7 +13,7 @@ import {
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { promisify } from 'node:util';
-import { FeedProblem } from '@klang-feed/feed';
+import { type Ask, FeedProblem } from '@klang-feed/feed';
 import { type Body, bodyOf, makeKey, pemSigner, standsFor } from '@klang-feed/feed/write';
 import { ONE } from '../../../packages/package/test/examples.ts';
 import { add } from '../src/add.ts';
@@ -32,7 +32,12 @@ const says = (work: Promise<unknown>) =>
     (error) => (error instanceof FeedProblem ? error.kind : String(error.message)),
   );
 const confirm = async () => true;
-const ASK = { id: 'acme/gate', place: 'feed', processor: 'arm64' } as const;
+const ASK: Omit<Ask, 'revision'> = {
+  ...{ id: 'acme/gate', installed: null },
+  place: 'feed',
+  processor: 'arm64',
+  by: 'person',
+};
 
 describe('a studio’s feed', () => {
   test('from an empty folder to another Mac that installs from it', async () => {

@@ -3,12 +3,15 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { bodyDigest } from '../src/form.ts';
-import { FeedProblem, openFeed } from '../src/index.ts';
+import { type Ask, FeedProblem, folderTrust, openFeed } from '../src/index.ts';
 import {
   areRoots,
   bodyOf,
+  composeApproval,
   composeRoot,
+  folderStore,
   lockKey,
   makeKey,
   memoryTrust,
@@ -23,7 +26,16 @@ import {
 import { DAY, type Feed, made, outWith, START } from './making.ts';
 
 const reader = (feed: Feed, trust = memoryTrust()) =>
-  openFeed({ root: feed.roots[0] as Uint8Array, source: feed.source, trust, clock: () => feed.at });
+  openFeed({
+    ...{ root: feed.roots[0] as Uint8Array, source: feed.source, trust, clock: () => feed.at },
+    ...{ floor: null, built: null },
+  });
+const GATE: Ask = {
+  ...{ id: 'acme/gate', revision: 1, installed: null },
+  place: 'maker',
+  processor: 'arm64',
+  by: 'person',
+};
 const offered = (of: ReturnType<typeof reader>) =>
   of.read(async (view) =>
     (await view.offered()).map(({ manifest }) => `${manifest.id} ${manifest.revision}`),
@@ -89,6 +101,75 @@ describe('a feed', () => {
     );
     await feed.publish();
     assert.deepStrictEqual(await offered(mac), ['acme/echo 1']);
+  });
+
+  test('a withdrawal is remembered by whoever heard it, whatever the online key says after', async () => {
+    const gate = await made('acme/gate');
+    using feed = await outWith(gate);
+    const trust = memoryTrust();
+    const mac = reader(feed, trust);
+    await offered(mac);
+    const withdrawn = [{ sha256: gate.digest, reason: 'Harmful', since: '2027-01-10T08:00:00Z' }];
+    await feed.publish({ withdrawn });
+    // Known on the disk before the work begins, which can take an hour and be stopped.
+    await mac.read(async (view) => {
+      const kept = await trust.load(mac.id);
+      assert.deepStrictEqual(kept?.remembered.withdrawn, [gate.digest]);
+      assert.deepStrictEqual(await view.offered(), []);
+    });
+    // A thief of the online key says no word of it.
+    rmSync(join(feed.folder, 'metadata/timestamp.json'));
+    feed.at += DAY;
+    await feed.publish();
+    assert.deepStrictEqual(await offered(reader(feed)), ['acme/gate 1']);
+    assert.deepStrictEqual(await offered(mac), []);
+  });
+
+  test('a view is good while its feed is held, one at a time', async () => {
+    using feed = await outWith(await made('acme/gate'));
+    const mac = reader(feed, folderTrust(join(feed.folder, 'trust')));
+    const view = await mac.read(async (open) => open);
+    await assert.rejects(view.offered(), /closed/);
+    await mac.read(async () => assert.rejects(offered(mac), /is being read/));
+    let open = 0;
+    const alone = () =>
+      mac.read(async () => {
+        open += 1;
+        assert.strictEqual(open, 1);
+        await sleep(20);
+        open -= 1;
+      });
+    await Promise.all([alone(), alone(), alone()]);
+  });
+
+  test('gives a package only to who asked whether it may be installed, and in time', async () => {
+    const gate = await made('acme/gate');
+    using feed = await outWith(gate);
+    const mac = reader(feed);
+    const work = join(feed.folder, 'work');
+    await mac.read(async (view) => {
+      const into = join(feed.folder, 'got');
+      await assert.rejects(view.fetch(gate.file.path, into), /nobody asked/);
+      await view.allow(GATE, work);
+      await view.fetch(gate.file.path, into);
+      assert.ok(readFileSync(into).equals(gate.bytes));
+      // An act that comes a week after its refresh.
+      feed.at += 8 * DAY;
+      assert.strictEqual(await refused(view.allow(GATE, work)), 'expired');
+      feed.at -= 8 * DAY;
+    });
+  });
+
+  test('of another approval with the same number is not published', async () => {
+    using feed = await outWith(await made('acme/gate'));
+    const before = new Map(feed.roles);
+    await feed.approve();
+    await feed.publish();
+    for (const [name, bytes] of before) feed.roles.set(name, bytes);
+    feed.files.push(await made('acme/echo'));
+    await feed.approve();
+    assert.strictEqual(feed.version('targets'), 2);
+    assert.match(await refused(feed.publish()), /Another approval 2 is published/);
   });
 
   test('a withdrawal that was wrong ends when the person approving says so', async () => {
@@ -177,6 +258,14 @@ describe('a feed', () => {
     );
   });
 
+  test('a store keeps no file under a digest it doesn’t have, and lists what it has', async () => {
+    using feed = await outWith(await made('acme/gate'));
+    const store = folderStore(`${feed.folder}/`);
+    await assert.rejects(store.put('targets/x', Buffer.from('a'), 'b'.repeat(64)), /not the file/);
+    const all = (await Array.fromAsync(store.list())).map(({ path }) => path);
+    assert.ok(!all.includes('targets/x') && all.includes('metadata/timestamp.json'));
+  });
+
   test('two at once go one after the other', async () => {
     using feed = await outWith(await made('acme/gate'));
     const mac = reader(feed);
@@ -199,6 +288,40 @@ describe('a feed', () => {
 });
 
 describe('an approval', () => {
+  test('takes nothing back: no revision, no floor, no withdrawal', async () => {
+    const gate = await made('acme/gate', 2);
+    using feed = await outWith(gate);
+    const composes = (files: typeof feed.files, over: Parameters<typeof feed.policy>[0] = {}) => {
+      feed.files = files;
+      return () => feed.compose(feed.policy(over));
+    };
+    const other = { ...gate, file: { ...gate.file, sha256: '0'.repeat(64) } };
+    assert.throws(composes([other]), /was changed/);
+    assert.throws(composes([gate, await made('acme/gate', 1)]), /is not above 2/);
+    composes([gate])();
+    const [its] = Object.values(feed.policy().packages);
+    if (!its) throw new Error('lost');
+    const at = '2027-01-10T08:00:00Z';
+    const one = { sha256: 'a'.repeat(64), id: null, revision: null, say: 'Harmful', at };
+    await feed.approve(
+      feed.policy({ packages: { 'acme/gate': { ...its, floor: 2 } }, withdrawn: [one] }),
+    );
+    assert.throws(composes([gate], { withdrawn: [one] }), /floor of acme\/gate was 2/);
+    const floor = { packages: { 'acme/gate': { ...its, floor: 2 } } };
+    assert.throws(composes([gate], floor), /withdrawn for ever/);
+    composes([gate], { ...floor, withdrawn: [one] })();
+  });
+
+  test('and a status say nothing that readers would pass over', async () => {
+    using feed = await outWith(await made('acme/gate'));
+    const [its] = Object.values(feed.policy().packages);
+    const packages = { 'acme/gate': { ...its, flor: 9 } } as never;
+    assert.throws(() => feed.compose(feed.policy({ packages })), /no reader knows/);
+    const since = '2027-01-10T08:00:00Z';
+    const paused = [{ id: 'acme/gate', revision: 1, way: 'makers', reason: 'Gone', since }];
+    assert.match(await refused(feed.publish({ paused })), /malformed/);
+  });
+
   test('made again says the same, to the digest', async () => {
     using feed = await outWith(await made('acme/gate'), await made('acme/echo'));
     feed.at += DAY;
@@ -234,6 +357,11 @@ describe('an approval', () => {
     const file = { ...gate.file, path: 'files/acme/gate/../x.zip' };
     feed.files = [{ ...gate, file }];
     assert.throws(() => feed.compose(), /no path/);
+    feed.files = [gate];
+    assert.throws(
+      () => composeApproval({ ...feed.plan(), bits: 4 }),
+      /counted by 3 bits, for its life/,
+    );
   });
 });
 
@@ -254,6 +382,15 @@ describe('the keys', () => {
     await feed.root();
     assert.match(await refused(feed.publish()), /still names the online key before/);
     await feed.approve();
+    await feed.publish();
+    assert.deepStrictEqual(await offered(mac), ['acme/gate 1']);
+  });
+
+  test('a Mac that was away for years follows every root there was', async () => {
+    using feed = await outWith(await made('acme/gate'));
+    const mac = reader(feed);
+    await offered(mac);
+    for (let year = 0; year < 40; year += 1) await feed.root();
     await feed.publish();
     assert.deepStrictEqual(await offered(mac), ['acme/gate 1']);
   });
@@ -284,7 +421,9 @@ describe('the keys', () => {
     const root = (keepers: Parameters<typeof composeRoot>[0]['keepers']) => () =>
       composeRoot({ name: 'x', before: null, at: START, keepers });
     const one = { keys: [a], threshold: 1 };
-    assert.throws(root({ root: one, approval: one, online: a }), /online key/);
+    const other = { keys: [pemSigner(makeKey('p256')).public], threshold: 1 };
+    assert.throws(root({ root: one, approval: other, online: a }), /online key/);
+    assert.throws(root({ root: other, approval: one, online: a }), /online key/);
     assert.throws(
       root({ root: { keys: [a, a], threshold: 2 }, approval: one, online: b }),
       /signatures/,

@@ -20,8 +20,12 @@ export function folderSource(folder: string): FeedSource {
   /** The open file, or null where there is none: another fault is the disk's, and is thrown as it is. */
   const opened = async (path: string): Promise<FileHandle | null> => {
     try {
-      // Not through a link at the end: what is read is the feed's own file.
-      return await open(join(folder, checked(path)), constants.O_RDONLY | constants.O_NOFOLLOW);
+      // Not through a link at the end: what is read is the feed's own file. Nor is a pipe waited for.
+      const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = constants;
+      const file = await open(join(folder, checked(path)), O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+      if ((await file.stat()).isFile()) return file;
+      await file.close();
+      throw new Error(`${path} is no file.`);
     } catch (error) {
       if (/^(ENOENT|ENOTDIR)$/.test((error as NodeJS.ErrnoException).code ?? '')) return null;
       throw error;
@@ -37,7 +41,8 @@ export function folderSource(folder: string): FeedSource {
         if (tag === etag) return 'unchanged';
         if (size > BigInt(most)) throw tooLarge(path);
         signal.throwIfAborted();
-        const bytes = new Uint8Array(await file.readFile({ signal }));
+        const parts = file.createReadStream({ end: most, autoClose: false, signal });
+        const bytes = new Uint8Array(Buffer.concat(await Array.fromAsync(parts)));
         if (bytes.length > most) throw tooLarge(path);
         return { bytes, etag: tag };
       } finally {
@@ -60,7 +65,7 @@ export function folderSource(folder: string): FeedSource {
 export interface HttpsOptions {
   /** Sent with every request: a private feed's token, by the person who has it. Never sent past the feed's address. */
   readonly headers?: Readonly<Record<string, string>>;
-  /** How long one answer may be quiet. */
+  /** How long an answer may be quiet, or take over its next 64 KiB: one that never ends would hold a feed for ever. */
   readonly timeoutMs?: number;
   readonly fetch?: typeof fetch;
 }
@@ -75,21 +80,25 @@ export function httpsSource(address: string, o: HttpsOptions = {}): FeedSource {
   const { headers = {}, timeoutMs = 30_000 } = o;
   const ask = async (path: string, more: Record<string, string>, signal: AbortSignal) => {
     const url = new URL(checked(path), base);
-    const quiet = AbortSignal.timeout(timeoutMs);
+    const quiet = new AbortController();
+    const waits = setTimeout(() => quiet.abort(), timeoutMs);
     const answer = await (o.fetch ?? fetch)(url, {
       headers: { ...headers, ...more },
       // A redirect could carry the person's token elsewhere.
       redirect: Object.keys(headers).length ? 'error' : 'follow',
-      signal: AbortSignal.any([signal, quiet]),
-    }).catch((error: unknown) => {
-      if (signal.aborted) throw error;
-      const why = quiet.aborted ? 'it was quiet for too long' : reasonOf(error);
-      throw new Error(`${base.host} can’t be reached: ${why}.`, { cause: error });
-    });
+      signal: AbortSignal.any([signal, quiet.signal]),
+    })
+      .catch((error: unknown) => {
+        if (signal.aborted) throw error;
+        const why = quiet.signal.aborted ? 'it was quiet for too long' : reasonOf(error);
+        throw new Error(`${base.host} can’t be reached: ${why}.`, { cause: error });
+      })
+      .finally(() => clearTimeout(waits));
     if (answer.url && new URL(answer.url).protocol !== base.protocol)
       throw new Error(`${path} was sent on to an address that isn’t https.`);
     return answer;
   };
+  const waiting = { host: base.host, timeoutMs };
   const failed = async (path: string, answer: Response) => {
     await answer.body?.cancel();
     return new Error(`${base.host} answered ${answer.status} for ${path}.`);
@@ -104,7 +113,8 @@ export function httpsSource(address: string, o: HttpsOptions = {}): FeedSource {
       }
       if (answer.status !== 200 || !answer.body) throw await failed(path, answer);
       const parts: Uint8Array[] = [];
-      for await (const part of limited(answer.body, { path, left: most })) parts.push(part);
+      for await (const part of limited(lively(answer.body, waiting), { path, left: most }))
+        parts.push(part);
       return { bytes: new Uint8Array(Buffer.concat(parts)), etag: answer.headers.get('etag') };
     },
     async stream(path, { from = 0, most, signal }) {
@@ -114,7 +124,7 @@ export function httpsSource(address: string, o: HttpsOptions = {}): FeedSource {
         return 'missing';
       }
       if (answer.status !== (from ? 206 : 200) || !answer.body) throw await failed(path, answer);
-      return limited(answer.body, { path, left: most - from });
+      return limited(lively(answer.body, waiting), { path, left: most - from });
     },
   };
 }
@@ -140,3 +150,41 @@ function limited(
     }),
   );
 }
+/** The stream, ending in a fault where its sender goes quiet, or gives so little that it would never end. */
+function lively(
+  body: ReadableStream<Uint8Array>,
+  o: { host: string; timeoutMs: number },
+): ReadableStream<Uint8Array> {
+  const from = body.getReader();
+  // Only time spent waiting for the sender counts, and never what whoever reads does in between.
+  let waited = 0;
+  let got = 0;
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(into) {
+        const since = performance.now();
+        let timer: NodeJS.Timeout | undefined;
+        const late = new Promise<never>((_, fail) => {
+          const left = Math.max(0, o.timeoutMs - waited);
+          timer = setTimeout(() => fail(new Error(`${o.host} was quiet for too long.`)), left);
+        });
+        try {
+          const { done, value } = await Promise.race([from.read(), late]);
+          if (done) return into.close();
+          waited += performance.now() - since;
+          got += value.length;
+          if (got >= ENOUGH) [got, waited] = [0, 0];
+          into.enqueue(value);
+        } catch (error) {
+          await from.cancel(error).catch(() => undefined);
+          throw error;
+        } finally {
+          clearTimeout(timer);
+        }
+      },
+      cancel: (why) => from.cancel(why),
+    },
+    { highWaterMark: 0 },
+  );
+}
+const ENOUGH = 64 * 1024;

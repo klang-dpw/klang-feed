@@ -58,7 +58,11 @@ export async function look(o: {
   readonly whole: boolean;
 }): Promise<Look> {
   const trust = memoryTrust();
-  const feed = openFeed({ root: o.root, source: o.source, trust, clock: () => o.now });
+  const feed = openFeed({
+    ...{ root: o.root, source: o.source, trust, clock: () => o.now },
+    // As a Mac sees it that knows nothing of it but its first root.
+    ...{ floor: null, built: null },
+  });
   const work = await mkdtemp(join(tmpdir(), 'klang-feed-look-'));
   try {
     const roots = (await o.folder?.roots()) ?? [o.root];
@@ -124,7 +128,7 @@ async function faultsOf(view: View, id: string, revision: number, into: string) 
   const faults: string[] = [];
   const has = async (path: string, at: string): Promise<boolean> => {
     try {
-      await view.fetch(path, at);
+      await view.fetchToLookInto(path, at);
       return true;
     } catch (error) {
       faults.push(`${id} ${revision}, ${path}: ${words(error)}`);

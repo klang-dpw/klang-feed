@@ -1,5 +1,13 @@
 /** klang-feed/1 (spec/feed/klang-feed-1.md): a feed read. How one is written is `@klang-feed/feed/write`. */
-export { type BinIndex, type Catalog, PLAIN, type Policy, type Status } from './documents.ts';
+export {
+  type BinIndex,
+  type Catalog,
+  PLACES,
+  PLAIN,
+  type Place,
+  type Policy,
+  type Status,
+} from './documents.ts';
 export {
   type Allowed,
   type Ask,
@@ -8,8 +16,6 @@ export {
   type Floor,
   type Offered,
   openFeed,
-  PLACES,
-  type Place,
   type View,
 } from './feed.ts';
 export { type Expected, fetchInto } from './fetch.ts';

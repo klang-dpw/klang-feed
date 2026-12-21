@@ -3,7 +3,7 @@
  * package says of itself is only ever held against what is measured here.
  */
 import { randomUUID, X509Certificate } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import type { Architecture, Placing, ReadyMade } from '@klang-feed/package';
@@ -60,7 +60,8 @@ export async function signingOf(bundle: string, architecture: Architecture): Pro
   if (shown.code !== 0) throw new Error(`codesign did not say how ${basename(bundle)} is signed.`);
   const sealed = whole.code === 0;
   const all = maker && (await allOfItIs(bundle, developerIdOf(maker.team)));
-  if (!maker || !all?.fits) return { ...UNSIGNED, level: 'ad-hoc', sealed };
+  if (!maker || !all?.fits)
+    return { ...UNSIGNED, level: 'ad-hoc', sealed: sealed && (all?.sealed ?? true) };
   return {
     level: notarized.code === 0 ? 'notarized' : 'developer-id',
     sealed: sealed && all.sealed,
@@ -94,42 +95,59 @@ export async function allOfItIs(bundle: string, requirement: string) {
 }
 
 const TRUST = { none: 0, 'ad-hoc': 1, 'developer-id': 2, notarized: 3 } as const;
+/** Whether code is signed less well than was said of it; null: it isn't. */
+export function fallsShort(
+  said: Pick<Said, 'level' | 'sealed' | 'team'>,
+  is: Pick<Signing, 'level' | 'sealed' | 'team'>,
+): 'otherwise' | 'unconfirmed' | null {
+  if ((said.sealed && !is.sealed) || (said.team !== null && is.team !== said.team))
+    return 'otherwise';
+  if (TRUST[is.level] >= TRUST[said.level]) return null;
+  // Apple is asked whether it notarized it, and can't be asked offline: that is no fault of the maker's.
+  return said.level === 'notarized' && is.level === 'developer-id' ? 'unconfirmed' : 'otherwise';
+}
 /**
  * Whether what lies ready is signed as its package says, measured for every processor the package speaks of and the
  * code is for: a DAW may run either kind. Signed less well, by another team, or changed since, it is refused
- * (`signed-otherwise`). Answers with what is true on this kind of Mac, for the receipt.
+ * (`signed-otherwise`). `signer`: the team that signed the package itself, if any did, whose every bundle then is.
+ * Answers with what is true on this kind of Mac, for the receipt.
  */
 export async function asPackageSays(
-  { way }: Placing,
+  { way, files }: Placing,
   ready: readonly Ready[],
   here: Architecture,
+  signer: string | null,
 ): Promise<Signed[]> {
   const mine: Signed[] = [];
   for (const said of way.signing) {
     const at = ready.find(({ root, from }) => root === 'plugins' && basename(from) === said.bundle);
     const has = at ? await architecturesOf(at.from) : [];
     for (const each of said.for) {
-      if (each !== here && !has.includes(each)) continue;
+      // Said of the code in another file, for the other kind of Mac alone, and not looked at here.
+      if (!has.includes(each) && !files.some((file) => file.for.includes(each))) continue;
       const is = at && has.includes(each) ? await signingOf(at.from, each) : UNSIGNED;
-      const otherwise =
-        TRUST[is.level] < TRUST[said.level] ||
-        (said.sealed && !is.sealed) ||
-        (said.team !== null && is.team !== said.team);
-      // Apple is asked whether it notarized it, and can't be asked offline: that is no fault of the maker's.
-      const unasked =
-        said.level === 'notarized' && is.level === 'developer-id' && is.team === said.team;
-      if (otherwise && unasked && is.sealed === said.sealed)
+      const falls = fallsShort(said, is);
+      if (falls === 'unconfirmed')
         throw new ContentsProblem(
           'unconfirmed',
           `Apple didn’t confirm that ${said.bundle} is notarized, as its package says.`,
         );
-      if (otherwise)
+      if (falls)
         throw new ContentsProblem(
           'signed-otherwise',
           `${said.bundle} isn’t signed as its package says.`,
         );
       if (each === here) mine.push({ bundle: said.bundle, ...is });
     }
+  }
+  for (const { root, from } of ready) {
+    const bundle = basename(from);
+    if (root !== 'plugins' || signer === null) continue;
+    if (mine.find((each) => each.bundle === bundle)?.team !== signer)
+      throw new ContentsProblem(
+        'signed-otherwise',
+        `${bundle} isn’t signed by who signed its package.`,
+      );
   }
   return mine;
 }
@@ -144,8 +162,29 @@ export async function markAsDownloaded(
   now = Date.now(),
 ): Promise<void> {
   const mark = `0081;${Math.floor(now / 1000).toString(16)};${by.replaceAll(';', ' ')};`;
+  // Each one itself, and never what a link leads to (`-s`).
   for (const bundle of bundles)
-    await must('/usr/bin/xattr', ['-w', '-r', 'com.apple.quarantine', mark, bundle]);
+    await writable(bundle, () =>
+      must('/usr/bin/xattr', ['-w', '-r', '-s', 'com.apple.quarantine', mark, bundle]),
+    );
+}
+/** Makes all of a bundle the person's to write while `work` runs, as macOS keeps a mark from a file that isn't. */
+async function writable(bundle: string, work: () => Promise<unknown>): Promise<void> {
+  const were: [string, number][] = [];
+  const inside = await readdir(bundle, { withFileTypes: true, recursive: true });
+  try {
+    for (const each of inside) {
+      if (!each.isFile() && !each.isDirectory()) continue;
+      const at = join(each.parentPath, each.name);
+      const mode = (await lstat(at)).mode & 0o7777;
+      if (mode & 0o200) continue;
+      were.push([at, mode]);
+      await chmod(at, mode | 0o200);
+    }
+    await work();
+  } finally {
+    for (const [at, mode] of were) await chmod(at, mode);
+  }
 }
 
 /** A folder for the files codesign wants, gone afterwards. */

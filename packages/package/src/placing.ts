@@ -12,15 +12,23 @@ export interface Placing {
   readonly bundles: readonly PackageBundle[];
 }
 
-/** What a way places here, and from which files; null where it has nothing for this kind of Mac. */
+/**
+ * What a way places here, and from which files; null where it has nothing for this Mac. `macos`: its version, as a
+ * bundle that needs a newer one is not placed; null: whichever, for who asks what a way could have placed.
+ */
 export function placingOf(
   { contents }: Pick<KlangPackage, 'contents'>,
   way: KlangPackage['install'][number],
   architecture: Architecture,
+  macos: string | null,
 ): Placing | null {
   if (way.how !== 'ready-made') return null;
   const files = way.files.filter((each) => each.for.includes(architecture));
-  const bundles = contents.bundles.filter(({ format }) => way.gives?.includes(format) ?? true);
+  const bundles = contents.bundles.filter(
+    ({ format, minimumMacos }) =>
+      (way.gives?.includes(format) ?? true) &&
+      (macos === null || byVersion(minimumMacos, macos) <= 0),
+  );
   return files.length && bundles.length ? { way, files, bundles } : null;
 }
 
@@ -28,3 +36,13 @@ export function placingOf(
 const FOLDER = { AU: 'Components', VST3: 'VST3', CLAP: 'CLAP' } as const;
 /** Where a bundle goes below that folder. */
 export const bundlePlace = ({ format, name }: PackageBundle): string => `${FOLDER[format]}/${name}`;
+
+/** Two versions of macOS, the older first. */
+export function byVersion(a: string, b: string): number {
+  const [left, right] = [a, b].map((each) => each.split('.').map(Number)) as [number[], number[]];
+  for (let index = 0; index < 3; index += 1) {
+    const by = (left[index] ?? 0) - (right[index] ?? 0);
+    if (by) return by;
+  }
+  return 0;
+}

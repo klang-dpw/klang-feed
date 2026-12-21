@@ -2,8 +2,8 @@
  * A maker's file opened (klang-receipt/4 §3), with the platform's own tools. Nothing inside is ever run: an installer
  * package is only expanded, and what an archive says about where it wants to go is not followed.
  */
-import { chmod, lstat, mkdir, mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { chmod, lstat, mkdir, readdir, realpath, rmdir } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { PackageFile } from '@klang-feed/package';
 import { ContentsProblem } from './problem.ts';
@@ -12,8 +12,8 @@ import { must, run } from './run.ts';
 type Archive = PackageFile['archive'];
 /** How deep an archive in an archive is still opened. */
 const DEEPEST = 2;
-/** All that is opened for one way together. */
-export const MOST = { bytes: 32 * 1024 ** 3, entries: 500_000 };
+/** All that is opened for one way together: a small file can hold archives enough to keep a Mac busy for a day. */
+export const MOST = { bytes: 32 * 1024 ** 3, entries: 500_000, archives: 64, minutes: 60 };
 
 export interface Opening {
   readonly signal?: AbortSignal | undefined;
@@ -28,31 +28,41 @@ export interface Opening {
    */
   readonly zipOnly?: boolean;
   /** For a test. */
-  readonly most?: typeof MOST;
+  readonly most?: Partial<typeof MOST>;
 }
 
 const isBundle = (name: string) =>
   /\.(component|vst3|clap|app|framework|bundle|plugin)$/i.test(name);
 
-/** Opens these files, each into a folder of its own below `into`, and answers with the folders. */
+/**
+ * Opens these files below `into`, which must be new, and answers with a folder for each archive, those found in one
+ * among them. Never opened where an archive's own files lie: one could have put a link there that leads out.
+ */
 export async function openFiles(
   files: readonly { readonly path: string; readonly archive: Archive }[],
   into: string,
   o: Opening = {},
 ): Promise<string[]> {
-  const most = o.most ?? MOST;
+  const most = { ...MOST, ...o.most };
   const stop = new AbortController();
   const signal = AbortSignal.any([stop.signal, ...(o.signal ? [o.signal] : [])]);
-  await mkdir(into, { recursive: true });
+  await mkdir(dirname(into), { recursive: true });
+  await mkdir(into);
   // Watched while it is opened: a small file can hold more than a disk does.
   const watching = watch(into, most, stop);
   try {
     const folders: string[] = [];
-    for (const [index, { path, archive }] of files.entries()) {
-      const folder = join(into, String(index));
-      await open(path, archive, folder, { ...o, signal }, 0);
+    const open = async (path: string, archive: Archive, depth: number): Promise<void> => {
+      if (folders.length === most.archives) throw tooLarge();
+      const own = join(into, String(folders.length));
+      const folder = join(own, 'files');
       folders.push(folder);
-    }
+      await mkdir(own);
+      await openInto(path, archive, folder, { ...o, signal });
+      if (depth === DEEPEST) return;
+      for (const inner of await archivesIn(folder)) await open(inner.path, inner.kind, depth + 1);
+    };
+    for (const { path, archive } of files) await open(path, archive, 0);
     await within(into, most);
     return folders;
   } finally {
@@ -62,9 +72,12 @@ export async function openFiles(
 }
 const tooLarge = () => new ContentsProblem('too-large', 'It holds more than a plugin may.');
 async function watch(folder: string, most: typeof MOST, stop: AbortController): Promise<void> {
+  const until = performance.now() + most.minutes * 60_000;
   for (;;) {
     await sleep(500, undefined, { signal: stop.signal }).catch(() => undefined);
     if (stop.signal.aborted) return;
+    if (performance.now() > until)
+      return stop.abort(new ContentsProblem('unopened', 'It takes too long to open.'));
     // A file can come and go while it is looked at; the last look, after all is opened, is the one that counts.
     const fault = await within(folder, most).catch((error: unknown) => error);
     if (fault instanceof ContentsProblem) stop.abort(fault);
@@ -85,13 +98,7 @@ async function within(folder: string, most: typeof MOST): Promise<void> {
   await walk(folder);
 }
 
-async function open(
-  file: string,
-  kind: Archive,
-  into: string,
-  o: Opening,
-  depth: number,
-): Promise<void> {
+async function openInto(file: string, kind: Archive, into: string, o: Opening): Promise<void> {
   if (o.zipOnly && kind !== 'zip')
     throw new ContentsProblem('unopened', 'It holds a disk image or an installer package.');
   const { signal } = o;
@@ -106,9 +113,6 @@ async function open(
   }
   // A maker's archive can hold locked files and folders nobody may write, which could be neither moved nor cleared.
   await loosen(into);
-  if (depth === DEEPEST) return;
-  for (const inner of await archivesIn(into))
-    await open(inner.path, inner.kind, `${inner.path}.opened`, o, depth + 1);
 }
 
 /** The person's own again: no lock, and folders they can write. */
@@ -125,7 +129,8 @@ export async function loosen(folder: string): Promise<void> {
 
 async function copyImage(file: string, into: string, o: Opening): Promise<void> {
   const { signal, licence } = o;
-  const mount = await mkdtemp(`${into}-mount-`);
+  const mount = join(dirname(into), 'image');
+  await mkdir(mount);
   try {
     const { code, err } = await run(
       '/usr/bin/hdiutil',
@@ -148,7 +153,8 @@ async function copyImage(file: string, into: string, o: Opening): Promise<void> 
     }
   } finally {
     await closeImages(mount);
-    await rm(mount, { recursive: true, force: true });
+    // Only the empty folder: were an image still open there, its files are not ours to take away.
+    await rmdir(mount);
   }
 }
 /** Whether a disk image shows a licence and waits for a yes when it opens. */

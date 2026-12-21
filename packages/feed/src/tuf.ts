@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Metadata, MetadataKind, Targets } from '@tufjs/models';
 import { type Fetcher, Updater } from 'tuf-js';
-import { DownloadHTTPError } from 'tuf-js/dist/error.js';
+import { DownloadHTTPError, PersistError } from 'tuf-js/dist/error.js';
 import type { TrustedMetadataStore } from 'tuf-js/dist/store.js';
 import { type BinIndex, PLAIN } from './documents.ts';
 import {
@@ -50,6 +50,9 @@ export interface TargetInfo {
 /** What tuf-js found wrong, in the words of §6. It wraps its errors in text, so the text is what there is. */
 function asProblem(error: unknown): unknown {
   if (error instanceof FeedProblem) return error;
+  // This Mac's disk is at fault, and not the feed.
+  if (error instanceof PersistError)
+    return new Error(`What was read can’t be kept: ${error.message}`);
   const text = error instanceof Error ? `${error.constructor.name}: ${error.message}` : `${error}`;
   // It trips over a role the snapshot doesn't name with a bare TypeError, and wraps every other fault it finds.
   if (error instanceof TypeError)
@@ -122,6 +125,8 @@ class Checked implements Fetcher {
 
   #check(role: string, name: string, bytes: Uint8Array): void {
     const signed = signedOf(bytes, name);
+    if ((role === 'timestamp' || role === 'snapshot') && !hasMeta(signed))
+      throw new FeedProblem('malformed', `Its ${role} names no files by their versions.`);
     if (role in KIND && beyondCeiling(signed, this.#now))
       throw new FeedProblem('ceiling', `Its ${role} lasts longer than 8 days.`);
     // What a root says of itself counts only once its signatures hold. tuf-js refuses the others.
@@ -140,6 +145,12 @@ class Checked implements Fetcher {
   }
 }
 
+const hasMeta = ({ meta }: Signed): boolean =>
+  typeof meta === 'object' &&
+  meta !== null &&
+  Object.values(meta).every((each) =>
+    Number.isSafeInteger((each as { version?: unknown })?.version),
+  );
 const beyondCeiling = (signed: Signed, now: number) => Date.parse(signed.expires) - now > CEILING;
 
 /** One session with a feed's metadata: from what was trusted before, through a refresh, to what is trusted after. */
@@ -148,6 +159,8 @@ export class Session {
   readonly #updater: Client;
   readonly #fetcher: Checked;
   readonly #now: number;
+  /** The bins used so far, each compared with the index once: a feed looks up hundreds of paths in one. */
+  readonly #compared = new Set<string>();
   #turn: Promise<unknown> = Promise.resolve();
 
   private constructor(folder: string, fetcher: Checked, now: number) {
@@ -268,7 +281,12 @@ export class Session {
     this.stillGood('status', this.#now);
     return info;
   }
-  /** Throws where a role this session holds has expired at `now`: an act may come long after its refresh. */
+  /** Throws where anything this session used has expired at `now`: an act may come long after its refresh. */
+  allStillGood(now: number): void {
+    const bins = [...this.#compared];
+    for (const role of ['root', 'timestamp', 'snapshot', 'targets', 'status', 'plugins', ...bins])
+      if (this.#updater.trustedSet.getRole(role)) this.stillGood(role, now);
+  }
   stillGood(role: string, now: number): void {
     if (Date.parse(this.#signed(role).expires) <= now)
       throw new FeedProblem('expired', `Its ${role} has expired.`);
@@ -280,16 +298,18 @@ export class Session {
   /** What a bin signs of `path`, by the bin rule (§5.4): on the roles held, whether fetched now or before. */
   async plugin(path: string, index: BinIndex): Promise<TargetInfo | null> {
     const info = await this.#find(path);
-    const plugins = this.#signed('plugins');
-    checkPlugins(plugins);
     const signed = this.#updater.trustedSet.getRole('plugins')?.signed;
     const bin = signed instanceof Targets ? binOf(signed, path) : '';
+    if (this.#compared.has(bin)) return info;
+    const plugins = this.#signed('plugins');
+    checkPlugins(plugins);
     const held = this.#signed(bin);
     const is = (role: Signed, want: { version: number; signed: string } | undefined) =>
       role.version === want?.version && bodyDigest(role) === want?.signed;
     if (!is(plugins, index.plugins) || !is(held, index.bins[bin]))
       throw new FeedProblem('bins', `Its ${bin} is not the one its approval signed.`);
     checkLeaf(held, bin);
+    this.#compared.add(bin);
     return info;
   }
 
@@ -321,3 +341,15 @@ const metadataOf = (kind: MetadataKind, bytes: Uint8Array) =>
   Metadata.fromJSON(kind as MetadataKind.Targets, JSON.parse(new TextDecoder().decode(bytes)));
 const binOf = (plugins: Targets, path: string): string =>
   plugins.delegations?.succinctRoles?.getRoleForTarget(path) ?? '';
+/** Which bin each path of a feed's plugins falls in, by its `plugins` role: as every reader's client says. */
+export function binsOf(plugins: unknown): {
+  readonly names: readonly string[];
+  readonly of: (path: string) => string;
+} {
+  const { signed } = Metadata.fromJSON(MetadataKind.Targets, {
+    ...{ signed: JSON.parse(JSON.stringify(plugins)), signatures: [] },
+  } as never);
+  const succinct = signed instanceof Targets ? signed.delegations?.succinctRoles : undefined;
+  if (!succinct) throw new Error('No bins.');
+  return { names: [...succinct.getRoles()], of: (path) => succinct.getRoleForTarget(path) };
+}

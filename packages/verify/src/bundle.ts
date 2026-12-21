@@ -46,10 +46,10 @@ export async function bundleDigest(folder: string): Promise<string> {
     const entries = await entriesByName(at);
     // JavaScript's own order is the specification's: by UTF-16 code units.
     for (const name of [...entries.keys()].sort()) {
-      if (name === '.DS_Store') continue;
       const path = join(at, entries.get(name) as string);
       const told = below ? `${below}/${name}` : name;
       const is = await lstat(path);
+      if (name === '.DS_Store' && is.isFile()) continue;
       if (is.isSymbolicLink()) {
         line(`L ${told} ${utf8(await readlink(path, { encoding: 'buffer' }), 'A link in it')}`);
       } else if (is.isDirectory()) {

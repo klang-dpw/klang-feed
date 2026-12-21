@@ -1,7 +1,7 @@
 /** What is taken out of a plugin's opened files (klang-receipt/4 §3): what its package names, and nothing else. */
-import { lstat, readdir, readlink, realpath } from 'node:fs/promises';
-import { basename, isAbsolute, join, resolve } from 'node:path';
-import { bundlePlace, type KlangPackage, type Placing } from '@klang-feed/package';
+import { lstat, readdir, readlink } from 'node:fs/promises';
+import { basename, join, relative } from 'node:path';
+import { bundlePlace, type KlangPackage, onDisk, type Placing } from '@klang-feed/package';
 import { bundleDigest, entriesByName, fileDigest } from './bundle.ts';
 import { foldersEnding } from './open.ts';
 import { ContentsProblem } from './problem.ts';
@@ -41,13 +41,11 @@ export async function takeContents(
       ready.push({ root: 'library', place: `${to}/${below}`, sha256, from });
   }
   // Two that would lie in one place on a disk that folds names: which one won would be chance.
-  const places = ready.map(({ root, place }) => `${root}/${folded(place)}`);
+  const places = ready.map(({ root, place }) => `${root}/${onDisk(place)}`);
   if (new Set(places).size !== places.length)
     throw new ContentsProblem('differs', 'Two of its files would lie in one place.');
   return ready;
 }
-const folded = (name: string) =>
-  name.normalize('NFD').toLowerCase().toUpperCase().normalize('NFD').toLowerCase();
 
 /** Found more than once, all must be the same: which one is meant can't be told. */
 function theOne<T>(copies: readonly T[], tells: (copy: T) => string, what: string): T {
@@ -78,19 +76,47 @@ async function dataFiles(folder: string) {
 
 /** A link that leaves the bundle would point into the person's own files. */
 export async function refuseOutsideLinks(folder: string): Promise<void> {
-  const root = await realpath(folder);
   const name = basename(folder);
   for (const each of await readdir(folder, { withFileTypes: true, recursive: true })) {
     if (!each.isSymbolicLink()) continue;
-    const path = join(each.parentPath, each.name);
-    // Where it ends, as the disk has it: a link can pass through another one.
-    const end = await realpath(path).catch(() => null);
-    const target = await readlink(path);
-    const at = end ?? resolve(await realpath(each.parentPath), target);
-    const inside = at === root || at.startsWith(`${root}/`);
-    if (inside && end === null)
-      throw new ContentsProblem('link', `${name} has a link that leads nowhere: ${each.name}.`);
-    if (!inside || isAbsolute(target))
-      throw new ContentsProblem('link', `${name} has a link that leaves it: ${each.name}.`);
+    const ends = await endOf(folder, relative(folder, join(each.parentPath, each.name)));
+    if (ends !== 'inside')
+      throw new ContentsProblem(
+        'link',
+        ends === 'nowhere'
+          ? `${name} has a link that leads nowhere: ${each.name}.`
+          : `${name} has a link that leaves it: ${each.name}.`,
+      );
   }
+}
+/** As many links as macOS follows for one name. */
+const MOST_LINKS = 32;
+/**
+ * Where a link leads, step by step from the bundle's own top. The disk is never asked where a path ends: it would go
+ * through what lies around the bundle now, which its sender chose, and which is not what lies around it once placed.
+ */
+async function endOf(root: string, link: string): Promise<'inside' | 'outside' | 'nowhere'> {
+  const at: string[] = [];
+  const steps = link.split('/');
+  let links = 0;
+  for (let step = steps.shift(); step !== undefined; step = steps.shift()) {
+    if (step === '' || step === '.') continue;
+    if (step === '..') {
+      if (at.pop() === undefined) return 'outside';
+      continue;
+    }
+    at.push(step);
+    const path = join(root, ...at);
+    const is = await lstat(path).catch(() => null);
+    if (!is) return 'nowhere';
+    if (is.isSymbolicLink()) {
+      links += 1;
+      const target = await readlink(path);
+      if (links > MOST_LINKS) return 'nowhere';
+      if (target.startsWith('/')) return 'outside';
+      at.pop();
+      steps.unshift(...target.split('/'));
+    } else if (!is.isDirectory() && steps.length) return 'nowhere';
+  }
+  return 'inside';
 }

@@ -73,6 +73,10 @@ export type Policy = z.infer<Schemas['policy']>;
 export type BinIndex = z.infer<Schemas['bins']>;
 export type Status = z.infer<Schemas['status']>;
 
+/** Where an install's files come from (§5.6). */
+export const PLACES = ['maker', 'feed', 'package', 'source'] as const;
+export type Place = (typeof PLACES)[number];
+
 const FORMATS = {
   ...{ catalog: 'klang-catalog/1', policy: 'klang-policy/1' },
   ...{ bins: 'klang-bins/1', status: 'klang-status/1' },
@@ -102,13 +106,19 @@ export function read<K extends keyof Schemas>(kind: K, bytes: Uint8Array): z.inf
   }
   return parsed.data as z.infer<Schemas[K]>;
 }
-/** One of them, written: what a reader would refuse or drop is refused here. */
+/** One of them, written: what a reader would refuse, drop or take for nothing is refused here. */
 export function write<K extends keyof Schemas>(
   kind: K,
   value: z.infer<Schemas[K]>,
 ): Uint8Array<ArrayBuffer> {
   // One writing, so an approval made again has the same digests. A manifest lies three levels deep in a catalog.
   const bytes = new TextEncoder().encode(canonical(value, -3));
-  read(kind, bytes);
+  const kept = canonical(read(kind, bytes), -3);
+  if (kept !== canonical(value, -3))
+    throw new FeedProblem('malformed', `Its ${kind} says something no reader knows.`);
+  const { paused = [] } = value as Partial<Status>;
+  const nowhere = paused.find(({ way }) => !(PLACES as readonly string[]).includes(way));
+  if (nowhere)
+    throw new FeedProblem('malformed', `Its status pauses ${nowhere.way}, which is no place.`);
   return bytes;
 }
