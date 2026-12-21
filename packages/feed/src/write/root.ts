@@ -34,8 +34,14 @@ export function composeRoot(o: {
 }): Body {
   const { root, approval, online } = o.keepers;
   for (const { keys, threshold } of [root, approval])
-    if (threshold < 1 || new Set(keys.map(({ id }) => id)).size < threshold)
-      throw new Error('A role takes as many signatures as it has keys, or fewer.');
+    if (
+      threshold < 1 ||
+      keys.length < threshold ||
+      new Set(keys.map(({ id }) => id)).size < keys.length
+    )
+      throw new Error(
+        'A role takes as many signatures as it has keys, or fewer, and names each once.',
+      );
   // Whoever takes the machine that publishes daily must not be able to approve anything.
   if ([...root.keys, ...approval.keys].some(({ id }) => id === online.id))
     throw new Error('The online key signs nothing but status, snapshot and timestamp.');

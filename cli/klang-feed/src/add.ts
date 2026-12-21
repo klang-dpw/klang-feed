@@ -72,7 +72,7 @@ async function outOfFolder(from: string): Promise<{ manifest: KlangPackage; pict
   );
   return { manifest, pictures };
 }
-async function outOfPackage(path: string, work: string) {
+export async function outOfPackage(path: string, work: string) {
   // The whole of it before any of it is used.
   await checkPackage(path);
   return withPackage(path, async ({ manifest, pictures, carried }) => {

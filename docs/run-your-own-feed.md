@@ -108,7 +108,7 @@ what broke overnight is paused with it. Look at the log now and then, or run `st
 nobody published for a week can't be installed from.
 
 On a server or in a CI job, the key comes in the variable `KLANG_FEED_ONLINE_KEY` (the text of `online.pem`) from its
-secret store. The job needs the feed's folder as it is now, its git history (`fetch-depth: 0` for GitHub's checkout) and
+secret store. The job needs the feed's folder as it is now (it pulls first), its git history (`fetch-depth: 0` for GitHub's checkout) and
 what `validate` wrote. Never let two machines publish at once: two on one disk wait for each other, and two on two
 disks don't know of each other.
 
@@ -155,10 +155,13 @@ it. Find out how that came; then `klang-feed publish --to … --repair` puts eve
 never published over, not with `--repair` either: empty it first, if that is what you want.
 
 **Two copies of the folder** drift apart, so keep one, or keep it in git and pull before you approve. `publish` refuses
-from a copy that hasn't the approval that is out, as it could bring back what the other one withdrew. Was the newer copy
-lost, its last approval is still where it was published: make `feed/approvals/<n>/`, with `<n>` the approval that `status`
-names; copy into it the newest of each `targets`, `plugins` and `bin-…` out of `metadata/`, and, as `policy.json`, the
-newest `targets/<digest>.policy.json`. Put the packages and decisions right by hand, then approve.
+from a copy that lacks an approval or a pause that is out, as it could bring back what the other one took away; so a job
+that publishes daily pulls first.
+
+**The folder is lost, or only an old copy is left**: `klang-feed recover --from ~/Sites/acme-feed` (or the feed's address)
+brings the copy up to what is published: approvals, packages, withdrawals, pauses. It takes the folder as it was right
+after `init`, or any later one, so keep at least that one beside your keys. What was decided or added and never published
+is gone.
 
 **Validation** finds what breaks by itself: `klang-feed validate` asks again whether links work and makers' files are
 still the ones you approved. A file that is gone, or another one than was approved, is paused at the next publishing by

@@ -85,7 +85,7 @@ files like this:
   and never through what lies around it: one that leads out of it, also on the way, or nowhere, fails the way.
 - **A bundle must be to macOS what it is to its readers.** One whose `Contents` holds another name than `Info.plist` that
   begins with `Info` and ends with `plist`, as the disk folds names, or whose `Info.plist` is written neither as XML nor in
-  the binary form, names its program by anything but text, or has `NSExecutable`, or `CFBundleExecutable`, `AudioComponents`, `LSMinimumSystemVersion`,
+  the binary form, can't be written out as XML, names its program by anything but text, or has `NSExecutable`, or `CFBundleExecutable`, `AudioComponents`, `LSMinimumSystemVersion`,
   `CFBundleShortVersionString` or `CFBundleVersion` followed by `-` or `~`, which macOS reads in place of the plain ones,
   fails the way.
 - **Nothing beside the bundles runs.** A data file that begins as a program (Mach-O, or one for several processors) or

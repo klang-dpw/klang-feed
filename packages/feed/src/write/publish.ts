@@ -12,8 +12,8 @@ import type { FeedSource, FeedStore, TrustStore } from '../interfaces.ts';
 import type { Signer } from './keys.ts';
 import { fileOf, type Roles, renew } from './online.ts';
 import { Damaged, NotWritten } from './problem.ts';
-import { type PublishedNow, publishedIn } from './published.ts';
-import { type Body, bodyOf, isSame } from './roles.ts';
+import { lyingIn, type PublishedNow, publishedIn } from './published.ts';
+import { type Body, bodyOf, isBy, isSame } from './roles.ts';
 import { readRoot } from './root.ts';
 
 /** Every signed file an approval needs, and what it names. */
@@ -62,6 +62,7 @@ export async function publish(o: PublishOptions): Promise<Published> {
 
   const release = await o.store.hold(signal);
   try {
+    await clear(o, roots, signal);
     const out = await publishedIn(o.source, { roots, signal })
       .then((found) => (o.anew && found?.former ? null : found))
       .catch((error: unknown) => {
@@ -109,6 +110,8 @@ export async function publish(o: PublishOptions): Promise<Published> {
 /** The online key is the one that this root, and this approval, name: said before anything is made with it. */
 function signedBy(online: Signer, root: Uint8Array, targets: Uint8Array): void {
   const { id } = online.public;
+  if (!isBy(targets, readRoot(root).keepers.approval))
+    throw new NotWritten('The last approval is signed by the approval key before: approve again.');
   if (readRoot(root).keepers.online.id !== id)
     throw new NotWritten('That is not the online key this feed’s newest root names.');
   const { delegations } = bodyOf(targets) as unknown as {
@@ -116,6 +119,33 @@ function signedBy(online: Signer, root: Uint8Array, targets: Uint8Array): void {
   };
   if (!delegations.roles.find(({ name }) => name === 'status')?.keyids.includes(id))
     throw new NotWritten('The last approval still names the online key before: approve again.');
+}
+
+const oldCopy = (what: string) =>
+  new NotWritten(
+    `${what} is published, and this folder hasn’t it: it is an older copy, or another one. Bring it up to date before anything is approved here, or “klang-feed recover”.`,
+  );
+/**
+ * Before anything goes there, also where what is out can't be read any more: nothing that this feed's keys signed later
+ * than the folder knows of, and no root that a Mac would stumble over.
+ */
+async function clear(
+  { feed, store, source, anew }: PublishOptions,
+  roots: readonly Uint8Array[],
+  signal: AbortSignal,
+): Promise<void> {
+  const there = await lyingIn({ store, source }, { roots, signal });
+  const [root] = there.roots;
+  if (root) throw oldCopy(`Root ${bodyOf(root).version}`);
+  const known = feed.approvals.map(bodyOf);
+  const later = there.approvals
+    .map(bodyOf)
+    .filter((each) => !known.some((one) => isSame(one, each)));
+  const [newest] = later.sort((a, b) => b.version - a.version);
+  if (newest) throw oldCopy(`Approval ${newest.version}`);
+  if (there.strays.length && !anew)
+    throw new Damaged(`What lies there is no root of this feed: ${there.strays.join(', ')}.`);
+  for (const path of there.strays) await store.remove(path);
 }
 
 /** The status that may follow what is out, which refuses to forget what was said there (§4). */
@@ -134,9 +164,7 @@ function after(
   // Its number alone says nothing: a copy that never saw the one that is out can have counted as far, and would take
   // back what it never knew of.
   if (!next.approvals.some((each) => isSame(bodyOf(each), was)))
-    throw new NotWritten(
-      `Approval ${was.version} is published, and this folder hasn’t it: it is an older copy, or another one. Bring it up to date before anything is approved here.`,
-    );
+    throw oldCopy(`Approval ${was.version}`);
   if (now.version < was.version)
     throw new NotWritten(`Approval ${was.version} is published already, and is newer than this.`);
   const { status, policy } = next;

@@ -17,6 +17,7 @@ import { TO_WRITE } from './made.ts';
 import { draft } from './new.ts';
 import { policyOf } from './offer.ts';
 import { publishTo, servedFrom } from './publish.ts';
+import { recover } from './recover.ts';
 import { firstRoot, newKey, nextRoot, type Signing, signRoot } from './roots.ts';
 import { brake, Reports, validate } from './validate/index.ts';
 import { isWrong, TOOL, told } from './validate/report.ts';
@@ -44,6 +45,7 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
              [--repair]                   compares every file that lies there, and mends it
   klang-feed status --at <folder or https address>        what is published, and what waits
              [--identity <identity>]      from anywhere else than the feed's own folder
+  klang-feed recover --from <folder or https address>     an old copy of this folder, up to what is published
   klang-feed root next [--key <file>]     the next root: once a year. Shows it, and asks, as “root sign” does
              [--new <approval|online>]    with a new key, made and kept here
              [--approval <public key>] [--online <public key>]   with a key of yours
@@ -58,6 +60,10 @@ const many = (count: number, what: string) => `${count} ${what}${count === 1 ? '
 /** What a manifest, a server or a colleague wrote could move the cursor, or turn a line around: it is shown as a mark. */
 const plain = (text: string) =>
   text.replace(/\n/g, ' ⏎ ').replace(/[\p{Cc}\u200e\u200f\u2028-\u202e\u2066-\u2069]/gu, '\ufffd');
+// Whoever reads it may have read enough (`| head`).
+process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+  if (error.code !== 'EPIPE') throw error;
+});
 const say = (line = '') => void process.stdout.write(`${plain(line)}\n`);
 const help = () => void process.stdout.write(`${HELP}\n`);
 const { positionals, values } = parseArgs({
@@ -203,9 +209,10 @@ async function approve(): Promise<void> {
   say(`Approval ${number} is signed. “klang-feed publish” puts it out.`);
 }
 
+const placeAt = (at: string) => (/^https?:/.test(at) ? httpsSource(at) : folderSource(resolve(at)));
 async function status(): Promise<number> {
   const at = needs(values.at, 'where it is published: --at <folder or https address>');
-  const source = /^https?:/.test(at) ? httpsSource(at) : folderSource(resolve(at));
+  const source = placeAt(at);
   const { identity } = values;
   let root: Uint8Array;
   if (identity === undefined) root = (await folder.roots())[0] as Uint8Array;
@@ -328,6 +335,22 @@ async function run(): Promise<number> {
     }
     case 'status':
       return status();
+    case 'recover': {
+      const got = await recover(
+        folder,
+        placeAt(needs(values.from, 'where it is published: --from <folder or https address>')),
+      );
+      const what = [
+        ...(got.roots ? [many(got.roots, 'root')] : []),
+        ...got.approvals.map((each) => `approval ${each}`),
+        ...got.packages,
+      ];
+      say(
+        what.length ? `Brought back: ${what.join(', ')}.` : 'It lacked no approval and no package.',
+      );
+      say('What was decided and not published is in no place but the copy that was lost.');
+      return RIGHT;
+    }
     case 'root': {
       if (rest[0] === 'sign') {
         rooted(await signRoot(folder, await signerOf(await id(), 'root', values.key), confirm));
@@ -349,7 +372,9 @@ async function run(): Promise<number> {
         if (!made.done) say(`Once the root counts, put it in the place of ${keyFile(feed, role)}.`);
         else if (role === 'online')
           say('A machine that publishes needs it too: in KLANG_FEED_ONLINE_KEY, from its secrets.');
-        say('Then approve, and publish: until you do, everything goes on as it is.');
+        say(
+          'Then approve, and publish, today: nothing can be published until you approved, and the feed ends within a week.',
+        );
         return RIGHT;
       }
       const named = async (path?: string) => (path ? publicAt(resolve(path)) : undefined);
@@ -377,8 +402,10 @@ try {
   const known = [Wrong, FeedProblem, NotWritten, PackageProblem, ContentsProblem].some(
     (kind) => error instanceof kind,
   );
+  // A disk that says no is no fault of this program's either.
+  const disk = typeof (error as NodeJS.ErrnoException).syscall === 'string';
   process.stderr.write(
-    `${known ? (error as Error).message.split('\n').map(plain).join('\n') : ((error as Error).stack ?? error)}\n`,
+    `${known || disk ? (error as Error).message.split('\n').map(plain).join('\n') : ((error as Error).stack ?? error)}\n`,
   );
   process.exitCode = WRONG;
 }

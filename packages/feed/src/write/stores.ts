@@ -69,6 +69,7 @@ export function folderStore(folder: string): FeedStore {
         if ((await digestAt(join(folder, path))) !== digest) await place(path, bytes);
       }
     },
+    remove: (path) => rm(join(folder, path), { recursive: true, force: true }),
     async *list() {
       const found = await readdir(folder, { recursive: true, withFileTypes: true }).catch(() => []);
       for (const each of found) {

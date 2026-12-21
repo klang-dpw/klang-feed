@@ -45,6 +45,8 @@ export const decisions = z.strictObject({
   format: z.literal('klang-decisions/1'),
   /** Can't be had from there for now. In force with the next publishing. */
   paused: z.array(z.strictObject({ id, revision, way: place, reason: say, since: time })),
+  /** Pauses that a person ended, and when: a copy of the folder that never knew of one is told from this. */
+  resumed: z.array(z.strictObject({ id, revision, at: time })),
   /** Never again, by digest: a file, a package, or a manifest. By status at once, by the next approval for good. */
   withdrawn: z.array(
     z.strictObject({
@@ -72,7 +74,7 @@ export const decisions = z.strictObject({
 export type Decisions = z.infer<typeof decisions>;
 export const UNDECIDED: Decisions = {
   ...{ format: 'klang-decisions/1', paused: [], withdrawn: [], unfit: [] },
-  ...{ floors: {}, byItself: [], accepted: [] },
+  ...{ resumed: [], floors: {}, byItself: [], accepted: [] },
 };
 
 /** `<revision>/hosted.json`: which of its files the feed serves itself. */

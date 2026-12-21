@@ -188,7 +188,9 @@ shorter, is `digest`.
   newest root has replaced counts for no version, only for its withdrawals, which a person looks at (§5.7).
 - **An approval follows the one that is out.** A writer MUST refuse to publish over an approval that isn't among those
   the new one was made on, compared by their signed bodies and not by their numbers: another copy of the feed's folder
-  can have counted as far, and would take back what it never knew of.
+  can have counted as far, and would take back what it never knew of. It SHOULD look for approvals and roots signed by its
+  keys that lie there and that it doesn't know, whatever the timestamp says; and it MUST NOT leave a root of a later
+  number there that isn't the feed's, as a reader asks for the next root by its number and would stop at it.
 - **An approval** signs `targets`, `bins/index.json`, and every bin whose content changed, each such bin at a version
   one higher than its last. **A writer MUST NOT sign a bin or `plugins` at a version it has signed before with other
   content**; it reads the last `bins/index.json` to know. A new approval key signs `plugins` and every bin again.

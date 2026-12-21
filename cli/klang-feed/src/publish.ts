@@ -25,6 +25,29 @@ import { reason, type Web } from './validate/web.ts';
 
 const streamOf = (bytes: Uint8Array<ArrayBuffer>) => async () => new Blob([bytes]).stream();
 
+/** How a reason begins that validation found: such a pause ends by itself, and a person's never does. */
+export const BY_VALIDATION = 'Validation: ';
+/**
+ * Refuses to end a pause that is out and that this folder knows nothing of: another copy of it paused that, and a daily
+ * run from here would let everybody have it again.
+ */
+async function mustKnow(folder: FeedFolder, approval: Approval, out: Status['paused']) {
+  const { paused, resumed } = await folder.decisions();
+  const { packages } = policyOf(approval);
+  const isIn = ({ id, revision }: { id: string; revision: number }) =>
+    packages[id]?.offered === revision || packages[id]?.earlier.includes(revision);
+  for (const each of out) {
+    if (each.reason.startsWith(BY_VALIDATION) || !isIn(each)) continue;
+    const its = (one: { id: string; revision: number }) =>
+      one.id === each.id && one.revision === each.revision;
+    if (paused.some((one) => its(one) && one.way === each.way)) continue;
+    if (resumed.some((one) => its(one) && one.at >= each.since)) continue;
+    throw new Wrong(
+      `${each.id} ${each.revision} is paused where it is published (${each.reason}), and this folder knows nothing of it: it is an older copy, or another one. Bring it up to date first; or pause it here too, and resume it.`,
+    );
+  }
+}
+
 /** What the status takes away: by the owner's word, and by what validation found. Only ever less is offered for it. */
 export async function statusOf(
   folder: FeedFolder,
@@ -38,7 +61,7 @@ export async function statusOf(
   for (const [id, { offered }] of Object.entries(packages))
     for (const { place: way, why, since } of pausesOf((await reports?.of(id, offered)) ?? null))
       if (!paused.some((each) => each.id === id && each.revision === offered && each.way === way))
-        found.push({ id, revision: offered, way, reason: `Validation: ${why}`, since });
+        found.push({ id, revision: offered, way, reason: `${BY_VALIDATION}${why}`, since });
   return {
     paused: [...paused, ...found],
     withdrawn: withdrawn
@@ -69,6 +92,7 @@ export async function publishTo(
   const signal = o.signal ?? new AbortController().signal;
   const roles = signedSoFar(approvals);
   const out = o.repair ? null : await publishedIn(o.source, { roots, signal });
+  if (out && !out.former) await mustKnow(folder, approval, out.status.paused);
   const same =
     out !== null &&
     bodyOf(out.roles.get('targets') as Uint8Array).version === approval.number &&

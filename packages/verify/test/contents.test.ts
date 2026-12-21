@@ -44,7 +44,7 @@ function plant(at: string, tree: Record<string, string | { link: string }>): str
 const NAME = 'Example Gate.vst3';
 const GATE = {
   [`${NAME}/Contents/MacOS/gate`]: 'code',
-  [`${NAME}/Contents/Info.plist`]: '<plist/>',
+  [`${NAME}/Contents/Info.plist`]: '<plist><dict/></plist>',
 };
 const zipOf = (folder: string, into = join(fresh(), 'plugin.zip')) => {
   execFileSync('/usr/bin/ditto', ['-c', '-k', folder, into]);
@@ -120,7 +120,7 @@ describe('a plugin’s files', () => {
         plant(fresh(), {
           ...GATE,
           [`Universal/${NAME}/Contents/MacOS/gate`]: second,
-          [`Universal/${NAME}/Contents/Info.plist`]: '<plist/>',
+          [`Universal/${NAME}/Contents/Info.plist`]: '<plist><dict/></plist>',
         }),
       );
     assert.strictEqual((await take(twice('code'))).length, 1);

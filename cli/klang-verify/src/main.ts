@@ -17,6 +17,10 @@ It ends with 0 when all was checked and is right, 1 when something is wrong, 2 w
 /** A receipt is anybody's file: nothing in it may move the cursor, or end a line. */
 const plain = (text: string) =>
   text.replace(/[\p{Cc}\u200e\u200f\u2028-\u202e\u2066-\u2069]/gu, '\ufffd');
+// Whoever reads it may have read enough (`| head`).
+process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+  if (error.code !== 'EPIPE') throw error;
+});
 const say = (line = '') => void process.stdout.write(`${plain(line)}\n`);
 /** Everything was looked at and is right; something is wrong; something couldn't be looked at. */
 const [RIGHT, WRONG, UNSURE] = [0, 1, 2];

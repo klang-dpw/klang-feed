@@ -41,7 +41,11 @@ export async function decide(
           ? `${is} was withdrawn, which is for ever.`
           : `Nobody paused ${is}. What validation finds wrong ends when validation finds it right.`,
       );
-    await folder.decide((was) => ({ ...was, paused: was.paused.filter((each) => !its(each)) }));
+    await folder.decide((was) => ({
+      ...was,
+      paused: was.paused.filter((each) => !its(each)),
+      resumed: [...was.resumed.filter((each) => !its(each)), { id, revision, at: now() }],
+    }));
     return `${is} isn’t paused any more, once you publish.`;
   }
   const reason = because(o.why);

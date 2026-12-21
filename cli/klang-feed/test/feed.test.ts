@@ -4,7 +4,6 @@ import {
   chmodSync,
   cpSync,
   existsSync,
-  mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -33,6 +32,7 @@ import { doubtsOf, servedWrongly } from '../src/doubt.ts';
 import { facts } from '../src/facts.ts';
 import { look } from '../src/look.ts';
 import { statusOf } from '../src/publish.ts';
+import { recover } from '../src/recover.ts';
 import { nextRoot, signRoot } from '../src/roots.ts';
 import { Reports } from '../src/validate/index.ts';
 import { DAY, Studio } from './studio.ts';
@@ -571,43 +571,81 @@ describe('what is out', () => {
     assert.strictEqual(await problems(), '');
   });
 
-  test('gives a lost folder its last approval back, as the document says', async () => {
+  test('brings an old copy of the folder up to it, and one that lacks everything', async () => {
     using studio = new Studio();
     await studio.begin();
+    const empty = join(studio.top, 'empty');
+    cpSync(studio.folder.path, empty, { recursive: true });
     await studio.add('acme/gate', 1);
     await studio.approve();
     await studio.publish();
     const old = join(studio.top, 'old');
     cpSync(studio.folder.path, old, { recursive: true });
+    await studio.add('acme/echo', 1);
     await studio.add('acme/gate', 2);
     await studio.approve();
     await studio.publish();
-    rmSync(studio.folder.path, { recursive: true });
-    cpSync(old, studio.folder.path, { recursive: true });
-    studio.at += DAY;
-    await studio.add('acme/gate', 2);
+    await decide(studio.folder, 'withdraw', ['acme/gate', '1'], { why: 'Harm' });
     await studio.approve();
-    assert.match(await says(studio.publish()), /this folder hasn’t it/);
+    await studio.publish();
+    await decide(studio.folder, 'pause', ['acme/echo', '1'], { why: 'It crashes', from: 'feed' });
+    await studio.publish();
+    const newest = (await studio.folder.approvals()).at(-1);
 
-    const at = join(studio.folder.path, 'feed/approvals/2');
-    rmSync(at, { recursive: true });
-    mkdirSync(at);
-    const metadata = join(studio.out, 'metadata');
-    const newest = new Map<string, number>();
-    for (const name of readdirSync(metadata)) {
-      const [, version, role = ''] = /^(\d+)\.((?:targets|plugins|bin-.+)\.json)$/.exec(name) ?? [];
-      if (role) newest.set(role, Math.max(newest.get(role) ?? 0, Number(version)));
+    for (const [copy, brought] of [
+      [old, { approvals: [2, 3], packages: ['acme/echo 1', 'acme/gate 2'] }],
+      [empty, { approvals: [1, 2, 3], packages: ['acme/echo 1', 'acme/gate 2'] }],
+    ] as const) {
+      rmSync(studio.folder.path, { recursive: true });
+      cpSync(copy, studio.folder.path, { recursive: true });
+      assert.match(await says(studio.publish()), /klang-feed recover|Nobody has approved/);
+      const { packages, ...got } = await recover(studio.folder, studio.place.source);
+      assert.deepStrictEqual({ ...got, packages: [...packages].sort() }, { roots: 0, ...brought });
+      assert.deepStrictEqual((await studio.folder.approvals()).at(-1), newest);
+      const { paused, withdrawn } = await studio.folder.decisions();
+      assert.deepStrictEqual(
+        paused.map(({ id, reason }) => [id, reason]),
+        [['acme/echo', 'It crashes']],
+      );
+      assert.ok(withdrawn.length);
+      // The same bytes: nothing waits to be signed, and all that is out can be made again.
+      studio.at += DAY;
+      const { changes } = await prepare(studio.folder, { at: studio.at, source: null });
+      assert.deepStrictEqual(changes.lines, []);
+      await studio.publish({ repair: true });
     }
-    for (const [role, version] of newest)
-      cpSync(join(metadata, `${version}.${role}`), join(at, `${version}.${role}`));
-    const targets = bodyOf(readFileSync(join(at, '2.targets.json'))) as Body & {
-      targets: Record<string, { hashes: { sha256: string } }>;
-    };
-    const digest = targets.targets['policy.json']?.hashes.sha256;
-    cpSync(join(studio.out, 'targets', `${digest}.policy.json`), join(at, 'policy.json'));
-    await studio.add('acme/gate', 3);
+    // Two copies that each approved: the folder's own is never replaced unasked.
+    const forked = await studio.folder.approvals();
+    rmSync(join(studio.folder.path, 'feed/approvals/3'), { recursive: true });
     await studio.approve();
-    assert.strictEqual((await studio.publish()).approval, 3);
+    assert.strictEqual(forked.length, (await studio.folder.approvals()).length);
+    assert.match(
+      await says(recover(studio.folder, studio.place.source)),
+      /Approval 3 that is published is another one/,
+    );
+  });
+
+  test('a pause ends by the word of who paused it, and not by a copy that never knew', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await studio.approve();
+    await studio.publish();
+    const path = join(studio.folder.path, 'feed/decisions.json');
+    const before = readFileSync(path);
+    await decide(studio.folder, 'pause', ['acme/gate', '1'], { why: 'It crashes', from: 'feed' });
+    await studio.publish();
+    const mine = readFileSync(path);
+    writeFileSync(path, before);
+    assert.match(
+      await says(studio.publish()),
+      /acme\/gate 1 is paused where it is published \(It crashes\)/,
+    );
+    writeFileSync(path, mine);
+    await decide(studio.folder, 'resume', ['acme/gate', '1'], {});
+    await studio.publish();
+    const { feed } = await studio.mac();
+    assert.deepStrictEqual(await feed.read(async (view) => (await view.offered())[0]?.paused), []);
   });
 
   test('says what was decided and isn’t published, and what was withdrawn', async () => {

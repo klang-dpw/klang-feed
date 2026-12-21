@@ -40,7 +40,9 @@ export interface FeedStore {
    * folder can't do that for a new root, which readers ask for by its number: it puts that last but for the timestamp.
    */
   commit(metadata: ReadonlyMap<string, Uint8Array>): Promise<void>;
-  /** What is stored, with its length: to find what is missing, and to clear what no kept metadata names. */
+  /** Takes one away: what nobody of the feed's put there, or no kept metadata names. */
+  remove(path: string): Promise<void>;
+  /** What is stored, with its length: to find what is missing, or shouldn't be there. */
   list(): AsyncIterable<{ path: string; bytes: number }>;
 }
 

@@ -24,6 +24,7 @@ cli/klang-feed ───┼─→ packages/verify ─→ packages/feed ─→ pa
 | `verify/signing`, `/measure`, `/program` | What a bundle is, by Apple's word and its own bytes |
 | `klang-feed/folder` | Where everything in a feed's folder lies, and that its roots and approvals are signed |
 | `klang-feed/changes`, `/facts` | What a person sees before they sign |
+| `klang-feed/recover` | How an old copy of the folder is brought up to what is published |
 | `klang-feed/doubt` | What keeps something from being approved |
 | `klang-feed/approve` | What an approval is made of, and making one again |
 | `klang-feed/validate/report` | What a finding means: news, a pause, a reason to refuse |

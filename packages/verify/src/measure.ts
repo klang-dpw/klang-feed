@@ -28,15 +28,16 @@ export const formatOf = (name: string): Format | null => FORMAT_OF[extname(name)
  */
 async function listOf(bundle: string): Promise<string> {
   const contents = join(bundle, 'Contents');
-  const names = await readdir(contents).catch(() => []);
+  const names = await readdir(contents).catch((): string[] => []);
   const list = join(contents, 'Info.plist');
   // Any that the disk may take for a list of its kind, whatever letters it is spelled with.
   const others = names.filter(
     (name) => name !== 'Info.plist' && /^info.*plist$/.test(onDisk(name)),
   );
   if (others.length || !(await isPlain(list))) throw unclear(bundle);
-  const { out } = await run('/usr/bin/plutil', ['-convert', 'xml1', '-o', '-', list]);
-  if (TWICE.test(out)) throw unclear(bundle);
+  const { code, out } = await run('/usr/bin/plutil', ['-convert', 'xml1', '-o', '-', list]);
+  // One that can't be written out can't be read for what it says twice.
+  if ((code !== 0 && names.includes('Info.plist')) || TWICE.test(out)) throw unclear(bundle);
   return list;
 }
 const TWICE =
@@ -70,7 +71,10 @@ async function told(bundle: string, key: string): Promise<string | null> {
   const { code, out: type } = await ask('-type', key);
   if (code !== 0) return null;
   // What isn't text macOS passes over, and a tool writes out as if it were.
-  if (type !== 'string') throw unclear(bundle);
+  if (type !== 'string') {
+    if (key === 'CFBundleExecutable') throw unclear(bundle);
+    return null;
+  }
   return (await ask('-extract', key, 'raw')).out || null;
 }
 /** Its program. One that doesn't say has it under its own name. */

@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -319,6 +327,44 @@ describe('a feed', () => {
     }
   });
 
+  test('a root that a Mac would stumble over is found and taken away', async () => {
+    using feed = await outWith(await made('acme/gate'));
+    const at = (number: number) => join(feed.folder, `metadata/${number}.root.json`);
+    writeFileSync(at(2), 'garbage');
+    writeFileSync(at(7), readFileSync(at(1)));
+    assert.match(await refused(feed.publish()), /no root of this feed: .*2\.root\.json/);
+    await feed.publish({}, { anew: true });
+    assert.ok(!existsSync(at(2)) && !existsSync(at(7)));
+    assert.deepStrictEqual(await offered(reader(feed)), ['acme/gate 1']);
+    // One that its keys signed is a newer copy's.
+    await feed.root();
+    writeFileSync(at(2), feed.roots.pop() as Uint8Array);
+    for (const anew of [false, true])
+      assert.match(
+        await refused(feed.publish({}, { anew })),
+        /Root 2 is published, and this folder/,
+      );
+  });
+
+  test('an old copy repairs nothing, and goes on from no old timestamp', async () => {
+    using feed = await outWith(await made('acme/gate'));
+    const path = join(feed.folder, 'metadata/timestamp.json');
+    const [old, roles, documents] = [readFileSync(path), new Map(feed.roles), feed.documents];
+    await feed.approve();
+    await feed.publish();
+    feed.roles.clear();
+    for (const [role, bytes] of roles) feed.roles.set(role, bytes);
+    Object.assign(feed, { documents, approvals: feed.approvals.slice(0, 1) });
+    for (const lies of ['garbage', old]) {
+      writeFileSync(path, lies);
+      for (const anew of [false, true])
+        assert.match(
+          await refused(feed.publish({}, { anew })),
+          /Approval 2 is published, and this/,
+        );
+    }
+  });
+
   test('a stolen online key ends nothing once it was replaced', async () => {
     const gate = await made('acme/gate');
     using feed = await outWith(gate);
@@ -397,10 +443,18 @@ describe('a feed', () => {
     const right = feed.approvalKey;
     feed.approvalKey = pemSigner(makeKey('p256'));
     await feed.approve();
+    assert.match(await refused(feed.publish()), /signed by the approval key before/);
+    // The approval itself by the right one, and the bins with something in them by nobody of the feed's.
+    const thief = feed.approvalKey;
+    feed.approvalKey = right;
+    feed.files.push(await made('acme/echo'));
+    await feed.approve();
+    for (const [name, bytes] of feed.roles)
+      if (name.startsWith('bin-') && Object.keys(bodyOf(bytes).targets as object).length)
+        feed.roles.set(name, await signed(bodyOf(bytes), [thief]));
     assert.strictEqual(await refused(feed.publish()), 'signature');
     assert.strictEqual(readFileSync(join(feed.folder, 'metadata/timestamp.json'), 'utf8'), before);
     assert.ok(!readdirSync(join(feed.folder, 'metadata')).includes('2.targets.json'));
-    feed.approvalKey = right;
   });
 });
 

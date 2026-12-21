@@ -98,6 +98,30 @@ test('a bundle measured', async () => {
   assert.deepStrictEqual(await audioUnitsOf(unsigned), [['aufx', 'Gate', 'Exmp']]);
 });
 
+/** `{ CFBundleExecutable: gate, CFBundleExecutable-macos: other, x: null }`, in the binary form. */
+function holdsNull(): Buffer {
+  const text = (of: string) =>
+    of.length < 15
+      ? Buffer.concat([Buffer.from([0x50 + of.length]), Buffer.from(of)])
+      : Buffer.concat([Buffer.from([0x5f, 0x10, of.length]), Buffer.from(of)]);
+  const objects = [
+    Buffer.from([0xd3, 1, 2, 3, 4, 5, 6]),
+    ...['CFBundleExecutable', 'CFBundleExecutable-macos', 'x', 'gate', 'other'].map(text),
+    Buffer.from([0x00]),
+  ];
+  let at = 8;
+  const offsets = objects.map((each) => {
+    at += each.length;
+    return at - each.length;
+  });
+  const end = Buffer.alloc(32);
+  end[6] = 1;
+  end[7] = 1;
+  end.writeUInt32BE(objects.length, 12);
+  end.writeUInt32BE(at, 28);
+  return Buffer.concat([Buffer.from('bplist00'), ...objects, Buffer.from(offsets), end]);
+}
+
 test('one that is another to macOS than to who reads it is not measured', async () => {
   const at = join(top, 'twice', NAME);
   cpSync(unsigned, at, { recursive: true });
@@ -129,6 +153,12 @@ test('one that is another to macOS than to who reads it is not measured', async 
     writeFileSync(list, other);
     await assert.rejects(architecturesOf(at), unclear, other);
   }
+  // A binary list may hold what can't be written as XML, and what it says twice then went unseen.
+  writeFileSync(list, holdsNull());
+  await assert.rejects(measure(at), unclear);
+  // A version that is a number is only no version.
+  writeFileSync(list, LIST.replace('<string>1.2.0</string>', '<integer>7</integer>'));
+  assert.strictEqual((await measure(at)).reportedVersion, null);
   writeFileSync(list, LIST);
   execFileSync('/usr/bin/plutil', ['-convert', 'binary1', list]);
   assert.strictEqual((await architecturesOf(at)).length, 2);

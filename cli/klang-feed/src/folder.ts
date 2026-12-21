@@ -195,8 +195,8 @@ export class FeedFolder {
     const folder = join(this.path, 'feed/approvals');
     const numbers = (await namesIn(folder)).filter((name) => /^[1-9]\d*$/.test(name)).map(Number);
     numbers.sort((a, b) => a - b);
-    if (numbers.some((number, index) => number !== index + 1))
-      throw new Wrong('feed/approvals doesn’t hold every approval from the first.');
+    if (numbers.some((number, index) => number !== (numbers[0] as number) + index))
+      throw new Wrong('feed/approvals lacks one between those it has.');
     return Promise.all(
       numbers.map(async (number) => {
         const at = join(folder, String(number));

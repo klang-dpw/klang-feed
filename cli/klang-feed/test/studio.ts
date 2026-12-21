@@ -50,7 +50,7 @@ export class Studio {
     if (existsSync(`${inside}.zip`)) return `${inside}.zip`;
     mkdirSync(join(inside, BUNDLE, 'Contents/MacOS'), { recursive: true });
     writeFileSync(join(inside, BUNDLE, 'Contents/MacOS/gate'), code, { mode: 0o755 });
-    writeFileSync(join(inside, BUNDLE, 'Contents/Info.plist'), '<plist/>');
+    writeFileSync(join(inside, BUNDLE, 'Contents/Info.plist'), '<plist><dict/></plist>');
     execFileSync('/usr/bin/ditto', ['-c', '-k', inside, `${inside}.zip`]);
     return `${inside}.zip`;
   }

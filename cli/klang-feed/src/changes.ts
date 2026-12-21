@@ -100,9 +100,12 @@ export function changesOf(
   const stays = new Set(filesOf(offer.made).map(({ path }) => path));
   for (const { path } of before?.files ?? [])
     if (!stays.has(path)) lines.push(`no more in the feed: ${path}`);
-  const gone = new Set(before?.policy.withdrawn.map(({ sha256 }) => sha256));
+  type Gone = Policy['withdrawn'][number];
+  const all = ({ sha256, id, revision, say, at }: Gone) =>
+    JSON.stringify([sha256, id, revision, say, at]);
+  const gone = new Set(before?.policy.withdrawn.map(all));
   for (const each of offer.policy.withdrawn)
-    if (!gone.has(each.sha256))
+    if (!gone.has(all(each)))
       lines.push(`withdrawn for ever: ${each.id ?? ''} ${each.sha256}: ${each.say}`);
   for (const digest of o.notWithdrawn)
     lines.push(`! not withdrawn any more, by your word: ${digest}`);

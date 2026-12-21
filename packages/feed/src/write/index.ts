@@ -29,7 +29,7 @@ export {
   publish,
   readBack,
 } from './publish.ts';
-export { type PublishedNow, publishedIn } from './published.ts';
+export { type LyingThere, lyingIn, type PublishedNow, publishedIn } from './published.ts';
 export {
   type Body,
   bodyOf,
