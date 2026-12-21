@@ -32,8 +32,18 @@ export function repositoryOf(url: string | null | undefined): string | null {
   return found && !found.split('/').some((part) => /^\.+$/.test(part)) ? found : null;
 }
 
+/** Until when it answers nothing more, by the clock on this wall. */
+function until(header: Answer['header']): string {
+  const at = Number(header('x-ratelimit-reset')) * 1000;
+  const wait = at > 0 ? at : Date.now() + Number(header('retry-after')) * 1000;
+  if (!Number.isFinite(wait) || !(header('x-ratelimit-reset') || header('retry-after')))
+    return ' this hour';
+  return ` until ${new Date(wait).toTimeString().slice(0, 5)}`;
+}
+
 export function createGitHub(web: Web, token?: string | undefined) {
-  let full = false;
+  /** Why nothing more is asked. */
+  let full: string | null = null;
   let own = token;
   const asked = new Map<string, Promise<unknown>>();
   const once = <T>(key: string, ask: () => Promise<T>): Promise<T> => {
@@ -49,12 +59,7 @@ export function createGitHub(web: Web, token?: string | undefined) {
     return turn;
   };
   async function question<T>(path: string): Promise<T | null> {
-    if (full)
-      throw new NotNow(
-        token
-          ? 'GitHub answers no more questions this hour'
-          : 'GitHub answers no more questions this hour to who isn’t signed in (GITHUB_TOKEN)',
-      );
+    if (full) throw new NotNow(full);
     let answer: Answer;
     try {
       answer = await web.ask(`${API}${path}`, {
@@ -75,12 +80,12 @@ export function createGitHub(web: Web, token?: string | undefined) {
     }
     if (status === 429 || header('x-ratelimit-remaining') === '0' || header('retry-after'))
       // This answer may still be the last good one.
-      full = true;
+      full = `GitHub answers no more questions${until(header)}${own ? '' : ' to who isn’t signed in (GITHUB_TOKEN)'}`;
     if (status === 404 || status === 451) return null;
     const text = body.toString('utf8');
     // Closed by GitHub itself, which is about that project and nobody else's.
     if (status === 403 && !full && /block|disabled|dmca/i.test(text.slice(0, 4096))) return null;
-    if (status !== 200) throw new NotNow(`GitHub answered ${status}`);
+    if (status !== 200) throw new NotNow(full ?? `GitHub answered ${status}`);
     if (!whole) throw new NotNow('GitHub’s answer is longer than we read');
     try {
       return JSON.parse(text) as T;

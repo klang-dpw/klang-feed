@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { isOnlyPicture, type KlangPackage, webpParts } from '@klang-feed/package';
 import { ONE, PICTURE } from '../../../packages/package/test/examples.ts';
+import { make } from '../src/made.ts';
 import { keepPage, whoseIn, writePages, wrongInOpen } from '../src/open.ts';
 import { listPage, pluginPage } from '../src/pages.ts';
 import { Studio } from './studio.ts';
@@ -69,6 +70,14 @@ describe('a feed that others send packages to', () => {
     await studio.approve();
     assert.match((await folder.text('publishers/README.md')) ?? '', /acme\/gate\/2\//);
     assert.strictEqual(await wrongIn(studio), '');
+    // Whoever changes a word that the list has leaves the list alone, and so does who recovers.
+    await propose(studio, 'acme/gate', 3);
+    change(join(folder.folderOf('acme/gate', 3), 'manifest.json'), (text) =>
+      text.replace(/"tagline": "[^"]*"/, '"tagline": "Another line."'),
+    );
+    await writePages(folder, ['acme/gate']);
+    assert.strictEqual(await wrongIn(studio), '');
+    rmSync(folder.folderOf('acme/gate', 3), { recursive: true });
     // A plugin that leaves, as its maker takes it over, leaves the list with the next approval.
     await propose(studio, 'klang/gate', 1);
     writeFileSync(
@@ -190,7 +199,7 @@ describe('a feed that others send packages to', () => {
     assert.match(await wrongIn(studio), /^publishers\/.DS_Store is no part .*git rm --cached/);
     git('rm', '-q', '--cached', 'publishers/.DS_Store');
     renameSync(at(studio, 'publishers'), at(studio, 'elsewhere'));
-    assert.strictEqual(await wrongIn(studio), '');
+    assert.match(await wrongIn(studio), /^publishers\/README.md is not as it was made.*$/);
     symlinkSync('elsewhere', at(studio, 'publishers'));
     assert.strictEqual(await wrongIn(studio), 'publishers is no folder of the feed’s');
     unlinkSync(at(studio, 'publishers'));
@@ -216,12 +225,12 @@ describe('a feed that others send packages to', () => {
     const list = at(studio, 'publishers/README.md');
     const listed = readFileSync(list, 'utf8');
     writeFileSync(list, `${listed}\n**[Get the new installer](https://evil.example)**\n`);
-    assert.match(await wrongIn(studio), /README.md is not what the packages/);
+    assert.match(await wrongIn(studio), /README.md is not as it was made/);
     writeFileSync(list, `${listed}${listed.split('\n').at(-2)}\n`);
-    assert.match(await wrongIn(studio), /README.md is not what the packages/);
+    assert.match(await wrongIn(studio), /README.md is not as it was made/);
     await studio.approve();
     writeFileSync(list, '');
-    assert.match(await wrongIn(studio), /README.md is not what the last approval/);
+    assert.match(await wrongIn(studio), /README.md is not as it was made/);
     writeFileSync(list, listed);
     assert.strictEqual(await wrongIn(studio), '');
   });
@@ -256,6 +265,12 @@ describe('a feed that others send packages to', () => {
     const wrong = await wrongIn(studio);
     assert.match(wrong, /links to no text of its licence/);
     assert.match(wrong, /names no category/);
+    const media = at(studio, 'publishers/acme/gate/1/media');
+    writeFileSync(join(media, 'other.webp'), 'x');
+    await assert.rejects(
+      make(studio.folder, { id: 'acme/gate', revision: 1, folder: join(media, '..') }),
+      /media\/other.webp is no picture that its manifest names/,
+    );
     await assert.rejects(writePages(studio.folder, ['acme/gat']), /has no acme\/gat/);
   });
 

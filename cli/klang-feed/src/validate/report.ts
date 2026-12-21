@@ -249,6 +249,38 @@ export const told = (of: Result): string => {
   ].join('');
 };
 
+/** What one run found of a package, as a person reads it: what is alike said once, and what follows from it left out. */
+export function toldOf(results: readonly Result[]): string[] {
+  const gone = new Set(
+    results.flatMap(({ check, about, outcome }) =>
+      check === 'file.gone' && outcome === 'stops' ? [about] : [],
+    ),
+  );
+  // That nobody could compare a file that isn't there is no news.
+  const its = results.filter(({ check, about }) => !(check === 'file.changed' && gone.has(about)));
+  const kindOf = (each: Result, index: number) => {
+    if (each.outcome === 'not-run' && !isUnsure(each)) return `unasked ${each.found}`;
+    if (each.check === 'form.duplicate' && each.outcome === 'stops') return `${each.found}`;
+    return index;
+  };
+  return [
+    ...Map.groupBy(
+      its.map((each, index) => [kindOf(each, index), each] as const),
+      ([kind]) => kind,
+    ),
+  ]
+    .map(([, all]) => all.map(([, each]) => each))
+    .map((all) => {
+      const [first] = all as [Result];
+      if (all.length < 2) return told(first);
+      const what = (each: Result) => (first.outcome === 'stops' ? each.about : each.check);
+      const each = [...new Set(all.map(what))].join(', ');
+      return first.outcome === 'stops'
+        ? `${first.check} stops: ${first.found}: ${each}`
+        : `${each} could not be checked: ${first.found}`;
+    });
+}
+
 /** A site that is gone is gone, whether it says 500 today or 503. */
 const saying = ({ check, found }: Result) => (check.endsWith('.gone') ? null : found);
 /** What a person should hear of since the last run: what began, and what is right again. */

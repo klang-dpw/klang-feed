@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
 import type { KlangPackage } from '@klang-feed/package';
@@ -92,6 +92,29 @@ test('a plugin’s file becomes a draft, and what a person writes into it a pack
     (await folder.revisions()).map(({ revision }) => revision),
     [1, 2],
   );
+  // In a feed that others send packages to, a file is named where its maker has it, and nobody is called what is taken.
+  const settings = join(folder.path, 'feed/feed.json');
+  const plainly = readFileSync(settings, 'utf8');
+  writeFileSync(
+    settings,
+    JSON.stringify({ ...JSON.parse(plainly), open: true, reserved: ['official'] }),
+  );
+  await assert.rejects(make({ id: 'acme/other' }), /Say so with --url/);
+  const url = 'https://github.com/a/b/releases/download/v2/f.zip';
+  await assert.rejects(make({ id: '0fficial/x', files: [{ path: zip, url }] }), /called official/);
+  mkdirSync(join(folder.path, 'publishers/klang'));
+  writeFileSync(
+    join(folder.path, 'publishers/klang/publisher.json'),
+    JSON.stringify({
+      ...{ format: 'klang-publisher/1', name: 'Klang', curates: true, website: null, accounts: [] },
+      ...{ teams: [], domain: null, contact: null },
+    }),
+  );
+  const theirs = await make({ id: 'klang/fixture', files: [{ path: zip, url }] });
+  assert.ok(theirs.notes.includes('acme/fixture has the same plug-ins already.'));
+  assert.match(theirs.manifest.media[0]?.credit ?? '', /^TO WRITE/);
+  writeFileSync(settings, plainly);
+
   // Without a file: the last one, for its words to be mended.
   const three = await make({ files: [], pictures: [] });
   assert.deepStrictEqual({ ...three.manifest, revision: 2 }, two.manifest);

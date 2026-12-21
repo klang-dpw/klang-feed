@@ -17,7 +17,7 @@ import { FeedFolder } from '../src/folder.ts';
 import { make } from '../src/made.ts';
 import { newer } from '../src/validate/files.ts';
 import { Reports, type Validated, validate } from '../src/validate/index.ts';
-import { isUnsure, keepsBack, pausesOf, type Report } from '../src/validate/report.ts';
+import { isUnsure, keepsBack, pausesOf, type Report, toldOf } from '../src/validate/report.ts';
 import { createWeb, isPublic, NotNow, Refused } from '../src/validate/web.ts';
 
 /** There is one, and it says this. */
@@ -317,6 +317,41 @@ test('a licence that is written otherwise is told as it is written', async () =>
     const its = reports[0]?.checks.find(({ check }) => check === 'rights.licence');
     assert.match(its?.found ?? '', new RegExp(`it is written ${meant}$`));
   }
+});
+
+test('what is alike is said once', async () => {
+  const at = {
+    at: '2027-01-01T04:00:00Z',
+    since: null,
+    mark: null,
+    compared: null,
+    accepted: null,
+  };
+  const is = (check: string, outcome: string, about: string | null, found: string) =>
+    ({
+      ...at,
+      check,
+      outcome,
+      about,
+      found,
+      expected: null,
+      tries: outcome === 'stops' ? 1 : 0,
+    }) as never;
+  assert.deepStrictEqual(
+    toldOf([
+      is('release.newer', 'not-run', null, 'GitHub answers no more questions until 17:19'),
+      is('rights.licence', 'not-run', null, 'GitHub answers no more questions until 17:19'),
+      is('file.gone', 'stops', 'https://a.example/f.zip', '404'),
+      is('file.changed', 'not-run', 'https://a.example/f.zip', '404'),
+      is('form.duplicate', 'stops', 'bundle gate.vst3', 'also in klang/gate'),
+      is('form.duplicate', 'stops', 'file abc', 'also in klang/gate'),
+    ]),
+    [
+      'release.newer, rights.licence could not be checked: GitHub answers no more questions until 17:19',
+      'file.gone stops, https://a.example/f.zip: 404',
+      'form.duplicate stops: also in klang/gate: bundle gate.vst3, file abc',
+    ],
+  );
 });
 
 test('trying three times in a minute is one try', async () => {

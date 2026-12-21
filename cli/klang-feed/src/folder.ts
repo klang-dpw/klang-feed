@@ -20,6 +20,7 @@ import {
   readdir,
   rename,
   rm,
+  rmdir,
   stat,
   writeFile,
 } from 'node:fs/promises';
@@ -244,9 +245,9 @@ export class FeedFolder {
       .filter((name) => /^[1-9]\d*$/.test(name))
       .map(Number);
     const { approved } = await this.settings();
-    if (approved && !lacking && !numbers.includes(approved.number))
+    if (approved && !lacking && !numbers.includes(approved))
       throw new Wrong(
-        `feed/approvals lacks approval ${approved.number}, which feed.json names as the last: get it back from the folder’s history, or with “klang-feed recover”.`,
+        `feed/approvals lacks approval ${approved}, which feed.json names as the last: get it back from the folder’s history, or with “klang-feed recover”.`,
       );
     // Nobody could have signed any.
     if (!numbers.length && !(await this.hasRoot())) return [];
@@ -299,20 +300,19 @@ export class FeedFolder {
     } finally {
       await rm(part, { recursive: true, force: true });
     }
-    const { approved } = await this.settings();
-    if (number > (approved?.number ?? 0)) await this.#sayApproved({ number, list: null });
+    if (number > ((await this.settings()).approved ?? 0)) await this.#say({ approved: number });
   }
-  /** The list of what is offered, as the last approval makes it: it stays right until the next one. */
+  /** The list of what is offered, for people. It stays as it is until the tool makes it anew. */
   async keepList(path: string, text: string): Promise<void> {
     await place(join(this.path, path), text);
-    const { approved } = await this.settings();
-    if (approved) await this.#sayApproved({ ...approved, list: digestOf(text) });
+    await this.#say({ list: digestOf(text) });
   }
-  async #sayApproved(approved: Settings['approved']): Promise<void> {
-    await place(
-      join(this.path, 'feed/feed.json'),
-      written({ ...(await this.settings()), approved }),
-    );
+  /** What the feed says of itself, where it changed. */
+  async #say(what: Partial<Pick<Settings, 'approved' | 'list'>>): Promise<void> {
+    const is = await this.settings();
+    const next = { ...is, ...what };
+    if (written(next) !== written(is))
+      await place(join(this.path, 'feed/feed.json'), written(next));
   }
 
   // The packages.
@@ -391,6 +391,9 @@ export class FeedFolder {
       await rename(part, into);
     } finally {
       await rm(part, { recursive: true, force: true });
+      // What nothing came into leaves no empty folder: neither the plugin's, nor its publisher's.
+      for (const empty of [dirname(into), dirname(dirname(into))])
+        await rmdir(empty).catch(() => {});
     }
     return { id, revision, folder: into };
   }

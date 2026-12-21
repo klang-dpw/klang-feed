@@ -25,6 +25,7 @@ import type { Decisions } from './documents.ts';
 import { type Approval, type FeedFolder, Wrong } from './folder.ts';
 import { make, servable } from './made.ts';
 import { policyOf, signedSoFar } from './offer.ts';
+import { writePages } from './open.ts';
 import { unknownIn } from './pauses.ts';
 
 const MOST = 16 * 1024 * 1024;
@@ -83,6 +84,8 @@ export async function recover(
         return into;
       },
     });
+    // What people browse says what is offered, as after an approval.
+    if ((await folder.settings()).open) await writePages(folder);
     return {
       ...{ roots: roots.length - had, approvals: approvals.map(({ number }) => number) },
       ...{ packages, notes },

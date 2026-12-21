@@ -41,7 +41,7 @@ import { publishTo, servedFrom } from './publish.ts';
 import { recover } from './recover.ts';
 import { firstRoot, newKey, nextRoot, type Signing, signRoot } from './roots.ts';
 import { brake, Reports, validate } from './validate/index.ts';
-import { isWrong, TOOL, told } from './validate/report.ts';
+import { isWrong, TOOL, toldOf } from './validate/report.ts';
 import { createWeb } from './validate/web.ts';
 
 const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes a feed of plugins
@@ -93,22 +93,47 @@ process.stdout.on('error', (error: NodeJS.ErrnoException) => {
 });
 const say = (line = '') => void process.stdout.write(`${plain(line)}\n`);
 const help = () => void process.stdout.write(`${HELP}\n`);
-const { positionals, values } = parseArgs({
-  allowPositionals: true,
-  options: {
-    ...{ feed: { type: 'string' }, name: { type: 'string' }, bins: { type: 'string' } },
-    ...{ repository: { type: 'string' }, 'no-passphrase': { type: 'boolean' } },
-    ...{ file: { type: 'string', multiple: true }, from: { type: 'string' } },
-    ...{ url: { type: 'string', multiple: true }, picture: { type: 'string', multiple: true } },
-    ...{ why: { type: 'string' }, key: { type: 'string' }, yes: { type: 'boolean' } },
-    ...{ unchecked: { type: 'boolean' }, to: { type: 'string' }, at: { type: 'string' } },
-    ...{ approval: { type: 'string' }, online: { type: 'string' }, reports: { type: 'string' } },
-    ...{ new: { type: 'string' }, news: { type: 'boolean' }, repair: { type: 'boolean' } },
-    ...{ identity: { type: 'string' }, 'not-withdrawn': { type: 'string', multiple: true } },
-    ...{ root: { type: 'string', multiple: true }, threshold: { type: 'string' } },
-    ...{ help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' } },
-  },
-} as const);
+const parse = () =>
+  parseArgs({
+    allowPositionals: true,
+    options: {
+      ...{ feed: { type: 'string' }, name: { type: 'string' }, bins: { type: 'string' } },
+      ...{ repository: { type: 'string' }, 'no-passphrase': { type: 'boolean' } },
+      ...{ file: { type: 'string', multiple: true }, from: { type: 'string' } },
+      ...{ url: { type: 'string', multiple: true }, picture: { type: 'string', multiple: true } },
+      ...{ why: { type: 'string' }, key: { type: 'string' }, yes: { type: 'boolean' } },
+      ...{ unchecked: { type: 'boolean' }, to: { type: 'string' }, at: { type: 'string' } },
+      ...{ approval: { type: 'string' }, online: { type: 'string' }, reports: { type: 'string' } },
+      ...{ new: { type: 'string' }, news: { type: 'boolean' }, repair: { type: 'boolean' } },
+      ...{ identity: { type: 'string' }, 'not-withdrawn': { type: 'string', multiple: true } },
+      ...{ root: { type: 'string', multiple: true }, threshold: { type: 'string' } },
+      ...{ help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' } },
+    },
+  } as const);
+/** How many words come after a command; one that isn't here takes as many as there are. */
+const WORDS: Readonly<Record<string, number>> = {
+  ...{ init: 0, new: 1, check: 0, approve: 0, publish: 0, status: 0, recover: 0, root: 1 },
+  ...{ pause: 2, resume: 2, withdraw: 2 },
+};
+/** What was typed. What nothing takes is said, as it would be left out without a word. */
+function typed() {
+  try {
+    const all = parse();
+    const [command = '', ...rest] = all.positionals;
+    const more = rest.slice(WORDS[command] ?? rest.length);
+    if (!more.length) return all;
+    throw new Error(
+      `Nothing takes “${more.join(' ')}”. Each file has its own --file, as each address its --url.`,
+    );
+  } catch (error) {
+    const { code = '', message } = error as NodeJS.ErrnoException;
+    // Node goes on about what else it could have been.
+    const said = code.startsWith('ERR_PARSE_ARGS') ? `${message.split('. ')[0]}.` : message;
+    process.stderr.write(`${plain(said)} “klang-feed --help” has every command.\n`);
+    process.exit(WRONG);
+  }
+}
+const { positionals, values } = typed();
 const [command, ...rest] = positionals;
 const folder = new FeedFolder(resolve(values.feed ?? '.'));
 /** What validation remembers. It is no part of the feed, and may be kept wherever validation runs. */
@@ -209,9 +234,11 @@ async function check(): Promise<number> {
     reports: null,
   });
   const wrong = all.flatMap((each) =>
-    each.checks
-      .filter(isWrong)
-      .map((one) => ({ stops: one.outcome === 'stops', line: `${each.package}: ${told(one)}` })),
+    (['stops', 'warns'] as const).flatMap((outcome) =>
+      toldOf(each.checks.filter((one) => isWrong(one) && one.outcome === outcome)).map((line) => ({
+        ...{ stops: outcome === 'stops', line: `${each.package}: ${line}` },
+      })),
+    ),
   );
   for (const line of await wrongInOpen(folder)) wrong.push({ stops: true, line });
   // An approval would find these as well: revisions that were changed, or don't rise.
@@ -377,16 +404,17 @@ async function run(): Promise<number> {
       });
       const [wrong, unsure] = [new Set<string>(), new Set<string>()];
       const lines = new Set([...(held.length ? [brake(held)] : []), ...failed]);
-      for (const { package: id, checks } of all)
-        for (const each of checks) {
-          if (isWrong(each)) wrong.add(id);
-          else if (each.outcome === 'not-run' && !each.accepted) unsure.add(id);
-          if (each.outcome !== 'passes') lines.add(`${id}: ${told(each)}`);
-        }
+      for (const { package: id, checks } of all) {
+        if (checks.some(isWrong)) wrong.add(id);
+        else if (checks.some((each) => each.outcome === 'not-run' && !each.accepted))
+          unsure.add(id);
+        for (const line of toldOf(checks.filter(({ outcome }) => outcome !== 'passes')))
+          lines.add(`${id}: ${line}`);
+      }
       if (!values.news) for (const each of lines) say(each);
       const ids = new Set(all.map((each) => each.package));
       say(
-        `${many(ids.size, 'package')}: ${wrong.size} with something wrong, ${unsure.size} with something nobody could say. The reports are in ${reports.path}.`,
+        `${many(ids.size, 'package')}: ${wrong.size} with something wrong, ${unsure.size} with something that couldn’t be asked. The reports are in ${reports.path}.`,
       );
       return wrong.size ? WRONG : unsure.size || failed.length ? UNSURE : RIGHT;
     }

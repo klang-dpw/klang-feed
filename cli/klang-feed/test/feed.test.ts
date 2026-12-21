@@ -47,8 +47,10 @@ const confirm = async () => true;
 /** As a copy from before says it: the last approval it knows of. */
 function neverApproved({ folder }: Studio, number: number | null): void {
   const path = join(folder.path, 'feed/feed.json');
-  const approved = number && { number, list: null };
-  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), approved }));
+  writeFileSync(
+    path,
+    JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), approved: number }),
+  );
 }
 const ASK: Omit<Ask, 'revision'> = {
   ...{ id: 'acme/gate', installed: null },
@@ -545,6 +547,12 @@ describe('what a signature says yes to', () => {
     const draft = join(studio.top, 'draft');
     cpSync(studio.folder.folderOf('acme/gate', 1), draft, { recursive: true });
     assert.match(await says(add(studio.folder, draft)), /nobody could install it/);
+    const from = join(studio.top, 'other');
+    cpSync(draft, from, { recursive: true });
+    const manifest = readFileSync(join(from, 'manifest.json'), 'utf8');
+    writeFileSync(join(from, 'manifest.json'), manifest.replace('acme/gate', 'new/gate'));
+    assert.match(await says(add(studio.folder, from)), /nobody could install it/);
+    assert.ok(!existsSync(join(studio.folder.path, 'publishers/new')));
     assert.strictEqual((await studio.folder.revisions()).length, 1);
     await studio.approve();
     assert.match(await says(studio.publish()), /files\/ hasn’t it/);
@@ -1160,6 +1168,12 @@ test('the command makes a feed, keeps its keys from others, and says what is wro
   const run = commandOf(studio);
   assert.match((await run('--help')).said, /^klang-feed .*\n\n {2}klang-feed init/);
   assert.match((await run('check')).said, /is no feed’s folder/);
+  for (const [typed, said] of [
+    [['new', 'acme/gate', '--flie', 'a.zip'], /^Unknown option '--flie'\. “klang-feed --help”/],
+    [['new', 'acme/gate', '--file', 'a.zip', 'b.zip'], /^Nothing takes “b\.zip”/],
+    [['new', 'acme/gate', '--file'], /^Option '--file <value>' argument missing/],
+  ] as const)
+    assert.match((await run(...typed)).said, said);
   const init = ['init', '--no-passphrase', '--name'];
   assert.match((await run(...init, 'Acme', '--bins', '40')).said, /from 1 to 14/);
   assert.match((await run(...init, 'Acme', '--repository', 'git@x:y')).said, /https address/);

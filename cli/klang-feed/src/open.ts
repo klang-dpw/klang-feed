@@ -119,7 +119,7 @@ export async function wrongInOpen(folder: FeedFolder): Promise<string[]> {
     );
     if (page !== undefined && (await folder.page(id)) !== page)
       wrong.push(
-        `${id}: ${pageOf(id)} is not what its manifest says. “klang-feed pages ${id}” makes it`,
+        `${id}: ${pageOf(id)} is not what its manifest says. Change that and not the page: “klang-feed pages ${id}” makes it`,
       );
   }
   return [...wrong, ...(await wrongInList(folder))];
@@ -151,25 +151,13 @@ function wrongNames(
   }
   return wrong;
 }
-/** A list that says anything but what the tool makes of the packages. */
+/** A list that somebody else than the tool wrote in. That it lags behind the packages is no proposal's doing. */
 async function wrongInList(folder: FeedFolder): Promise<string[]> {
-  const right = await listed(folder).then(listPage, (error: unknown) => void words(error));
-  const list = await folder.text(LIST);
-  if (right === undefined || list === right) return [];
-  const { approved } = await folder.settings();
-  if (approved) {
-    // As the last approval made it, also where a plugin left the folder since: only the next one changes it.
-    if (list !== null && digestOf(list) === approved.list) return [];
-    return [`${LIST} is not what the last approval made it. “klang-feed pages” makes it anew`];
-  }
-  // Before the first approval nobody makes it as packages come: it may lack some, and says nothing else.
-  const lines = right.split('\n');
-  let at = 0;
-  for (const line of list?.split('\n') ?? []) {
-    at = lines.indexOf(line, at) + 1;
-    if (!at) return [`${LIST} is not what the packages say. “klang-feed pages” makes it`];
-  }
-  return [];
+  const [list, { list: made }] = [await folder.text(LIST), await folder.settings()];
+  if (list === null ? made === null : digestOf(list) === made) return [];
+  return [
+    `${LIST} is not as it was made, and no proposal changes it. Get it back: git restore ${LIST}. Whoever keeps the feed makes it anew with “klang-feed pages”`,
+  ];
 }
 async function wrongWith(folder: FeedFolder, made: Made, who: Publisher | null): Promise<string[]> {
   const { manifest, pictures } = made;
@@ -270,7 +258,7 @@ async function lyingIn(folder: FeedFolder) {
     )) {
       const at = `${top}/${name}/${plugin}`;
       const revisions = await walk(at, (file) => file === 'README.md', isRevision);
-      if (!revisions.length) wrong.push(`${at} holds no package`);
+      if (!revisions.length) wrong.push(`${at} holds no package. Delete it`);
       for (const revision of revisions) {
         const its = (file: string) => file === 'manifest.json' || file === 'hosted.json';
         for (const media of await walk(`${at}/${revision}`, its, (one) => one === 'media'))

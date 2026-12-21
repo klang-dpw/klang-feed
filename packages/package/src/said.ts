@@ -21,7 +21,9 @@ function said(issue: z.core.$ZodIssue): string {
     case 'unrecognized_keys':
       return `has a field no reader knows: ${issue.keys.join(', ')}`;
     case 'invalid_format':
-      return 'is not written as this field is';
+      return issue.format === 'date'
+        ? 'is no day, as 2027-02-28'
+        : 'is not written as this field is';
     default:
       return 'is wrong';
   }

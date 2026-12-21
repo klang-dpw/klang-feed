@@ -38,7 +38,7 @@ klang-feed new acme/gate --file ~/Desktop/Gate-1.0.zip --picture ~/Desktop/gate-
 `acme/gate` is its id, publisher and plugin, and never changes. This opens the file and measures it: its bundles, the
 processors and macOS they need, how they are signed. It then **loads each plug-in once**, to ask for the native IDs
 projects know it by, so use it for plugins you would run. Pictures are made WebP with `cwebp` (`brew install webp`), or
-bring them as `.webp`. A draft that is there already is never written over: delete it to begin again.
+bring them as `.webp`. A draft that is there already is never written over, unless the feed has all of it.
 
 The draft is in `drafts/acme/gate/`. Open its `manifest.json`: everything that says `TO WRITE` waits for you (its
 maker, a line about it, its licence). A licence that isn't an open one is `LicenseRef-` and a name of yours. List that name in
@@ -202,7 +202,7 @@ problem is told.
 
 | | |
 | --- | --- |
-| `feed/feed.json` | What the feed is: its bins, repository, the `licences` you have read, and whether others send packages (`open`). The commands add its `identity`, and which approval is its last (`approved`): a folder that lacks either is damaged, and says so |
+| `feed/feed.json` | What the feed is: its bins, repository, the `licences` you have read, and whether others send packages (`open`). The commands add its `identity`, and which approval is its last (`approved`): a folder that lacks either is damaged, and says so. `list` is the digest of `publishers/README.md` as it was made |
 | `feed/decisions.json` | What you decided: paused, withdrawn, floors, warnings accepted. The commands write it; you may too |
 | `feed/root/`, `feed/approvals/` | Everything that was ever signed. Keep it all: an approval is made on the one before |
 | `publishers/<publisher>/<plugin>/<revision>/` | A package: `manifest.json`, `media/`, and `hosted.json` for files the feed serves |

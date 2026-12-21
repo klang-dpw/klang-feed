@@ -31,6 +31,7 @@ import {
 import { digestOf, type FeedFolder, manifestAt, Wrong } from './folder.ts';
 import type { TestHost } from './host.ts';
 import { TO_WRITE } from './made.ts';
+import { comesCloseTo } from './names.ts';
 import { approvedOf } from './offer.ts';
 
 type Component = KlangPackage['contents']['bundles'][number]['components'][number];
@@ -69,10 +70,13 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
       `${other} is not a file’s own address in a GitHub release: https://github.com/<maker>/<project>/releases/download/<tag>/<file>`,
     );
   const who = await folder.publisher(o.id.split('/')[0] as string);
-  if (who?.curates && o.files.some(({ url }) => !url))
+  const { open, reserved } = await folder.settings();
+  if ((open || who?.curates) && o.files.some(({ url }) => !url))
     throw new Wrong(
-      `${who.name} has other people’s plugins, from their own addresses: say it with --url.`,
+      'This feed carries no plugin’s file, but names where its maker has it. Say so with --url: https://github.com/<maker>/<project>/releases/download/<tag>/<file>',
     );
+  const taken = open ? comesCloseTo(o.id.split('/')[0] as string, reserved) : null;
+  if (taken) throw new Wrong(`Nobody may be called ${taken} in this feed, or like it.`);
   const into = join(folder.path, 'drafts', o.id);
   if (await stat(into).catch(() => null)) {
     if (!(await isAdded(folder, o.id, into)))
@@ -84,15 +88,16 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
   const notes: string[] = [];
   try {
     const before = await lastOf(folder, o.id);
-    const { open } = await folder.settings();
     const approved = approvedOf(await folder.approvals(), o.id);
+    // A maker takes their own. Of somebody else's plugin nobody but its sender knows who did.
+    const credit = who?.curates ? undefined : before?.manifest.product.maker;
     // Where others send packages, one waits at a time: what nobody approved yet is replaced.
     const revision = (open ? approved : (before?.manifest.revision ?? 0)) + 1;
     if (!o.files.length) {
       if (!before) throw new Wrong('Give the plugin’s own file: --file <zip, dmg or pkg>.');
       const pictures = o.pictures.length ? await webps(o.pictures, work) : before.pictures;
       const media = o.pictures.length
-        ? pictures.map(({ bytes }) => mediaOf(bytes, before.manifest.product.maker))
+        ? pictures.map(({ bytes }) => mediaOf(bytes, credit))
         : before.manifest.media;
       const { manifest } = await readManifest(
         await writeManifest({ ...before.manifest, revision, media }),
@@ -107,6 +112,8 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
     const measured = await measureFiles(o, work);
     const bundles = oneOfEach(measured.flatMap((each) => each.bundles));
     const { listed, plugins } = await listedBy(bundles, o.host, before?.manifest ?? null, notes);
+    for (const other of await othersWith(folder, o.id, listed))
+      notes.push(`${other} has the same plug-ins already.`);
     const signing = await signingFor(measured.flatMap((each) => each.bundles));
     const [first] = bundles as [Bundle];
     const way = before?.manifest.install.find((each) => each.how === 'ready-made');
@@ -129,7 +136,7 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
       media:
         before && !o.pictures.length
           ? before.manifest.media
-          : pictures.map(({ bytes }) => mediaOf(bytes, before?.manifest.product.maker)),
+          : pictures.map(({ bytes }) => mediaOf(bytes, credit)),
       release: {
         ...{ version, tag: from?.tag ?? null },
         publishedAt: isSame && was ? was.publishedAt : o.now.toISOString().slice(0, 10),
@@ -296,6 +303,24 @@ async function listedBy(
   return { listed, plugins: [...plugins.values()] };
 }
 
+/** Who else in the feed has one of these plug-ins. */
+async function othersWith(
+  folder: FeedFolder,
+  id: string,
+  listed: ReadonlyMap<string, readonly Component[]>,
+): Promise<string[]> {
+  const mine = new Set([...listed.values()].flat().map(({ nativeId }) => nativeId));
+  const others = (await folder.revisions()).filter((each) => each.id !== id);
+  const found = await Promise.all(
+    others.map(async (of) => {
+      const { manifest } = await readManifest(await writeManifest(await folder.manifest(of)));
+      const its = manifest.contents.bundles.flatMap(({ components }) => components);
+      return its.some(({ nativeId }) => mine.has(nativeId)) ? [of.id] : [];
+    }),
+  );
+  return [...new Set(found.flat())];
+}
+
 /** How each bundle is signed, the processors that are signed alike together. */
 async function signingFor(bundles: readonly Bundle[]): Promise<Signing[]> {
   const all: Signing[] = [];
@@ -370,14 +395,14 @@ async function webps(paths: readonly string[], work: string): Promise<Picture[]>
     }),
   );
 }
-function mediaOf(bytes: Uint8Array, maker?: string): KlangPackage['media'][number] {
+function mediaOf(bytes: Uint8Array, credit?: string): KlangPackage['media'][number] {
   const size = webpSize(bytes);
   if (!size) throw new Wrong('A picture is no WebP that can be read.');
   return {
     sha256: createHash('sha256').update(bytes).digest('hex'),
     ...{ bytes: bytes.length, type: 'image/webp', role: 'interface', ...size },
     alt: write('what the picture shows, for who can’t see it'),
-    credit: maker ?? write('who made the picture'),
+    credit: credit ?? write('who took the picture'),
   };
 }
 async function put(

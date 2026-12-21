@@ -45,11 +45,10 @@ export const settings = z.strictObject({
   reserved: z._default(z.array(z.string()), []),
   /** Which feed this is, once it has begun: without its roots it is damaged then, and not new. */
   identity: z._default(z.nullable(digest), null),
-  /** Its last approval, and the digest of the list of its plugins as that made it: without either it is damaged. */
-  approved: z._default(
-    z.nullable(z.strictObject({ number: revision, list: z.nullable(digest) })),
-    null,
-  ),
+  /** Its last approval: without it the folder is damaged, and not one that nobody approved. */
+  approved: z._default(z.nullable(revision), null),
+  /** The list of its plugins (open.ts) as the tool last made it, by its digest: no proposal changes it. */
+  list: z._default(z.nullable(digest), null),
 });
 export type Settings = z.infer<typeof settings>;
 
@@ -112,7 +111,11 @@ export const publisher = z
     website: z.nullable(z.string().check(z.refine(isAddress, 'is no https address'))),
     /** Who may change what lies in its folder, by their names on GitHub. */
     accounts: z.array(
-      z.string().check(z.regex(/^[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}$/, 'is no name on GitHub')),
+      z
+        .string()
+        .check(
+          z.regex(/^[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}$/, 'is no name on GitHub, which has no @'),
+        ),
     ),
     /** The Apple Developer teams that sign its plugins. */
     teams: z.array(z.string().check(z.regex(/^[A-Z0-9]{10}$/, 'is no team, as ABCDE12345'))),

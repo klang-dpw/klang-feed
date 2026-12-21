@@ -52,6 +52,11 @@ export async function make(folder: FeedFolder, of: Revision): Promise<Made> {
       throw new Wrong(
         `its manifest says ${TO_WRITE} still, in ${unwritten.map(([what]) => what).join(', ')}`,
       );
+    for (const [picture, name] of await folder.namesOfPictures(of))
+      if (!manifest.media.some((each) => each.sha256 === picture))
+        throw new Wrong(
+          `media/${name} is no picture that its manifest names. Delete it, or make a draft with --picture`,
+        );
     const pictures = await folder.pictures(of);
     const parts: Uint8Array[] = [];
     for await (const part of pack(text, { pictures }, SUMS)) parts.push(part);
