@@ -13,6 +13,7 @@ import {
   type PublishedNow,
   publish,
   publishedIn,
+  putBack,
   type Signer,
   statusLeftIn,
   storedAt,
@@ -116,6 +117,8 @@ export async function publishTo(
     readonly reports: Reports | null;
     /** Where the files that `hosted.json` names elsewhere are had from; null: from nowhere. */
     readonly web: Web | null;
+    /** Every status file that place ever had, from its own history, by whomever: what is ours of it is put back. */
+    readonly history?: AsyncIterable<Uint8Array> | Iterable<Uint8Array> | undefined;
     /** Compares every file that is out by its digest, and begins again where what lies there isn't this feed. */
     readonly repair?: boolean | undefined;
     /**
@@ -133,6 +136,10 @@ export async function publishTo(
       readonly paused: Status['paused'];
       readonly withdrawn: Decisions['withdrawn'];
     };
+    /** Paused by the last word, and not by this one. */
+    readonly ended: Status['paused'];
+    /** How many of our own words were gone from there, and are put back. */
+    readonly mended: number;
     /** Paused there, and not in this folder. */
     readonly carried: Status['paused'];
     /** The last word there was of an online key that was replaced. */
@@ -146,6 +153,7 @@ export async function publishTo(
   if (!approval) throw new Wrong('Nobody has approved this feed yet: “klang-feed approve”.');
   const signal = o.signal ?? new AbortController().signal;
   const roles = signedSoFar(approvals);
+  const mended = await putBack(o, { said: o.history ?? [], roots });
   const out = await outAt(o, { roots, approval: approval.number, signal });
   const { packages } = policyOf(approval);
   const decisions = await folder.decisions();
@@ -181,7 +189,7 @@ export async function publishTo(
       },
       ...{ store: o.store, source: o.source, online: o.online, signal },
       status: {
-        ...{ paused: [...status.paused, ...carried].map((each) => begunBy(each, now)) },
+        ...{ paused: [...status.paused, ...carried].map((each) => begunBy(each, now, decisions)) },
         ...withLeft(status, out && !out.whole ? out.status : null, approval),
       },
       anew: o.repair ?? false,
@@ -194,7 +202,12 @@ export async function publishTo(
       paused: status.paused,
       withdrawn: decisions.withdrawn.filter(({ sha256 }) => !forEver.has(sha256)),
     };
-    return { ...published, taken, carried, former: !isOurs, isPutBack };
+    const isIn = (all: Status['paused'], { id, revision, way }: Status['paused'][number]) =>
+      all.some((one) => one.id === id && one.revision === revision && one.way === way);
+    const ended = (out?.status?.paused ?? []).filter(
+      (each) => !isIn([...status.paused, ...carried], each),
+    );
+    return { ...published, taken, ended, mended, carried, former: !isOurs, isPutBack };
   } finally {
     await leaveFolder(work);
   }

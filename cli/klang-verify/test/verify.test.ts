@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { bundleDigest, type Receipt } from '@klang-feed/verify';
@@ -94,6 +94,23 @@ test('a Mac is checked against the disk, the feed and the maker’s own files', 
   ]);
   assert.match((await check(receipt, new Map())).unchecked.join(), /isn’t one you named/);
 
+  // The maker's own file, and a receipt that says otherwise: which of the two is wrong is said.
+  place('acme/gate 1');
+  const [item] = receipt.items;
+  assert.match(
+    (
+      await check({ ...receipt, items: [{ ...item, sha256: 'b'.repeat(64) } as never] })
+    ).wrong.join(),
+    /is as its maker made it, and its receipt says that something else/,
+  );
+  // Hidden from a glance, and not from a music program.
+  const hidden = join(plugins, 'VST3/Vendor');
+  mkdirSync(join(hidden, 'Hidden.VST3/Contents'), { recursive: true });
+  symlinkSync(plugins, join(hidden, 'round'));
+  assert.deepStrictEqual(await unnamedIn({ plugins, library }, [receipt]), [
+    'VST3/Vendor/Hidden.VST3',
+  ]);
+  rmSync(hidden, { recursive: true });
   // Whoever has it hears that somebody looks into it, and why.
   await decide(studio.folder, 'pause', ['acme/gate', '1'], { why: 'It crashes' });
   await studio.publish();
@@ -123,12 +140,16 @@ test('a Mac is checked against the disk, the feed and the maker’s own files', 
     join(receipts, 'b.json'),
     JSON.stringify({ ...receipt, format: 'klang-receipt/3' }),
   );
+  // Nothing waits for what never ends.
+  execFileSync('/usr/bin/mkfifo', [join(receipts, 'c.json')]);
   const read = await receiptsIn(receipts);
+  rmSync(join(receipts, 'c.json'));
   assert.deepStrictEqual(
     read.map((each) => [each.file, each.receipt !== null]),
     [
       ['a.json', true],
       ['b.json', false],
+      ['c.json', false],
     ],
   );
   const said = run('--library', library, '--quick');

@@ -40,8 +40,9 @@ website, their repository, their program. Another identity is another feed, howe
 ## What it can't tell you
 
 - **Whether a plugin is harmless.** It says that yours is the maker's own, and what the feed's reviewers know of it.
-- **What no receipt names.** An installer that writes no receipt for something hides it from the first three steps; if it is a plug-in,
-  it is in the list at the end.
+- **What no receipt names.** An installer that writes no receipt for something hides it from the first three steps. If it is a
+  plug-in in one of *your* plug-in folders, or in a folder in them, it is in the list at the end. The Mac's own, in
+  `/Library/Audio/Plug-Ins`, where makers' installers put theirs, are not looked at, and nothing else on the Mac is.
 - **Whether `klang-verify` itself was tampered with.** Get it from its own releases and not from the program you are checking,
   or [make it yourself](how-it-is-built.md) from the source.
 

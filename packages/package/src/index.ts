@@ -26,6 +26,7 @@ export {
   type Placing,
   placingOf,
 } from './placing.ts';
+export { plain } from './plain.ts';
 export { PackageProblem } from './problem.ts';
 export { wrongWith } from './said.ts';
 export { isOnlyPicture, webpParts, webpSize } from './webp.ts';

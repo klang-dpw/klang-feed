@@ -7,6 +7,15 @@ import { wrongInOpen } from './open.ts';
 import { validate } from './validate/index.ts';
 import { isWrong, toldOf } from './validate/report.ts';
 
+/** A pause that stands in the folder and ended already, for whoever thinks that it holds. */
+export const noPauses = async (folder: FeedFolder): Promise<string[]> => [
+  ...new Set(
+    (await folder.endedPauses()).map(
+      ({ id, revision, since }) =>
+        `${id} ${revision}: the pause of ${since} in feed/decisions.json counts for nothing, as it was let go again since. If it should hold, “klang-feed pause” it anew`,
+    ),
+  ),
+];
 /** How far two clocks may be apart that are both right. */
 const CLOCKS = 5 * 60_000;
 
@@ -35,6 +44,7 @@ export async function check(
         stops: true,
         line: `${id} ${revision} is let go again at ${at}, which is yet to come, and no pause before that would count. Set the clock of this Mac, and “klang-feed resume” it again`,
       });
+  for (const line of await noPauses(folder)) wrong.push({ stops: false, line });
   // An approval would find these as well: revisions that were changed, or don't rise.
   if ((await folder.hasRoot()) && !wrong.some(({ stops }) => stops)) {
     const prepared = await prepare(folder, { at: Date.now(), source: null }).catch(

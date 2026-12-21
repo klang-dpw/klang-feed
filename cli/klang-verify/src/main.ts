@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { folderSource, httpsSource } from '@klang-feed/feed';
+import { plain } from '@klang-feed/package';
 import { feedAt, receiptsIn, unnamedIn, verify } from './verify.ts';
 
 const HELP = `klang-verify: whether the plugins placed on this Mac are what their feed offers and their makers made
@@ -16,9 +17,6 @@ It changes nothing. It reads the receipts an installer wrote, every plug-in they
 It ends with 0 when all was checked and is right, 1 when something is wrong, and else 2 when
 something couldn't be checked or is paused by its feed.`;
 
-/** A receipt is anybody's file: nothing in it may move the cursor, or end a line. */
-const plain = (text: string) =>
-  text.replace(/[\p{Cc}\u200e\u200f\u2028-\u202e\u2066-\u2069]/gu, '\ufffd');
 // Whoever reads it may have read enough (`| head`).
 process.stdout.on('error', (error: NodeJS.ErrnoException) => {
   if (error.code !== 'EPIPE') throw error;
@@ -69,7 +67,7 @@ async function run(): Promise<number> {
   const unnamed = await unnamedIn(places, receipts);
   if (unnamed.length) {
     say(
-      `${unnamed.length} more plug-in${unnamed.length === 1 ? ' is' : 's are'} in those folders, and no receipt names ${unnamed.length === 1 ? 'it' : 'them'}:`,
+      `${unnamed.length} more plug-in${unnamed.length === 1 ? ' is' : 's are'} in ${places.plugins}, and no receipt names ${unnamed.length === 1 ? 'it' : 'them'}:`,
     );
     for (const each of unnamed) say(`    ${each}`);
   }

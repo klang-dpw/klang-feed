@@ -79,20 +79,28 @@ export async function look(o: {
       if (!view.status) problems.push(`Its status can’t be used: ${words(view.statusFault)}`);
       const offered = await view.offered();
       const policy = await view.policy();
-      for (const [id, { offered: revision, earlier }] of Object.entries(policy.packages)) {
-        const is = `${id} ${revision}`;
-        const found = offered.find(({ manifest }) => manifest.id === id);
-        const why = found ? null : await withdrawal(view, out?.status ?? null, id, revision);
-        if (why) withdrawn?.push(`${is}: ${why}`);
-        else gives?.push(is);
-        if (!why && !found) problems.push(`${is} is not offered, though its policy says so.`);
-        const reasons = Map.groupBy(found?.paused ?? [], ({ reason }) => reason);
-        for (const [reason, ways] of reasons)
-          paused?.push(`${is}, from ${ways.map(({ way }) => way).join(', ')}: ${reason}`);
-        if (!o.whole || !found) continue;
-        for (const each of [revision, ...earlier])
-          problems.push(...(await faultsOf(view, id, each, join(work, 'got'))));
-      }
+      // By what a Mac reads; and where it can't use that, by what lies there.
+      const status = view.status ?? out?.status ?? null;
+      for (const [id, { offered: newest, earlier }] of Object.entries(policy.packages))
+        for (const revision of [newest, ...earlier]) {
+          const is = `${id} ${revision}`;
+          const { digests, faults } = await lookInto(view, id, revision, {
+            into: join(work, 'got'),
+            whole: o.whole,
+          });
+          const why = status?.withdrawn.find(({ sha256 }) => digests.includes(sha256))?.reason;
+          if (why !== undefined) {
+            withdrawn?.push(`${is}: ${why}`);
+            continue;
+          }
+          if (revision === newest) gives?.push(is);
+          if (revision === newest && !offered.some(({ manifest }) => manifest.id === id))
+            problems.push(`${is} is not offered, though its policy says so.`);
+          const its = status?.paused.filter((one) => one.id === id && one.revision === revision);
+          for (const [reason, ways] of Map.groupBy(its ?? [], (one) => one.reason))
+            paused?.push(`${is}, from ${ways.map(({ way }) => way).join(', ')}: ${reason}`);
+          problems.push(...faults);
+        }
       return {
         ...{ name: view.name, approval: view.approval.version, policy },
         ...{ paused: paused ?? [], withdrawn: withdrawn ?? [], offered: gives ?? [], problems },
@@ -155,9 +163,21 @@ async function behind(
     ...(last > view.approval.version ? [`Approval ${last} isn’t published.`] : []),
   ];
 }
-/** What a Mac couldn't have of a package: itself, a picture, or a file the feed serves. */
-async function faultsOf(view: View, id: string, revision: number, into: string) {
+/**
+ * What a revision may be withdrawn by, and what a Mac couldn't have of it: itself, a picture, or a file the feed serves.
+ * Not whole, it goes by what is signed of it, which names no file of its maker's.
+ */
+async function lookInto(
+  view: View,
+  id: string,
+  revision: number,
+  { into, whole }: { readonly into: string; readonly whole: boolean },
+): Promise<{ readonly digests: readonly string[]; readonly faults: readonly string[] }> {
   const faults: string[] = [];
+  const info = await view.lookup(packagePath(id, revision));
+  const { manifest: signed } = (info?.custom.klang ?? {}) as { manifest?: string };
+  const named = [info?.sha256, signed].filter((each) => each !== undefined);
+  if (!whole) return { digests: named, faults };
   const has = async (path: string, at: string): Promise<boolean> => {
     try {
       await view.fetchToLookInto(path, at);
@@ -167,25 +187,15 @@ async function faultsOf(view: View, id: string, revision: number, into: string) 
       return false;
     }
   };
-  if (!(await has(packagePath(id, revision), into))) return faults;
-  const { manifest } = await withPackage(into, async (opened) => opened);
+  if (!(await has(packagePath(id, revision), into))) return { digests: named, faults };
+  const { manifest, named: inIt } = await withPackage(into, async (opened) => opened);
   const files = servable(manifest).map((file) => filePath(id, file.sha256, file.archive));
   for (const path of manifest.media.map(({ sha256 }) => mediaPath(id, sha256, 'webp')))
     await has(path, `${into}-file`);
   // One that has an address of its own needn't be served.
   for (const path of files) if (await view.lookup(path)) await has(path, `${into}-file`);
-  return faults;
+  return { digests: [...named, ...inIt.digests], faults };
 }
-/** Why the status took a package away; null: it didn't. */
-async function withdrawal(view: View, status: Status | null, id: string, revision: number) {
-  const info = await view.lookup(packagePath(id, revision));
-  const { manifest } = (info?.custom.klang ?? {}) as { manifest?: string };
-  return (
-    status?.withdrawn.find(({ sha256 }) => sha256 === info?.sha256 || sha256 === manifest)
-      ?.reason ?? null
-  );
-}
-
 /** What was withdrawn, each revision once, however many files it has; and why. */
 export const goneIn = (
   withdrawn: readonly Pick<Policy['withdrawn'][number], 'id' | 'revision' | 'sha256' | 'say'>[],

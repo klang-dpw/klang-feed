@@ -331,7 +331,9 @@ for (const [what, serve, found] of [
     sites.set(SITE, serve as Serve);
     sites.set('new.example.org/gate', page('The new home'));
     sites.set('new.example.org/login', page('Who are you?'));
-    const links = wrong(await run(0)).filter((each) => each.startsWith('link'));
+    // Impatient where nobody answers, and nowhere else: a busy Mac keeps a right answer waiting too.
+    const asking = what === 'one that never answers' ? { web: web({ quietMs: 200 }) } : {};
+    const links = wrong(await run(0, asking)).filter((each) => each.startsWith('link'));
     if (found) assert.ok(links.includes(found));
     else assert.deepStrictEqual(links, []);
   });

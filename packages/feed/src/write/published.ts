@@ -94,17 +94,18 @@ async function hasMetadata(store: FeedStore): Promise<boolean> {
   for await (const { path } of store.list()) if (path.startsWith('metadata/')) return true;
   return false;
 }
+function digestOfStatus(role: Uint8Array): string {
+  const { targets } = bodyOf(role) as Body & {
+    readonly targets: Record<string, { hashes: { sha256: string } }>;
+  };
+  return targets[STATUS_PATH]?.hashes.sha256 ?? '';
+}
 /** The document a signed status names. */
 async function statusBy(
   role: Uint8Array,
   get: (path: string, most: number) => Promise<Uint8Array | null>,
 ): Promise<Status> {
-  const digest = told('status', () => {
-    const { targets: all } = bodyOf(role) as Body & {
-      readonly targets: Record<string, { hashes: { sha256: string } }>;
-    };
-    return all[STATUS_PATH]?.hashes.sha256 ?? '';
-  });
+  const digest = told('status', () => digestOfStatus(role));
   const said = await get(storedAt(STATUS_PATH, digest), mostOfTarget(STATUS_PATH));
   if (!said || sha256(said) !== digest) throw damaged('status');
   return told('status', () => read('status', said));
@@ -153,6 +154,55 @@ export async function lastWordIn(
     }
   }
   return null;
+}
+/**
+ * Puts back every status that the online key which counts now signed and that is gone from there, or is another now. Told
+ * by its signature alone: who wrote it when, and under which name, anybody may have made up.
+ */
+export async function putBack(
+  { store }: { readonly store: FeedStore },
+  o: {
+    /** Files that lay there once, in no order: roles, the documents they name, and whatever else. */
+    readonly said: AsyncIterable<Uint8Array> | Iterable<Uint8Array>;
+    readonly roots: readonly Uint8Array[];
+  },
+): Promise<number> {
+  const by = whoCounts(o.roots);
+  const files = new Map<string, Uint8Array>();
+  for await (const bytes of o.said) files.set(sha256(bytes), bytes);
+  // By their version: of two that our key gave one number, either will do.
+  const roles = new Map<number, Uint8Array>();
+  for (const bytes of files.values())
+    if (isSaid(() => bodyOf(bytes)._type === 'targets' && isBy(bytes, by)))
+      roles.set(bodyOf(bytes).version, bytes);
+  let back = 0;
+  for (const [version, role] of roles) {
+    const says = await statusBy(role, async (path) => files.get(digestIn(path)) ?? null).then(
+      () => files.get(digestOfStatus(role)) as Uint8Array,
+      () => null,
+    );
+    if (!says) continue;
+    const path = `metadata/${version}.status.json`;
+    let isGone = false;
+    for (const [at, bytes] of [
+      [storedAt(STATUS_PATH, sha256(says)), says],
+      [path, role],
+    ] as const) {
+      if (await store.holds(at, sha256(bytes))) continue;
+      await store.put(at, bytes, sha256(bytes));
+      isGone = true;
+    }
+    if (isGone) back += 1;
+  }
+  return back;
+}
+const digestIn = (path: string) => /[0-9a-f]{64}/.exec(path)?.[0] ?? '';
+function isSaid(of: () => boolean): boolean {
+  try {
+    return of();
+  } catch {
+    return false;
+  }
 }
 /** One approval as it was published, every file of it held against what its signers named. */
 export interface ApprovalThere {

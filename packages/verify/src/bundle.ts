@@ -21,6 +21,9 @@ function utf8(bytes: Uint8Array, what: string): string {
   return text;
 }
 
+/** As much as is opened of a plugin's files, and so as much as a bundle may take: a file may be said to be any length. */
+export const MOST_BYTES = 32 * 1024 ** 3;
+
 export async function fileDigest(path: string): Promise<string> {
   const hash = createHash('sha256');
   for await (const part of createReadStream(path)) hash.update(part);
@@ -58,6 +61,7 @@ export async function differsIn(one: string, other: string): Promise<string[]> {
 /** The digest's lines in order, each with the path it is about. */
 async function linesOf(folder: string): Promise<{ readonly of: string; readonly says: string }[]> {
   const lines: { of: string; says: string }[] = [];
+  let bytes = 0;
   const walk = async (at: string, below: string): Promise<void> => {
     const entries = await entriesByName(at);
     // JavaScript's own order is the specification's: by UTF-16 code units.
@@ -77,6 +81,8 @@ async function linesOf(folder: string): Promise<{ readonly of: string; readonly 
       } else if (!is.isFile()) {
         throw no(`${told} is no file, folder or link.`);
       } else if (told !== 'Contents/CodeResources') {
+        bytes += is.size;
+        if (bytes > MOST_BYTES) throw no('It is larger than any plugin’s files.');
         // That one is a stapled ticket: it changes no code, and macOS or the maker may add it later.
         const runs = is.mode & 0o111 ? 'x' : '-';
         lines.push({ of: told, says: `F ${told} ${runs} ${await fileDigest(path)}` });

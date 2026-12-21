@@ -3,9 +3,9 @@ import { PLACES } from '@klang-feed/feed';
 import { type FeedFolder, type Revision, Wrong } from './folder.ts';
 import { digestsOf, make } from './made.ts';
 import { writePages } from './open.ts';
+import { endNow, sinceNow } from './pauses.ts';
 
-const timeOf = (ms: number) => `${new Date(ms).toISOString().slice(0, 19)}Z`;
-const now = () => timeOf(Date.now());
+const now = () => `${new Date().toISOString().slice(0, 19)}Z`;
 
 async function named(folder: FeedFolder, [id, revision]: readonly string[]): Promise<Revision> {
   if (!id || !revision) throw new Wrong('Name a package and its revision: acme/gate 3');
@@ -37,11 +37,12 @@ export async function decide(
   const is = `${id} ${revision}`;
   if (what === 'resume') {
     const { paused, withdrawn } = await folder.decisions();
+    const at = endNow({ paused }, of);
     if (withdrawn.some(its)) throw new Wrong(`${is} was withdrawn, which is for ever.`);
     await folder.decide((was) => ({
       ...was,
       paused: was.paused.filter((each) => !its(each)),
-      resumed: [...was.resumed.filter((each) => !its(each)), { id, revision, at: now() }],
+      resumed: [...was.resumed.filter((each) => !its(each)), { id, revision, at }],
     }));
     if (paused.some(its)) return `${is} isn’t paused any more, once you publish.`;
     // Somebody may have paused it elsewhere, and what is published says so.
@@ -51,9 +52,7 @@ export async function decide(
   if (what === 'pause') {
     const ways = o.from === undefined ? PLACES : PLACES.filter((place) => place === o.from);
     if (!ways.length) throw new Wrong(`--from is one of ${PLACES.join(', ')}; without it, all.`);
-    // After the last time it was let go, whatever this Mac's clock says: a pause from before that is none.
-    const ended = (await folder.decisions()).resumed.filter(its).map(({ at }) => Date.parse(at));
-    const since = timeOf(Math.max(Date.now(), ...ended.map((at) => at + 1000)));
+    const since = sinceNow(await folder.decisions(), of);
     const paused = ways.map((way) => ({ id, revision, way, reason, since }));
     await folder.decide((was) => ({
       ...was,
@@ -75,6 +74,13 @@ export async function decide(
     ],
   }));
   // Its page tells how to get it by hand. Another that has the same file is told of with the next approval.
-  if ((await folder.settings()).open) await writePages(folder, [id]);
-  return `${is} and its files are withdrawn: at once when you publish, and for ever with your next approval.`;
+  // It waits for no page: what is wrong with one is said beside it.
+  const page = (await folder.settings()).open
+    ? await writePages(folder, [id]).then(
+        () => '',
+        (error: unknown) =>
+          ` Its page can’t be made, and doesn’t say so yet: ${error instanceof Error ? error.message : error}`,
+      )
+    : '';
+  return `${is} and its files are withdrawn: at once when you publish, and for ever with your next approval.${page}`;
 }

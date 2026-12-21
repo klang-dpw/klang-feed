@@ -13,7 +13,7 @@ import {
   placingOf,
   withPackage,
 } from '@klang-feed/package';
-import { bundleDigest, differsIn, fileDigest } from './bundle.ts';
+import { bundleDigest, differsIn, fileDigest, MOST_BYTES } from './bundle.ts';
 import { takeContents } from './contents.ts';
 import { openFiles } from './open.ts';
 import { ContentsProblem } from './problem.ts';
@@ -38,9 +38,11 @@ export async function checkItems(receipt: Receipt, places: Places): Promise<OnDi
     const at = join(places[item.root], item.place);
     try {
       const is = await lstat(at);
-      // Only a folder or a file has a digest: a pipe would be waited on for ever.
+      // Only a folder or a file has a digest: a pipe would be waited on for ever, and so would a file of any length.
       const digest =
-        is.isDirectory() || is.isFile() ? await digestAt(item, at, is.isDirectory()) : null;
+        is.isDirectory() || (is.isFile() && is.size <= MOST_BYTES)
+          ? await digestAt(item, at, is.isDirectory())
+          : null;
       return { item, state: digest === item.sha256 ? 'same' : 'changed' };
     } catch (error) {
       const { code } = error as NodeJS.ErrnoException;
@@ -95,8 +97,11 @@ export interface FromMaker {
   readonly items: readonly {
     readonly item: Item;
     readonly state: 'made of its files' | 'not of its files' | 'built here';
-    /** Where the bundle that lies there now is another than its maker's, by the paths in it. */
-    readonly differs: readonly string[];
+    /**
+     * Where the bundle that lies there now is another than its maker's, by the paths in it; none: it is the same.
+     * Null: they can't be held against each other, as one of them isn't there.
+     */
+    readonly differs: readonly string[] | null;
   }[];
   /** Bundles the package's files give and the receipt doesn't name: a kind left out, or one placed and not told. */
   readonly untold: readonly Item[];
@@ -119,7 +124,7 @@ export async function checkMade(
       throw new Error('This is not the package the receipt names.');
     const { manifest } = opened;
     const all = (state: FromMaker['items'][number]['state']): FromMaker => ({
-      ...{ items: receipt.items.map((item) => ({ item, state, differs: [] })), untold: [] },
+      ...{ items: receipt.items.map((item) => ({ item, state, differs: null })), untold: [] },
     });
     const placing = usedBy(receipt, opened);
     if (!placing)
@@ -146,7 +151,9 @@ export async function checkMade(
           const there = join(places[item.root], item.place);
           // One that is gone, or has no digest, is told by step 1.
           const differs =
-            its && item.root === 'plugins' ? await differsIn(there, its.from).catch(() => []) : [];
+            its && item.root === 'plugins'
+              ? await differsIn(there, its.from).catch(() => null)
+              : null;
           return { item, state, differs };
         }),
         untold: ready

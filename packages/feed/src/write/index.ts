@@ -38,6 +38,7 @@ export {
   lyingIn,
   type PublishedNow,
   publishedIn,
+  putBack,
   statusLeftIn,
 } from './published.ts';
 export {

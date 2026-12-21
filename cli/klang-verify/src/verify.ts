@@ -2,7 +2,8 @@
  * Whether the plugins an installer placed on this Mac are the ones a feed offers and their makers made
  * (klang-receipt/4 §4). It reads: the receipts, the plug-ins, the feed, and the makers' files. It changes nothing.
  */
-import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { mkdir, mkdtemp, open, readdir, realpath, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -15,7 +16,7 @@ import {
   type View,
 } from '@klang-feed/feed';
 import { memoryTrust } from '@klang-feed/feed/write';
-import { type PackageFile, withPackage } from '@klang-feed/package';
+import { onDisk, type PackageFile, withPackage } from '@klang-feed/package';
 import {
   checkFeed,
   checkItems,
@@ -50,13 +51,27 @@ export async function receiptsIn(
   return Promise.all(
     names.map(async (file) => {
       try {
-        return { file, receipt: readReceipt(await readFile(join(folder, file), 'utf8')) };
+        return { file, receipt: readReceipt(await wordsAt(join(folder, file))) };
       } catch (error) {
         return { file, receipt: null, why: words(error) };
       }
     }),
   );
 }
+
+/** A receipt's text. Anybody may have put something there: a pipe would be waited on for ever. */
+async function wordsAt(path: string): Promise<string> {
+  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    const is = await file.stat();
+    if (!is.isFile()) throw new Error('it is no file.');
+    if (is.size > MOST_RECEIPT) throw new Error('it is longer than any receipt.');
+    return await file.readFile('utf8');
+  } finally {
+    await file.close();
+  }
+}
+const MOST_RECEIPT = 16 * 1024 * 1024;
 
 /** The feed at an address, by the identity its own first root gives it: a receipt names that, never an address. */
 export async function feedAt(source: FeedSource): Promise<{ id: string; root: Uint8Array }> {
@@ -227,8 +242,12 @@ async function againstItsFiles(
     ...{ package: o.file, bring, work: inside, signal },
   });
   for (const { item, state, differs } of items) {
-    const [first = '', ...more] = differs;
-    if (first)
+    const [first = '', ...more] = differs ?? [];
+    if (state === 'not of its files' && differs?.length === 0)
+      wrong.push(
+        `${item.place} is as its maker made it, and its receipt says that something else was placed.`,
+      );
+    else if (first)
       wrong.push(
         `${item.place} is not as its maker made it: ${[first, ...more.slice(0, 2)].join(', ')}${more.length > 2 ? `, and ${more.length - 2} more` : ''}.`,
       );
@@ -243,23 +262,27 @@ async function againstItsFiles(
     if (state !== 'gone') wrong.push(`${item.place} lies there, and its receipt doesn’t name it.`);
 }
 
-/** Plug-ins that no receipt names: most Macs have some, and nothing here speaks for them. */
+/** Plug-ins in these folders, and in folders in them, that no receipt names: most Macs have some, and nothing here speaks for them. */
 export async function unnamedIn(
   { plugins }: Places,
   receipts: readonly Receipt[],
 ): Promise<string[]> {
-  const told = new Set(receipts.flatMap(({ items }) => items.map(({ place }) => place)));
-  const all = await Promise.all(
-    [
-      ['Components', '.component'],
-      ['VST3', '.vst3'],
-      ['CLAP', '.clap'],
-    ].map(async ([folder = '', ending = '']) =>
-      (await readdir(join(plugins, folder)).catch(() => []))
-        .filter((name) => name.endsWith(ending))
-        .map((name) => `${folder}/${name}`),
-    ),
-  );
-  return all.flat().filter((place) => !told.has(place));
+  const told = new Set(receipts.flatMap(({ items }) => items.map(({ place }) => onDisk(place))));
+  const found: string[] = [];
+  // A music program looks into folders, and through links; one that leads back would be gone round for ever.
+  const seen = new Set<string>();
+  const look = async (place: string): Promise<void> => {
+    const at = await realpath(join(plugins, place)).catch(() => null);
+    if (at === null || seen.has(at)) return;
+    seen.add(at);
+    const names = await readdir(at).catch(() => []);
+    for (const name of names.sort()) {
+      const its = `${place}/${name}`;
+      if (/\.(?:component|vst3|clap)$/i.test(name)) found.push(its);
+      else if ((await stat(join(at, name)).catch(() => null))?.isDirectory()) await look(its);
+    }
+  };
+  for (const folder of ['Components', 'VST3', 'CLAP']) await look(folder);
+  return found.filter((place) => !told.has(onDisk(place)));
 }
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));

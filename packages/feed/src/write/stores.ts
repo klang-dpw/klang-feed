@@ -1,14 +1,22 @@
 /** Where a feed is written (spec/interfaces/README.md, "FeedStore"): a folder, which any static host or git can serve. */
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { lstat, mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { hold } from '../hold.ts';
 import type { FeedStore } from '../interfaces.ts';
+import { Damaged } from './problem.ts';
 
 export function folderStore(folder: string): FeedStore {
+  /** Below the folder itself: whoever may write there could have put a link that leads out in place of a folder. */
+  const inside = async (at: string) => {
+    await mkdir(dirname(at), { recursive: true });
+    const [top, own] = await Promise.all([realpath(folder), realpath(dirname(at))]);
+    if (own !== join(top, relative(folder, dirname(at))))
+      throw new Damaged(`${relative(folder, dirname(at))} is a link there: take it away.`);
+  };
   /** A file its name, whatever goes by that now: a folder there is nothing of the feed's. */
   const named = async (part: string, at: string) => {
     if ((await lstat(at).catch(() => null))?.isDirectory()) await rm(at, { recursive: true });
@@ -18,7 +26,7 @@ export function folderStore(folder: string): FeedStore {
   const place = async (path: string, bytes: Uint8Array) => {
     const at = join(folder, path);
     const part = `${at}.${randomUUID()}.part`;
-    await mkdir(dirname(at), { recursive: true });
+    await inside(at);
     try {
       const file = await open(part, 'wx');
       try {
@@ -39,7 +47,7 @@ export function folderStore(folder: string): FeedStore {
       const at = join(folder, path);
       const part = `${at}.${randomUUID()}.part`;
       const hash = createHash('sha256');
-      await mkdir(dirname(at), { recursive: true });
+      await inside(at);
       try {
         await pipeline(
           bytes instanceof Uint8Array ? Readable.from([bytes]) : bytes,

@@ -1,5 +1,5 @@
 /** The command line of a feed: each command is an owner's verb, with its answer in lines. */
-import { readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { FeedProblem, feedId, folderSource, httpsSource } from '@klang-feed/feed';
@@ -11,13 +11,13 @@ import {
   pemSigner,
   readRoot,
 } from '@klang-feed/feed/write';
-import { PackageProblem } from '@klang-feed/package';
+import { PackageProblem, plain } from '@klang-feed/package';
 import { ContentsProblem } from '@klang-feed/verify';
 import { add } from './add.ts';
 import { prepare, sign } from './approve.ts';
 import { lookForNewer, measureNewer, take } from './bot.ts';
 import { rootChanges } from './changes.ts';
-import { check } from './check.ts';
+import { check, noPauses } from './check.ts';
 import { isMerged, sourceOf } from './commit.ts';
 import { decide } from './decide.ts';
 import { doubtsOf } from './doubt.ts';
@@ -84,6 +84,7 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
              [--not-withdrawn <digest>]…  what was withdrawn by mistake
   klang-feed publish --to <folder>        the approval, with today's status, for Macs to read
              [--repair]                   compares every file that lies there, and mends it
+             [--history <folder>]         status files that place ever had, under any name: ours are put back
   klang-feed status --at <folder or https address>        what is published, and what waits
              [--identity <identity>]      from anywhere else than the feed's own folder
              [--within <hours>]           for a watcher: it is wrong, too, if it wasn't published since then
@@ -106,9 +107,6 @@ something is wrong, and 2 when something couldn't be asked. "Run your own feed" 
 const [RIGHT, WRONG, UNSURE] = [0, 1, 2];
 const many = (count: number, what: string) => `${count} ${what}${count === 1 ? '' : 's'}`;
 
-/** What a manifest, a server or a colleague wrote could move the cursor, or turn a line around: it is shown as a mark. */
-const plain = (text: string) =>
-  text.replace(/\n/g, ' ⏎ ').replace(/[\p{Cc}\u200e\u200f\u2028-\u202e\u2066-\u2069]/gu, '\ufffd');
 // Whoever reads it may have read enough (`| head`).
 process.stdout.on('error', (error: NodeJS.ErrnoException) => {
   if (error.code !== 'EPIPE') throw error;
@@ -125,6 +123,13 @@ function helpWith(command: string): void {
   if (its.length) process.stdout.write(`${its.join('\n')}\n\n${end}\n`);
   else help();
 }
+/** The files directly in a folder, and no pipe or link: what may be anybody's is read as bytes, and no more of it than fits. */
+async function* filesIn(folder: string): AsyncGenerator<Uint8Array> {
+  for (const each of await readdir(folder, { withFileTypes: true }))
+    if (each.isFile() && (await stat(join(folder, each.name))).size <= MOST_STATUS)
+      yield await readFile(join(folder, each.name));
+}
+const MOST_STATUS = 4 * 1024 * 1024;
 const parse = () =>
   parseArgs({
     allowPositionals: true,
@@ -147,6 +152,7 @@ const parse = () =>
         report: { type: 'string' },
         try: { type: 'boolean' },
         repair: { type: 'boolean' },
+        history: { type: 'string' },
       },
       ...{
         identity: { type: 'string' },
@@ -578,6 +584,7 @@ async function run(): Promise<number> {
       const online = await signerOf(await id(), 'online', values.key);
       const out = await publishTo(folder, {
         ...{ ...place, online, reports, web: createWeb(), repair: values.repair },
+        history: values.history === undefined ? undefined : filesIn(resolve(values.history)),
         sure: (left) => {
           say(
             left
@@ -590,6 +597,10 @@ async function run(): Promise<number> {
       say(
         `Approval ${out.approval} is out, with ${many(out.offered, 'package')}, until ${out.expires.slice(0, 10)}.`,
       );
+      if (out.mended)
+        say(
+          `! ${many(out.mended, 'earlier word')} of ours ${out.mended === 1 ? 'was' : 'were'} changed or taken away there, and ${out.mended === 1 ? 'is' : 'are'} put back. Find out who may write there.`,
+        );
       if (out.isPutBack)
         say(
           '! Another word than the last was in use there: somebody put it back, or the last publishing broke off. This goes on from the last. Find out how that came.',
@@ -600,6 +611,11 @@ async function run(): Promise<number> {
         say(`paused: ${line}`);
       for (const each of goneIn(out.taken.withdrawn))
         say(`withdrawn: ${sentence(each)} It lasts for ever once you approve.`);
+      for (const line of new Set(
+        out.ended.map(({ id, revision, reason }) => `${id} ${revision}: ${reason}`),
+      ))
+        say(`not paused any more: ${line}`);
+      for (const line of await noPauses(folder)) say(`! ${line}`);
       const last = (await folder.approvals()).at(-1);
       for (const each of await waitingIn(folder, last ? policyOf(last).packages : {}))
         say(`waits for an approval: ${each}`);

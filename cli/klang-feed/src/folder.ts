@@ -193,8 +193,16 @@ export class FeedFolder {
   }
   /** A pause that was let go since it began is none, though somebody merges it only now. */
   async decisions(): Promise<Decisions> {
-    const said = (await this.#json('feed/decisions.json', decisions)) ?? UNDECIDED;
+    const said = await this.#decided();
     return { ...said, paused: said.paused.filter((each) => !isResumed(said, each)) };
+  }
+  /** The pauses that stand there and count for nothing: right for one merged late, and not for one written by hand. */
+  async endedPauses(): Promise<Decisions['paused']> {
+    const said = await this.#decided();
+    return said.paused.filter((each) => isResumed(said, each));
+  }
+  async #decided(): Promise<Decisions> {
+    return (await this.#json('feed/decisions.json', decisions)) ?? UNDECIDED;
   }
   async decide(change: (was: Decisions) => Decisions): Promise<void> {
     const path = 'feed/decisions.json';

@@ -6,6 +6,7 @@ import { chmod, lstat, mkdir, readdir, realpath, rmdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { PackageFile } from '@klang-feed/package';
+import { MOST_BYTES } from './bundle.ts';
 import { ContentsProblem } from './problem.ts';
 import { must, run } from './run.ts';
 
@@ -13,7 +14,7 @@ type Archive = PackageFile['archive'];
 /** How deep an archive in an archive is still opened. */
 const DEEPEST = 2;
 /** All that is opened for one way together: a small file can hold archives enough to keep a Mac busy for a day. */
-export const MOST = { bytes: 32 * 1024 ** 3, entries: 500_000, archives: 64, minutes: 60 };
+export const MOST = { bytes: MOST_BYTES, entries: 500_000, archives: 64, minutes: 60 };
 
 export interface Opening {
   readonly signal?: AbortSignal | undefined;

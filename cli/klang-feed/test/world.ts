@@ -55,5 +55,5 @@ export const web = (more: Parameters<typeof createWeb>[0] = {}) =>
       port,
       secure: false,
     }),
-    ...{ gapMs: 0, quietMs: 150, pageMs: 400, ...more },
+    ...{ gapMs: 0, quietMs: 5000, pageMs: 5000, ...more },
   });
