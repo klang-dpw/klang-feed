@@ -57,8 +57,11 @@ export function publicKeyOf(pem: string | KeyObject): PublicKey {
             public: object.export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex'),
           },
         };
-  return { id: sha256(new TextEncoder().encode(json.canonicalize(key))), key };
+  return { id: idOf(key), key };
 }
+/** A key's id is the digest of the key, so that whoever knows the one knows the other. */
+export const idOf = (key: PublicKey['key']): string =>
+  sha256(new TextEncoder().encode(json.canonicalize(key)));
 
 /** Whether this key signed these bytes. */
 export function isSigned({ key }: PublicKey, bytes: Uint8Array, signature: string): boolean {

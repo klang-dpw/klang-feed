@@ -151,7 +151,14 @@ installed stays. If it had a `floor`, keep that in `feed/decisions.json`: its re
 feed go on from what they had. The folder you publish to may be empty: nothing in the old place is needed.
 
 **What is published was damaged**, or somebody wrote into it: `publish` refuses, and says what isn't as this feed signed
-it. Find out how that came; then `klang-feed publish --to … --repair` puts everything there anew.
+it. Find out how that came; then `klang-feed publish --to … --repair` puts everything there anew. Another feed's place is
+never published over, not with `--repair` either: empty it first, if that is what you want.
+
+**Two copies of the folder** drift apart, so keep one, or keep it in git and pull before you approve. `publish` refuses
+from a copy that hasn't the approval that is out, as it could bring back what the other one withdrew. Was the newer copy
+lost, its last approval is still where it was published: make `feed/approvals/<n>/`, with `<n>` the approval that `status`
+names; copy into it the newest of each `targets`, `plugins` and `bin-…` out of `metadata/`, and, as `policy.json`, the
+newest `targets/<digest>.policy.json`. Put the packages and decisions right by hand, then approve.
 
 **Validation** finds what breaks by itself: `klang-feed validate` asks again whether links work and makers' files are
 still the ones you approved. A file that is gone, or another one than was approved, is paused at the next publishing by
@@ -167,7 +174,7 @@ itself, and offered again once it is right. Everything else it finds is for you.
 | | |
 | --- | --- |
 | `feed/feed.json` | What the feed is: its bins, repository, and the `licences` you have read |
-| `feed/decisions.json` | What you decided: paused, withdrawn, floors, warnings accepted. The commands write it; you may too. Its `number` grows with each decision, so that an old copy of the folder can't publish over a newer one: add one when you write in it yourself |
+| `feed/decisions.json` | What you decided: paused, withdrawn, floors, warnings accepted. The commands write it; you may too |
 | `feed/root/`, `feed/approvals/` | Everything that was ever signed. Keep it all: an approval is made on the one before |
 | `publishers/<publisher>/<plugin>/<revision>/` | A package: `manifest.json`, `media/`, and `hosted.json` for files the feed serves |
 | `files/` | Those files, by digest. They may be large; a feed's repository can leave them out and keep them elsewhere |

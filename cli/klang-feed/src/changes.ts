@@ -3,11 +3,18 @@
  * left out for being thought harmless; what changes whose code runs, or where, is marked.
  */
 import type { Policy } from '@klang-feed/feed';
-import { bodyOf, type Holders, type Keepers, readRoot } from '@klang-feed/feed/write';
+import {
+  bodyOf,
+  type Holders,
+  isBy,
+  type Keepers,
+  type PluginFile,
+  readRoot,
+} from '@klang-feed/feed/write';
 import type { KlangPackage } from '@klang-feed/package';
 import { facts } from './facts.ts';
 import type { Made } from './made.ts';
-import type { Offer } from './offer.ts';
+import { filesOf, type Offer } from './offer.ts';
 
 const list = (values: readonly string[]) => [...new Set(values)].sort().join(', ') || 'none';
 /** Whoever changes one of these changes what runs, whose it is, or what a project finds. */
@@ -41,6 +48,8 @@ export interface Before {
   readonly policy: Policy;
   readonly made: readonly Made[];
   readonly targets: Uint8Array;
+  /** Every file it signed of a plugin's. */
+  readonly files: readonly PluginFile[];
 }
 export interface Changes {
   readonly lines: readonly string[];
@@ -49,18 +58,22 @@ export interface Changes {
 }
 export function changesOf(
   offer: Offer,
-  before: Before | null,
+  last: Before | null,
   o: { readonly keepers: Keepers; readonly notWithdrawn: readonly string[] },
 ): Changes {
-  const lines = before ? byOtherKeys(o.keepers, before.targets) : [];
+  const lines = last ? byOtherKeys(o.keepers, last.targets) : [];
+  // One that another key signed is nothing this one's holder ever said yes to, nor need its holder have been honest.
+  const before = last && isBy(last.targets, o.keepers.approval) ? last : null;
+  if (last && !before)
+    lines.push('! the approval before is signed by a key that was replaced, so all of it is shown');
   const changed: Made[] = [];
   const was = before?.policy.packages ?? {};
   const ofId = Map.groupBy(offer.made, ({ id }) => id);
   for (const [id, now] of Object.entries(offer.policy.packages)) {
     const old = was[id];
     const its = ofId.get(id) ?? [];
-    const last = before?.made.find((each) => each.id === id && each.revision === old?.offered);
-    let previous = last ?? null;
+    const out = before?.made.find((each) => each.id === id && each.revision === old?.offered);
+    let previous = out ?? null;
     for (const one of its) {
       const isOffered = one.revision === now.offered;
       const anew = isOffered && old?.offered !== now.offered;
@@ -70,7 +83,7 @@ export function changesOf(
       lines.push(
         `${old ? 'changed' : 'new'}: ${id}, revision ${old && isOffered ? `${old.offered} → ` : ''}${one.revision}${place}`,
       );
-      if (old && !last && !previous)
+      if (old && !out && !previous)
         lines.push('  ! the revision before isn’t in the folder any more, so all of it is shown');
       lines.push(...against(one, previous));
       previous = one;
@@ -84,6 +97,9 @@ export function changesOf(
   }
   for (const id of Object.keys(was))
     if (!offer.policy.packages[id]) lines.push(`leaves the feed: ${id}`);
+  const stays = new Set(filesOf(offer.made).map(({ path }) => path));
+  for (const { path } of before?.files ?? [])
+    if (!stays.has(path)) lines.push(`no more in the feed: ${path}`);
   const gone = new Set(before?.policy.withdrawn.map(({ sha256 }) => sha256));
   for (const each of offer.policy.withdrawn)
     if (!gone.has(each.sha256))

@@ -78,6 +78,7 @@ export async function publishTo(
     return await publish({
       feed: {
         ...{ roots, roles },
+        approvals: approvals.map((each) => each.roles.get('targets') as Uint8Array),
         // What is out was compared when it went out, and lies there whole: it is only renewed.
         ...(same
           ? await stored(o.source, approval, signal)
@@ -85,7 +86,6 @@ export async function publishTo(
       },
       ...{ store: o.store, source: o.source, online: o.online, signal },
       status: await statusOf(folder, approval, o.reports),
-      decisions: (await folder.decisions()).number,
       anew: o.repair ?? false,
       ...(o.at === undefined ? {} : { at: o.at }),
     });

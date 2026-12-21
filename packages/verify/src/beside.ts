@@ -1,25 +1,26 @@
 /** What a package places outside the plug-ins' folders: presets, samples, and never anything that runs. */
 import { chmod, open, stat } from 'node:fs/promises';
+import { basename } from 'node:path';
 import type { Ready } from './contents.ts';
 
 const besides = (ready: readonly Ready[]) =>
   ready.filter(({ root }) => root === 'library').map(({ from }) => from);
 
 /**
- * Whether any of it is a program or a `#!` script, by its first bytes. Another app's folder may run what it finds
+ * The first of it that is a program or a `#!` script, by its first bytes; null: none is. Another app's folder may run what it finds
  * there. Other kinds of script an app may read are not told apart.
  */
-export async function codeBeside(ready: readonly Ready[]): Promise<boolean> {
+export async function codeBeside(ready: readonly Ready[]): Promise<string | null> {
   for (const file of besides(ready)) {
     const handle = await open(file, 'r');
     try {
       const { buffer, bytesRead } = await handle.read(Buffer.alloc(4), 0, 4, 0);
-      if (isCode(buffer.subarray(0, bytesRead))) return true;
+      if (isCode(buffer.subarray(0, bytesRead))) return basename(file);
     } finally {
       await handle.close();
     }
   }
-  return false;
+  return null;
 }
 /** One file, both byte orders, and the two universal kinds. */
 const MACH_O = new Set([

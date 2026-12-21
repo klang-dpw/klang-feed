@@ -14,6 +14,7 @@ import {
   bodyOf,
   type Composed,
   composeApproval,
+  filesSigned,
   type Keepers,
   readRoot,
   type Signer,
@@ -65,7 +66,8 @@ async function preparedIn(
   ]);
   const { keepers } = readRoot(roots.at(-1) as Uint8Array);
   const at = Math.floor(o.at / 1000) * 1000;
-  const offer = await offerOf(folder, { approvals, at: timeOf(at) });
+  const holders = keepers.approval;
+  const offer = await offerOf(folder, { approvals, at: timeOf(at), holders });
   const before = signedSoFar(approvals);
   const plan = planOf(offer, {
     ...{ at, before, keepers, settings, source, tool: TOOL, notWithdrawn },
@@ -73,7 +75,7 @@ async function preparedIn(
   const last = approvals.at(-1);
   const earlier = last && {
     ...{ policy: policyOf(last), made: await offeredIn(folder, last) },
-    targets: last.roles.get('targets') as Uint8Array,
+    ...{ targets: last.roles.get('targets') as Uint8Array, files: filesSigned(before) },
   };
   return {
     ...{ composed: composeApproval(plan), offer, keepers },
@@ -149,7 +151,8 @@ export async function again(
   try {
     const [settings, roots] = await Promise.all([from.folder.settings(), from.folder.roots()]);
     const { keepers } = readRoot(roots.at(-1) as Uint8Array);
-    const offer = await offerOf(from.folder, { approvals, at: timeOf(at) });
+    const holders = keepers.approval;
+    const offer = await offerOf(from.folder, { approvals, at: timeOf(at), holders });
     const before = signedSoFar(approvals);
     const composed = composeApproval(
       planOf(offer, { at, before, keepers, settings, source, tool, notWithdrawn }),

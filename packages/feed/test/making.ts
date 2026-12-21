@@ -76,6 +76,7 @@ export class Feed {
   readonly roots: Uint8Array[] = [];
   readonly roles = new Map<string, Uint8Array>();
   documents: ReadonlyMap<string, Uint8Array> = new Map();
+  approvals: Uint8Array[] = [];
   files: Made[] = [];
   at = START;
 
@@ -145,6 +146,7 @@ export class Feed {
     const { roles, documents } = this.compose(policy, notWithdrawn);
     for (const [name, of] of roles) this.roles.set(name, await signed(of, [this.approvalKey]));
     this.documents = documents;
+    this.approvals.push(this.roles.get('targets') as Uint8Array);
     return [...roles.keys()];
   }
   get approved(): ApprovedFeed {
@@ -153,12 +155,12 @@ export class Feed {
       const open = async () => new Blob([bytes]).stream();
       return [file.path, { sha256: file.sha256, open }] as const;
     });
-    return { roots, roles, documents, files: new Map(files) };
+    return { roots, approvals: this.approvals, roles, documents, files: new Map(files) };
   }
-  publish(status: Partial<typeof NOTHING> = {}, more: { decisions?: number; anew?: boolean } = {}) {
+  publish(status: Partial<typeof NOTHING> = {}, more: { anew?: boolean } = {}) {
     const { approved: feed, store, source, onlineKey: online, at } = this;
     return publish({
-      ...{ feed, store, source, online, at, decisions: 0 },
+      ...{ feed, store, source, online, at },
       status: { ...NOTHING, ...status },
       ...more,
     });

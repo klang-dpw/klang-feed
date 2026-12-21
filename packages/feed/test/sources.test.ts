@@ -74,11 +74,11 @@ describe('a folder', () => {
     symlinkSync('/etc/hosts', join(folder, 'hosts'));
     for (const path of ['../x', 'a/../../x', '/etc/hosts', 'a//b', 'a/./b', ''])
       assert.strictEqual(await kind(source.get(path, { most: 9, signal })), 'malformed', path);
-    assert.strictEqual(await kind(source.get('hosts', { most: 1e6, signal })), 'another');
+    assert.strictEqual(await kind(source.get('hosts', { most: 1e6, signal })), 'malformed');
     // A pipe would be waited on for ever.
     execFileSync('/usr/bin/mkfifo', [join(folder, 'pipe')]);
-    assert.strictEqual(await kind(source.get('pipe', { most: 9, signal })), 'another');
-    assert.strictEqual(await kind(source.stream('pipe', { most: 9, signal })), 'another');
+    assert.strictEqual(await kind(source.get('pipe', { most: 9, signal })), 'malformed');
+    assert.strictEqual(await kind(source.stream('pipe', { most: 9, signal })), 'malformed');
   });
 });
 

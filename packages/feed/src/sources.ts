@@ -25,9 +25,11 @@ export function folderSource(folder: string): FeedSource {
       const file = await open(join(folder, checked(path)), O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
       if ((await file.stat()).isFile()) return file;
       await file.close();
-      throw new Error(`${path} is no file.`);
+      throw new FeedProblem('malformed', `${path} is no file.`);
     } catch (error) {
-      if (/^(ENOENT|ENOTDIR)$/.test((error as NodeJS.ErrnoException).code ?? '')) return null;
+      const { code = '' } = error as NodeJS.ErrnoException;
+      if (/^(ENOENT|ENOTDIR)$/.test(code)) return null;
+      if (code === 'ELOOP') throw new FeedProblem('malformed', `${path} is a link.`);
       throw error;
     }
   };

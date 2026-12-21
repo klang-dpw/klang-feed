@@ -29,7 +29,7 @@ async function run(): Promise<number> {
     },
   } as const);
   if (values.help || !values.receipts || !values.feed?.length) {
-    say(HELP);
+    process.stdout.write(`${HELP}\n`);
     return values.help ? RIGHT : WRONG;
   }
   const feeds = new Map<string, { root: Uint8Array; source: ReturnType<typeof folderSource> }>();

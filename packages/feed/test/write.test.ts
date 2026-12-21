@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -8,6 +8,7 @@ import { bodyDigest } from '../src/form.ts';
 import { type Ask, FeedProblem, folderTrust, openFeed } from '../src/index.ts';
 import {
   areRoots,
+  type Body,
   bodyOf,
   composeApproval,
   composeRoot,
@@ -60,6 +61,18 @@ describe('a feed', () => {
     assert.strictEqual(signedAgain.length, 2);
     await feed.publish();
     assert.deepStrictEqual(await offered(mac), ['acme/echo 1', 'acme/gate 2']);
+  });
+
+  test('is read again by what began while it was read, and not before', async () => {
+    using feed = await outWith(await made('acme/gate'));
+    const mac = reader(feed);
+    const ended = Promise.withResolvers<void>();
+    const later = await mac.read(async () => {
+      await assert.rejects(offered(mac), /is being read/);
+      return { again: ended.promise.then(() => offered(mac)) };
+    });
+    ended.resolve();
+    assert.deepStrictEqual(await later.again, ['acme/gate 1']);
   });
 
   test('is renewed daily with the online key alone', async () => {
@@ -165,11 +178,16 @@ describe('a feed', () => {
     const before = new Map(feed.roles);
     await feed.approve();
     await feed.publish();
+    // Another copy of the folder, which never saw that one.
     for (const [name, bytes] of before) feed.roles.set(name, bytes);
+    feed.approvals.pop();
     feed.files.push(await made('acme/echo'));
     await feed.approve();
     assert.strictEqual(feed.version('targets'), 2);
-    assert.match(await refused(feed.publish()), /Another approval 2 is published/);
+    assert.match(
+      await refused(feed.publish()),
+      /Approval 2 is published, and this folder hasn’t it/,
+    );
   });
 
   test('a withdrawal that was wrong ends when the person approving says so', async () => {
@@ -228,7 +246,7 @@ describe('a feed', () => {
     const { store, source } = feed;
     const over = publish({
       ...{ feed: other.approved, store, source, online: other.onlineKey, at: other.at },
-      ...{ status: { paused: [], withdrawn: [], unfit: [] }, decisions: 0, anew: true },
+      ...{ status: { paused: [], withdrawn: [], unfit: [] }, anew: true },
     });
     assert.match(await refused(over), /Another feed is published there/);
   });
@@ -237,12 +255,111 @@ describe('a feed', () => {
     const gate = await made('acme/gate');
     using feed = await outWith(gate);
     const withdrawn = [{ sha256: gate.digest, reason: 'Harmful', since: '2027-01-10T08:00:00Z' }];
-    await feed.publish({ withdrawn }, { decisions: 1 });
+    // While the approval is the same, by the status that is out.
+    await feed.publish({ withdrawn });
     feed.at += DAY;
-    assert.match(await refused(feed.publish()), /older than the one that was published last/);
-    // Nor one where somebody took the line out by hand.
-    await feed.publish({}, { decisions: 1 });
+    await feed.publish();
     assert.deepStrictEqual(await offered(reader(feed)), []);
+    // From then on it hasn't the approval that is out, however many of its own it makes.
+    const [roles, documents, approvals] = [new Map(feed.roles), feed.documents, feed.approvals];
+    const policy = feed.policy({
+      withdrawn: [
+        {
+          sha256: gate.digest,
+          id: 'acme/gate',
+          revision: 1,
+          say: 'Harm',
+          at: withdrawn[0]?.since ?? '',
+        },
+      ],
+    });
+    feed.files = [];
+    await feed.approve({ ...policy, packages: {} });
+    await feed.publish();
+    feed.roles.clear();
+    for (const [role, bytes] of roles) feed.roles.set(role, bytes);
+    Object.assign(feed, { documents, approvals: approvals.slice(0, 1), files: [gate] });
+    for (let more = 0; more < 2; more += 1) {
+      feed.at += DAY;
+      await feed.approve();
+      assert.match(
+        await refused(feed.publish()),
+        /Approval 2 is published, and this folder hasn’t it/,
+      );
+      assert.match(await refused(feed.publish({}, { anew: true })), /hasn’t it/);
+    }
+  });
+
+  test('whoever has the place it lies in stops nothing, whatever they put there', async () => {
+    using feed = await outWith(await made('acme/gate'));
+    const path = join(feed.folder, 'metadata/timestamp.json');
+    const elsewhere = join(feed.folder, 'elsewhere');
+    writeFileSync(elsewhere, readFileSync(path));
+    const signatures = (all: unknown) => () =>
+      writeFileSync(
+        path,
+        JSON.stringify({ ...JSON.parse(readFileSync(elsewhere, 'utf8')), signatures: all }),
+      );
+    for (const lie of [
+      () => writeFileSync(path, 'garbage'),
+      () => writeFileSync(path, Buffer.alloc(20 * 1024)),
+      () => writeFileSync(path, 'null'),
+      () => writeFileSync(path, '{}'),
+      signatures(undefined),
+      signatures([null, 7, {}]),
+      () => mkdirSync(join(path, 'folder'), { recursive: true }),
+      () => symlinkSync(elsewhere, path),
+      () => writeFileSync(join(feed.folder, 'metadata/1.root.json'), 'garbage'),
+    ]) {
+      rmSync(path, { recursive: true, force: true });
+      lie();
+      assert.match(await refused(feed.publish()), /not this feed as it was published/, String(lie));
+      await feed.publish({}, { anew: true });
+      assert.deepStrictEqual(await offered(reader(feed)), ['acme/gate 1']);
+    }
+  });
+
+  test('a stolen online key ends nothing once it was replaced', async () => {
+    const gate = await made('acme/gate');
+    using feed = await outWith(gate);
+    const thief = feed.onlineKey;
+    const mac = reader(feed);
+    /** What the thief puts out for the approval they find there, or one from before. */
+    const lie = async (version: number) => {
+      const get = (name: string) => readFileSync(join(feed.folder, 'metadata', name));
+      const of = (file: Uint8Array) =>
+        bodyOf(file) as Body & { meta: Record<string, { version: number }> };
+      const write = async (name: string, body: Body) =>
+        writeFileSync(join(feed.folder, 'metadata', name), await signed(body, [thief]));
+      const timestamp = of(get('timestamp.json'));
+      const last = of(get(`${timestamp.meta['snapshot.json']?.version}.snapshot.json`));
+      const status = bodyOf(get(`${last.meta['status.json']?.version}.status.json`));
+      await write(`${version}.status.json`, { ...status, version });
+      await write(`${version}.snapshot.json`, {
+        ...last,
+        ...{ version, meta: { ...last.meta, 'status.json': { version } } },
+      } as Body);
+      await write('timestamp.json', {
+        ...timestamp,
+        ...{ version, meta: { 'snapshot.json': { version } } },
+      } as Body);
+    };
+    await lie(Number.MAX_SAFE_INTEGER);
+    await offered(mac);
+    feed.at += DAY;
+    assert.match(await refused(feed.publish()), /somebody else has the online key/);
+    feed.onlineKey = pemSigner(makeKey('ed25519'));
+    await feed.root();
+    await feed.approve();
+    await feed.publish();
+    for (const each of [mac, reader(feed)])
+      assert.deepStrictEqual(await offered(each), ['acme/gate 1']);
+    // They have the place as well, and the key that no longer counts.
+    await lie(Number.MAX_SAFE_INTEGER - 1);
+    feed.at += DAY;
+    assert.match(await refused(feed.publish()), /an online key that was replaced/);
+    await feed.publish({}, { anew: true });
+    assert.deepStrictEqual(await offered(reader(feed)), ['acme/gate 1']);
   });
 
   test('a file that was damaged where it lies is put again', async () => {

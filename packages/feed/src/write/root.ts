@@ -1,9 +1,19 @@
 /** The root: who holds every other role, and the feed's name (klang-feed/1 §1). */
 import { PLAIN } from '../documents.ts';
-import { FEED } from '../form.ts';
-import type { PublicKey } from './keys.ts';
+import { DAY, FEED } from '../form.ts';
+import { idOf, type PublicKey } from './keys.ts';
 import { NotWritten } from './problem.ts';
-import { type Body, body, bodyOf, type Holders, holds, inDays, isBy, keysOf } from './roles.ts';
+import {
+  type Body,
+  body,
+  bodyOf,
+  type Holders,
+  holds,
+  inDays,
+  isBy,
+  isSame,
+  keysOf,
+} from './roles.ts';
 
 export const ROOT_DAYS = 365;
 
@@ -53,6 +63,24 @@ export function areRoots(roots: readonly Uint8Array[]): boolean {
       (!before || isBy(root, readRoot(before).keepers.root))
     );
   });
+}
+/**
+ * Whether a root somebody else prepared to follow `before` says what `readRoot` tells of it and no more, each key under
+ * its own id. Its next signer is shown what is told: anything else in it would be signed unseen.
+ */
+export function isWhatItTells(root: Uint8Array, before: Uint8Array | null): boolean {
+  try {
+    const { name, keepers } = readRoot(root);
+    const at = Date.parse(bodyOf(root).expires) - ROOT_DAYS * DAY;
+    const keys = [...keepers.root.keys, ...keepers.approval.keys, keepers.online];
+    return (
+      keys.every(({ id, key }) => idOf(key) === id) &&
+      isSame(bodyOf(root), composeRoot({ name, keepers, before, at }))
+    );
+  } catch {
+    // What no root of ours can say.
+    return false;
+  }
 }
 /** What a root says, for whoever writes the roles below it. */
 export function readRoot(file: Uint8Array): { readonly name: string; readonly keepers: Keepers } {

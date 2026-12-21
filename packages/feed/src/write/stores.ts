@@ -1,7 +1,7 @@
 /** Where a feed is written (spec/interfaces/README.md, "FeedStore"): a folder, which any static host or git can serve. */
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -9,6 +9,11 @@ import { hold } from '../hold.ts';
 import type { FeedStore } from '../interfaces.ts';
 
 export function folderStore(folder: string): FeedStore {
+  /** A file its name, whatever goes by that now: a folder there is nothing of the feed's. */
+  const named = async (part: string, at: string) => {
+    if ((await lstat(at).catch(() => null))?.isDirectory()) await rm(at, { recursive: true });
+    await rename(part, at);
+  };
   /** Whole and on the disk before it has its name. */
   const place = async (path: string, bytes: Uint8Array) => {
     const at = join(folder, path);
@@ -22,7 +27,7 @@ export function folderStore(folder: string): FeedStore {
       } finally {
         await file.close();
       }
-      await rename(part, at);
+      await named(part, at);
     } finally {
       await rm(part, { force: true });
     }
@@ -48,7 +53,7 @@ export function folderStore(folder: string): FeedStore {
           // On the disk before it has its name: a power cut would else leave a name with nothing in it.
           createWriteStream(part, { flags: 'wx', flush: true }),
         );
-        await rename(part, at);
+        await named(part, at);
       } finally {
         await rm(part, { force: true });
       }
@@ -76,7 +81,9 @@ export function folderStore(folder: string): FeedStore {
     },
   };
 }
+/** Null: no file lies there, or a link, which a reader doesn't follow either. */
 async function digestAt(path: string): Promise<string | null> {
+  if (!(await lstat(path).catch(() => null))?.isFile()) return null;
   const hash = createHash('sha256');
   try {
     for await (const part of createReadStream(path)) hash.update(part as Uint8Array);

@@ -3,14 +3,25 @@
  * the next one is higher; a floor never falls; what was withdrawn for ever stays so.
  */
 import type { Policy } from '../documents.ts';
+import { BIN_PREFIX } from '../form.ts';
 import type { PluginFile } from './approval.ts';
+import type { Roles } from './online.ts';
 import { NotWritten } from './problem.ts';
+import { bodyOf } from './roles.ts';
 
 export interface SignedBefore {
   /** Every file that an approval ever signed, its digest by its path. */
   readonly files: ReadonlyMap<string, string>;
   /** The last approval's; null: this is the first. */
   readonly policy: Policy | null;
+}
+/** Every file these roles sign for a plugin: what the bins among them name. */
+export function filesSigned(roles: Roles): PluginFile[] {
+  type Targets = Record<string, { length: number; hashes: { sha256: string } }>;
+  return [...roles]
+    .filter(([role]) => role.startsWith(BIN_PREFIX))
+    .flatMap(([, bytes]) => Object.entries(bodyOf(bytes).targets as Targets))
+    .map(([path, { length, hashes }]) => ({ path, length, sha256: hashes.sha256 }));
 }
 /** Which package a path is, if it is one. */
 export function packageAt(path: string): { readonly id: string; readonly revision: number } | null {

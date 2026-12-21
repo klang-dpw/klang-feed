@@ -44,7 +44,8 @@ It shows what the new root says and asks before it signs. The new key lies where
 it under another name. A machine that publishes needs a new online key too, in its secret store.
 
 Macs follow by themselves: the new root is signed by the old one. What the old approval key signed stops counting with
-that publishing.
+that publishing. So whoever holds the new one is shown everything in the feed at their first approval, and not only what
+changed: what the old key said yes to may have been a thief's.
 
 A key you made elsewhere, on hardware say, is named by its public half: `root next --approval <public key>` or `--online
 <public key>`. Put the key, or the JSON file above, at `~/.klang-feed/<identity>/approval.pem` yourself.
@@ -54,7 +55,9 @@ A key you made elsewhere, on hardware say, is named by its public half: `root ne
 It can't sign an approval, so it can offer nothing you never approved. But until a Mac hears of the new root, a thief who
 also holds the web server can go on publishing without your last withdrawals: a Mac that heard of them remembers them,
 and a new one doesn't, for as long as the approval of that time lasts (six months at most). So replace the key at once;
-and approve, which makes every withdrawal so far part of the approval itself.
+and approve, which makes every withdrawal so far part of the approval itself. A thief may also have signed versions so high
+that nothing can follow them, and `publish` says so: the new key ends that too. If they write into the published place
+again with the old key, `publish --repair` passes over it.
 
 **A lost root key can't be replaced.** The feed goes on until its root ends, a year at most, and then everybody has to
 add a new feed. Keep a second copy, or have several people hold one each.

@@ -6,6 +6,8 @@ export class ContentsProblem extends Error {
     | 'link'
     /** Its Info.plist says one thing to some readers and another to others. */
     | 'unclear'
+    /** A program lies among its data. */
+    | 'runs'
     | 'no-digest'
     | 'too-large'
     | 'licence'

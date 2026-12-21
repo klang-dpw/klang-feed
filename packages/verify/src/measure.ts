@@ -1,7 +1,7 @@
 /** What a plug-in's bundle is, by its own files: for whoever writes a package, and whoever checks one. */
-import { lstat, readdir, stat } from 'node:fs/promises';
+import { lstat, open, readdir, stat } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
-import { type Architecture, byVersion, type Format } from '@klang-feed/package';
+import { type Architecture, byVersion, type Format, onDisk } from '@klang-feed/package';
 import { ContentsProblem } from './problem.ts';
 import { slicesOf } from './program.ts';
 import { run } from './run.ts';
@@ -22,28 +22,56 @@ export const formatOf = (name: string): Format | null => FORMAT_OF[extname(name)
 
 /**
  * Its Info.plist, as macOS reads it: not the plain names alone. `Info-macos.plist` goes before `Info.plist`, a name
- * that ends in `-macos` or `~…` before the plain one, and an old name stands in for a missing one. No plug-in needs any
- * of that, and one that has it is another plug-in to macOS than to whoever reads the plain names.
+ * that ends in `-macos` or `~…` before the plain one, an old name stands in for a missing one, and a list that is
+ * neither XML nor binary counts for none. No plug-in needs any of that, and one that has it is another plug-in to macOS
+ * than to whoever reads the plain names.
  */
 async function listOf(bundle: string): Promise<string> {
   const contents = join(bundle, 'Contents');
   const names = await readdir(contents).catch(() => []);
   const list = join(contents, 'Info.plist');
+  // Any that the disk may take for a list of its kind, whatever letters it is spelled with.
+  const others = names.filter(
+    (name) => name !== 'Info.plist' && /^info.*plist$/.test(onDisk(name)),
+  );
+  if (others.length || !(await isPlain(list))) throw unclear(bundle);
   const { out } = await run('/usr/bin/plutil', ['-convert', 'xml1', '-o', '-', list]);
-  if (names.some((name) => /^info[-~].*\.plist$/i.test(name)) || TWICE.test(out))
-    throw new ContentsProblem(
-      'unclear',
-      `${basename(bundle)} says one thing to macOS and another to who reads its Info.plist.`,
-    );
+  if (TWICE.test(out)) throw unclear(bundle);
   return list;
 }
 const TWICE =
   /<key>(?:NSExecutable|(?:CFBundleExecutable|AudioComponents|LSMinimumSystemVersion|CFBundleShortVersionString|CFBundleVersion)[-~][^<]*)<\/key>/;
+const unclear = (bundle: string) =>
+  new ContentsProblem(
+    'unclear',
+    `${basename(bundle)} says one thing to macOS and another to who reads its Info.plist.`,
+  );
+/** Whether a list is written in one of the two ways that macOS reads for a bundle; `plutil` reads more. */
+async function isPlain(list: string): Promise<boolean> {
+  const file = await open(list, 'r').catch(() => null);
+  if (!file) return true;
+  try {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(64), 0, 64, 0);
+    return /^(?:bplist00|(?:\u00ef\u00bb\u00bf)?\s*<(?:\?xml|!DOCTYPE|plist|!--))/.test(
+      buffer.toString('latin1', 0, bytesRead),
+    );
+  } finally {
+    await file.close();
+  }
+}
+/** Refuses a bundle that macOS would take for another than its readers do (klang-receipt/4 §3). */
+export async function refuseUnclear(bundle: string): Promise<void> {
+  await told(bundle, 'CFBundleExecutable');
+}
 /** One value of it, as text and to the letter; null: there is none. */
 async function told(bundle: string, key: string): Promise<string | null> {
   const list = await listOf(bundle);
-  const { code, out } = await run('/usr/bin/plutil', ['-extract', key, 'raw', '-n', list]);
-  return code === 0 && out ? out : null;
+  const ask = (...args: string[]) => run('/usr/bin/plutil', [...args, '-n', list]);
+  const { code, out: type } = await ask('-type', key);
+  if (code !== 0) return null;
+  // What isn't text macOS passes over, and a tool writes out as if it were.
+  if (type !== 'string') throw unclear(bundle);
+  return (await ask('-extract', key, 'raw')).out || null;
 }
 /** Its program. One that doesn't say has it under its own name. */
 export async function programOf(bundle: string): Promise<string | null> {

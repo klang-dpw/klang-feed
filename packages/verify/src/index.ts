@@ -1,5 +1,5 @@
 /** From a plugin's files to what may be placed, and from what was placed back to the feed it came from. */
-export { codeBeside, noneRuns } from './beside.ts';
+export { noneRuns } from './beside.ts';
 export { bundleDigest, fileDigest } from './bundle.ts';
 export {
   checkFeed,
@@ -10,7 +10,7 @@ export {
   type OnDisk,
   type Places,
 } from './check.ts';
-export { type Ready, refuseOutsideLinks, takeContents } from './contents.ts';
+export { type Ready, takeContents } from './contents.ts';
 export { audioUnitsOf, formatOf, type Measured, measure } from './measure.ts';
 export { closeImages, foldersOfBundles, loosen, MOST, type Opening, openFiles } from './open.ts';
 export { ContentsProblem } from './problem.ts';

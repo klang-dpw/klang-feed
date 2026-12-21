@@ -8,6 +8,7 @@ import {
   bodyOf,
   composeRoot,
   isBy,
+  isWhatItTells,
   type Keepers,
   lockKey,
   makeKey,
@@ -107,6 +108,10 @@ export async function signRoot(
   const before = (await folder.roots()).at(-1) as Uint8Array;
   if (bodyOf(waits).version !== bodyOf(before).version + 1)
     throw new Wrong('The root that waits doesn’t follow the last one.');
+  if (!isWhatItTells(waits, before))
+    throw new Wrong(
+      `${NEXT} says more than can be shown, or gives a key another’s id. Don’t sign it.`,
+    );
   return finish(folder, before, await signMore(waits, signer), confirm);
 }
 /** Shows a person what a root says, and answers whether they want it. */

@@ -8,7 +8,7 @@ export {
   composeApproval,
   type PluginFile,
 } from './approval.ts';
-export { highestOf, mustFollow, packageAt, type SignedBefore } from './follow.ts';
+export { filesSigned, highestOf, mustFollow, packageAt, type SignedBefore } from './follow.ts';
 export {
   type KeyKind,
   lockKey,
@@ -40,5 +40,5 @@ export {
   signMore,
   standsFor,
 } from './roles.ts';
-export { areRoots, composeRoot, type Keepers, readRoot } from './root.ts';
+export { areRoots, composeRoot, isWhatItTells, type Keepers, readRoot } from './root.ts';
 export { folderStore } from './stores.ts';

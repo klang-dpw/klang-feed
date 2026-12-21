@@ -126,7 +126,7 @@ export function openFeed(o: FeedOptions): Feed {
     id,
     async read(work, signal = new AbortController().signal) {
       const now = clock();
-      if (reading.getStore()?.has(id))
+      if (reading.getStore()?.get(id)?.open)
         throw new Error('This feed is being read: use the view that is open.');
       if (now < (o.built ?? 0))
         throw new FeedProblem('clock', 'The clock is earlier than this was made. Check it.');
@@ -146,15 +146,16 @@ export function openFeed(o: FeedOptions): Feed {
           );
           await o.trust.save(id, { files: new Map(files), remembered: memory.remembered });
         };
-        let ended = false;
+        const held = { open: true };
         try {
           const view = await refreshed(session, memory, id, { ...o, clock }, signal);
           // Before a long install begins, which may be stopped halfway: what the status took away is known by then.
           await keep();
-          const open = whileOpen(view, () => !ended);
-          return await reading.run(new Set([...(reading.getStore() ?? []), id]), () => work(open));
+          const open = whileOpen(view, held);
+          const all = new Map([...(reading.getStore() ?? []), [id, held] as const]);
+          return await reading.run(all, () => work(open));
         } finally {
-          ended = true;
+          held.open = false;
           await keep().finally(() => session.close());
         }
       } finally {
@@ -164,17 +165,20 @@ export function openFeed(o: FeedOptions): Feed {
   };
 }
 
-/** The feeds that whoever runs now has open: another read of one would wait for itself. */
-const reading = new AsyncLocalStorage<ReadonlySet<FeedId>>();
+/**
+ * The feeds that whoever runs now has open: another read of one would wait for itself. What was begun inside a read and
+ * goes on after it still has them here, closed.
+ */
+const reading = new AsyncLocalStorage<ReadonlyMap<FeedId, { readonly open: boolean }>>();
 /** The view, whose answers are good only as long as its feed is held. */
-const whileOpen = (view: View, is: () => boolean): View =>
+const whileOpen = (view: View, held: { readonly open: boolean }): View =>
   Object.fromEntries(
     Object.entries(view).map(([name, of]) => [
       name,
       typeof of !== 'function'
         ? of
         : async (...given: unknown[]) => {
-            if (!is()) throw new Error('This view of the feed is closed: read it again.');
+            if (!held.open) throw new Error('This view of the feed is closed: read it again.');
             return of(...given);
           },
     ]),

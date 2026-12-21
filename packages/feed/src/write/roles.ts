@@ -40,6 +40,9 @@ export const holds = ({ keys, threshold }: Holders) => ({
 export const keysOf = (...holders: Holders[]): Record<string, PublicKey['key']> =>
   Object.fromEntries(holders.flatMap(({ keys }) => keys).map(({ id, key }) => [id, key]));
 
+/** Whether two bodies are one: signed as the same bytes. */
+export const isSame = (a: Body, b: Body): boolean => bodyDigest(a) === bodyDigest(b);
+
 const encoded = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 
 /** The file: the body, and a signature from each signer beside those it has. Signing again replaces one's own. */
@@ -60,8 +63,14 @@ export const signMore = (file: Uint8Array, signer: Signer): Promise<Uint8Array> 
   signed(bodyOf(file), [signer], signaturesOf(file));
 
 export const bodyOf = (file: Uint8Array): Body => signedOf(file, 'A role') as Body;
-export const signaturesOf = (file: Uint8Array): readonly Signature[] =>
-  (JSON.parse(new TextDecoder().decode(file)) as { signatures: Signature[] }).signatures;
+/** Those that are written as one: a file can hold anything, and what is no signature is nobody's. */
+export function signaturesOf(file: Uint8Array): readonly Signature[] {
+  const { signatures } = JSON.parse(new TextDecoder().decode(file)) as { signatures?: unknown };
+  const all = Array.isArray(signatures) ? (signatures as (Partial<Signature> | null)[]) : [];
+  return all.filter(
+    (each): each is Signature => typeof each?.keyid === 'string' && typeof each.sig === 'string',
+  );
+}
 /** Whether enough of these keys' holders signed it: a signature that doesn't hold is nobody's. */
 export function isBy(file: Uint8Array, { keys, threshold }: Holders): boolean {
   const bytes = new TextEncoder().encode(json.canonicalize(bodyOf(file)));

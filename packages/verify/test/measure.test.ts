@@ -17,11 +17,11 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { type Placing, placingOf } from '@klang-feed/package';
 import { ONE, readyMade } from '../../package/test/examples.ts';
+import { codeBeside } from '../src/beside.ts';
 import {
   architecturesOf,
   asPackageSays,
   audioUnitsOf,
-  codeBeside,
   manifestSigner,
   markAsDownloaded,
   measure,
@@ -109,10 +109,30 @@ test('one that is another to macOS than to who reads it is not measured', async 
       await assert.rejects(ask(at) as Promise<unknown>, unclear, key);
   }
   writeFileSync(list, LIST);
-  writeFileSync(join(at, 'Contents/Info-macos.plist'), LIST);
-  await assert.rejects(measure(at), unclear);
+  // The disk takes the last for `Info-macos.plist`: it folds the long s.
+  for (const name of [
+    'Info-macos.plist',
+    'Info~mac.plist',
+    'INFO-MACOS.PLIST',
+    'Info-macos.pli\u017ft',
+  ]) {
+    writeFileSync(join(at, 'Contents', name), LIST);
+    await assert.rejects(measure(at), unclear, name);
+    rmSync(join(at, 'Contents', name));
+  }
+  // `plutil` reads these, and macOS takes them for no list at all, or no name.
+  for (const other of [
+    '{"CFBundleExecutable": "gate"}',
+    '{ CFBundleExecutable = gate; }',
+    LIST.replace('<string>gate</string>', '<integer>7</integer>'),
+  ]) {
+    writeFileSync(list, other);
+    await assert.rejects(architecturesOf(at), unclear, other);
+  }
+  writeFileSync(list, LIST);
+  execFileSync('/usr/bin/plutil', ['-convert', 'binary1', list]);
+  assert.strictEqual((await architecturesOf(at)).length, 2);
   // To the letter: macOS doesn't trim a name, either.
-  rmSync(join(at, 'Contents/Info-macos.plist'));
   writeFileSync(list, LIST.replace('<string>gate</string>', '<string>gate </string>'));
   assert.deepStrictEqual(await architecturesOf(at), []);
 });
@@ -286,9 +306,10 @@ test('what lies beside the plug-ins never runs', async () => {
     return { root: 'library', place: name, sha256: '', from: join(top, name) };
   };
   const preset = file('preset', 'a preset');
-  assert.strictEqual(await codeBeside([preset]), false);
-  assert.strictEqual(await codeBeside([preset, file('script', '#!/bin/sh')]), true);
-  assert.strictEqual(await codeBeside([file('program', readFileSync('/usr/bin/true'))]), true);
+  assert.strictEqual(await codeBeside([preset]), null);
+  assert.strictEqual(await codeBeside([preset, file('script', '#!/bin/sh')]), 'script');
+  const program = file('program', readFileSync('/usr/bin/true'));
+  assert.strictEqual(await codeBeside([program]), 'program');
   await noneRuns([preset]);
   assert.strictEqual(statSync(preset.from).mode & 0o111, 0);
 });

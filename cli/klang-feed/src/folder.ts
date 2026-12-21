@@ -8,7 +8,7 @@
  *     publishers/<publisher>/<plugin>/<revision>/   manifest.json, media/, and hosted.json
  *     files/<sha256>.<archive>                      plugins' files the feed serves itself
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import {
   copyFile,
@@ -23,7 +23,7 @@ import {
 } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { ID } from '@klang-feed/feed';
-import { areRoots, bodyOf } from '@klang-feed/feed/write';
+import { areRoots, bodyOf, isBy, readRoot } from '@klang-feed/feed/write';
 import { wrongWith } from '@klang-feed/package';
 import type * as z from 'zod/mini';
 import {
@@ -157,15 +157,17 @@ export class FeedFolder {
     return (await this.#json('feed/decisions.json', decisions)) ?? UNDECIDED;
   }
   async decide(change: (was: Decisions) => Decisions): Promise<void> {
-    const was = await this.decisions();
-    const next = held(decisions, { ...change(was), number: was.number + 1 }, 'feed/decisions.json');
-    await place(join(this.path, 'feed/decisions.json'), written(next));
+    const path = 'feed/decisions.json';
+    const next = held(decisions, change(await this.decisions()), path);
+    await place(join(this.path, path), written(next));
   }
 
   // What was signed.
 
   /** In order, from the first. */
   async roots(): Promise<Uint8Array[]> {
+    // A folder that is no feed's says so, and not that a file is missing.
+    await this.settings();
     const folder = join(this.path, 'feed/root');
     const found = (await namesIn(folder)).flatMap((name) => {
       const [, number] = /^([1-9]\d*)\.root\.json$/.exec(name) ?? [];
@@ -184,28 +186,44 @@ export class FeedFolder {
   addRoot = (root: Uint8Array): Promise<void> =>
     place(join(this.path, `feed/root/${bodyOf(root).version}.root.json`), root);
 
+  /**
+   * In order, from the first, as far as this feed's own keys signed them: what the next one is shown to change, and may
+   * not take back, is told by these. So nothing in them is anybody's word who can only write in the folder.
+   */
   async approvals(): Promise<Approval[]> {
+    const holders = (await this.roots()).map((root) => readRoot(root).keepers.approval);
     const folder = join(this.path, 'feed/approvals');
     const numbers = (await namesIn(folder)).filter((name) => /^[1-9]\d*$/.test(name)).map(Number);
+    numbers.sort((a, b) => a - b);
+    if (numbers.some((number, index) => number !== index + 1))
+      throw new Wrong('feed/approvals doesn’t hold every approval from the first.');
     return Promise.all(
-      numbers
-        .sort((a, b) => a - b)
-        .map(async (number) => {
-          const at = join(folder, String(number));
-          const roles = new Map<string, Uint8Array>();
-          for (const name of await namesIn(at)) {
-            const [, version, role] = /^(\d+)\.([a-z0-9-]+)\.json$/.exec(name) ?? [];
-            if (!role) continue;
-            const bytes = await bytesAt(join(at, name));
-            if (bodyOf(bytes).version !== Number(version))
-              throw new Wrong(`feed/approvals/${number}/${name} is another version than its name.`);
-            roles.set(role, bytes);
-          }
-          const targets = roles.get('targets');
-          if (!targets || bodyOf(targets).version !== number)
-            throw new Wrong(`feed/approvals/${number} holds no approval ${number}.`);
-          return { number, roles, policy: await bytesAt(join(at, 'policy.json')) };
-        }),
+      numbers.map(async (number) => {
+        const at = join(folder, String(number));
+        const roles = new Map<string, Uint8Array>();
+        for (const name of await namesIn(at)) {
+          const [, version, role] = /^(\d+)\.([a-z0-9-]+)\.json$/.exec(name) ?? [];
+          if (!role) continue;
+          const bytes = await bytesAt(join(at, name));
+          if (bodyOf(bytes).version !== Number(version))
+            throw new Wrong(`feed/approvals/${number}/${name} is another version than its name.`);
+          if (!holders.some((each) => isBy(bytes, each)))
+            throw new Wrong(`feed/approvals/${number}/${name} isn’t signed by this feed’s keys.`);
+          roles.set(role, bytes);
+        }
+        const targets = roles.get('targets');
+        if (!targets || bodyOf(targets).version !== number)
+          throw new Wrong(`feed/approvals/${number} holds no approval ${number}.`);
+        const policy = await bytesAt(join(at, 'policy.json'));
+        const { targets: named } = bodyOf(targets) as unknown as {
+          targets: Record<string, { hashes: { sha256: string } }>;
+        };
+        if (
+          createHash('sha256').update(policy).digest('hex') !== named['policy.json']?.hashes.sha256
+        )
+          throw new Wrong(`feed/approvals/${number}/policy.json is not the one that was signed.`);
+        return { number, roles, policy };
+      }),
     );
   }
   async addApproval({ number, roles, policy }: Approval): Promise<void> {

@@ -7,7 +7,9 @@
 function nameOf(value: object, index: number): string {
   const { nativeId, bundle, sha256, to, name, title, how } = value as Record<string, unknown>;
   const digest = typeof sha256 === 'string' ? sha256.slice(0, 12) : undefined;
-  return String(nativeId ?? bundle ?? digest ?? to ?? name ?? title ?? how ?? index + 1);
+  // The ways are tried in their order, so each goes by its place in it.
+  if (typeof how === 'string') return `${index + 1} ${how}`;
+  return String(nativeId ?? bundle ?? digest ?? to ?? name ?? title ?? index + 1);
 }
 
 export function facts(value: unknown): Map<string, string> {
@@ -19,12 +21,17 @@ export function facts(value: unknown): Map<string, string> {
     found.set(name, says);
   };
   const walk = (of: unknown, at: string): void => {
-    if (of === null || typeof of !== 'object') put(at, of === null ? 'none' : String(of));
+    // As JSON, which tells a word from nothing, and two of them from one.
+    if (of === null || typeof of !== 'object') put(at, JSON.stringify(of));
     else if (!Array.isArray(of))
       for (const [name, each] of Object.entries(of)) walk(each, at ? `${at}.${name}` : name);
     else if (of.every((each) => each === null || typeof each !== 'object'))
-      put(at, of.length ? of.join(' · ') : 'none');
-    else for (const [index, each] of of.entries()) walk(each, `${at}[${nameOf(each, index)}]`);
+      put(at, JSON.stringify(of));
+    else {
+      const names = of.map(nameOf);
+      if (names.length > 1) put(`${at}, in order`, JSON.stringify(names));
+      for (const [index, each] of of.entries()) walk(each, `${at}[${names[index]}]`);
+    }
   };
   walk(value, '');
   return found;

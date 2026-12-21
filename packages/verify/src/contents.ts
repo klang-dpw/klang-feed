@@ -2,7 +2,9 @@
 import { lstat, readdir, readlink } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
 import { bundlePlace, type KlangPackage, onDisk, type Placing } from '@klang-feed/package';
+import { codeBeside } from './beside.ts';
 import { bundleDigest, entriesByName, fileDigest } from './bundle.ts';
+import { refuseUnclear } from './measure.ts';
 import { foldersEnding } from './open.ts';
 import { ContentsProblem } from './problem.ts';
 import type { Item } from './receipt.ts';
@@ -12,7 +14,7 @@ export interface Ready extends Pick<Item, 'root' | 'place' | 'sha256'> {
   readonly from: string;
 }
 
-/** Every bundle and data file a way places, found in the opened files. */
+/** Every bundle and data file a way places, found in the opened files, and refused where §3 doesn't let it be placed. */
 export async function takeContents(
   { bundles, way }: Placing,
   { data }: KlangPackage['contents'],
@@ -27,6 +29,7 @@ export async function takeContents(
     );
     const { from, sha256 } = theOne(copies, ({ sha256: digest }) => digest, bundle.name);
     await refuseOutsideLinks(from);
+    await refuseUnclear(from);
     ready.push({ root: 'plugins', place: bundlePlace(bundle), sha256, from });
   }
   for (const { from: inside, to } of way.data) {
@@ -44,6 +47,12 @@ export async function takeContents(
   const places = ready.map(({ root, place }) => `${root}/${onDisk(place)}`);
   if (new Set(places).size !== places.length)
     throw new ContentsProblem('differs', 'Two of its files would lie in one place.');
+  const code = await codeBeside(ready);
+  if (code)
+    throw new ContentsProblem(
+      'runs',
+      `${code} is a program, and lies beside the plugin’s bundles.`,
+    );
   return ready;
 }
 
@@ -75,7 +84,7 @@ async function dataFiles(folder: string) {
 }
 
 /** A link that leaves the bundle would point into the person's own files. */
-export async function refuseOutsideLinks(folder: string): Promise<void> {
+async function refuseOutsideLinks(folder: string): Promise<void> {
   const name = basename(folder);
   for (const each of await readdir(folder, { withFileTypes: true, recursive: true })) {
     if (!each.isSymbolicLink()) continue;

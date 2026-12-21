@@ -55,7 +55,9 @@ to `ceil(bit_length / 4)` digits.
 P-256 (`keytype` `ecdsa`, `scheme` `ecdsa-sha2-nistp256`, the public key in PEM; the signature is DER, over the SHA-256
 of the [signed body](../README.md#conventions)) or Ed25519 (`ed25519` for both, the public key in hexadecimal). A
 feed SHOULD use P-256 for `root`, `targets`, `plugins` and the bins (hardware keys and secure enclaves make it), and
-MAY use Ed25519 for the online key. A reader MUST verify both.
+MAY use Ed25519 for the online key. A reader MUST verify both. A key's id is the SHA-256 of the key's canonical form, as
+TUF recommends. Whoever signs a root that another prepared MUST make each id again: one key under another's id would be
+shown as the one, and sign as the other.
 
 ### 1.3 · The feed's name and identity
 
@@ -182,9 +184,11 @@ shorter, is `digest`.
   it is signed. While the approval stays the same, a writer MUST go on saying what the last status withdrew or called
   unfit.
 - **What lies where a feed is published is anybody's word** until its signature holds: a writer goes on from its versions,
-  and from what its status says, only as far as the feed's own keys signed them. The `status` role MAY carry
-  `"x-klang": { "decisions": <n> }`, a count that grows with the feed's decisions, by which a writer finds that it works
-  from an old copy.
+  and from what its status says, only as far as the feed's own keys signed them. What an online key signed that the
+  newest root has replaced counts for no version, only for its withdrawals, which a person looks at (§5.7).
+- **An approval follows the one that is out.** A writer MUST refuse to publish over an approval that isn't among those
+  the new one was made on, compared by their signed bodies and not by their numbers: another copy of the feed's folder
+  can have counted as far, and would take back what it never knew of.
 - **An approval** signs `targets`, `bins/index.json`, and every bin whose content changed, each such bin at a version
   one higher than its last. **A writer MUST NOT sign a bin or `plugins` at a version it has signed before with other
   content**; it reads the last `bins/index.json` to know. A new approval key signs `plugins` and every bin again.
@@ -192,7 +196,7 @@ shorter, is `digest`.
   refuse a snapshot that drops a name they knew.
 - **A store commits metadata last and at once** ([FeedStore](../interfaces/README.md)): a reader sees the old feed or
   the new, never a mix.
-- **The versions of the online roles never fall for anyone.** A writer SHOULD give each the greater of one more than the
+- **The versions of the online roles never fall for anyone**, as long as their key is the same. A writer SHOULD give each the greater of one more than the
   last it can see and the time in seconds since 1970, so that a feed published to a new, empty place goes on for the
   Macs that read it before.
 - The online roles are renewed at least daily, with expiries of 7 days; `targets` at least every 6 months; `root`

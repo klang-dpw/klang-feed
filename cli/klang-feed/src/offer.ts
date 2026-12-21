@@ -6,7 +6,10 @@ import type { Policy } from '@klang-feed/feed';
 import {
   type ApprovalPlan,
   bodyOf,
+  filesSigned,
+  type Holders,
   highestOf,
+  isBy,
   type Keepers,
   mustFollow,
   type PluginFile,
@@ -19,7 +22,7 @@ import { digestsOf, type Made, make } from './made.ts';
 export interface Offer {
   /** Every revision in the feed, offered or still good. */
   readonly made: readonly Made[];
-  /** Those of them that no approval has signed yet. */
+  /** Those of them with anything that nobody who holds the approval now has signed yet. */
   readonly unsigned: ReadonlySet<Made>;
   readonly policy: Policy;
   /** What the approvals before said, which the next may not take back. */
@@ -38,30 +41,35 @@ export function signedSoFar(approvals: readonly Approval[]): Map<string, Uint8Ar
 /** The highest revision of a package that was ever approved; 0: none was. */
 export const approvedOf = (approvals: readonly Approval[], id: string): number =>
   highestOf(everSigned(approvals), id);
-/** The digest each package file was ever signed with, by its path. */
-export function everSigned(approvals: readonly Approval[]): Map<string, string> {
-  const found = new Map<string, string>();
-  for (const { roles } of approvals)
-    for (const [role, bytes] of roles) {
-      if (!role.startsWith('bin-')) continue;
-      const { targets } = bodyOf(bytes) as unknown as {
-        targets: Record<string, { hashes: { sha256: string } }>;
-      };
-      for (const [path, { hashes }] of Object.entries(targets)) found.set(path, hashes.sha256);
-    }
-  return found;
-}
+/** The digest each file of a plugin was ever signed with, by its path. */
+export const everSigned = (approvals: readonly Approval[]): Map<string, string> =>
+  new Map(
+    approvals.flatMap(({ roles }) =>
+      filesSigned(roles).map(({ path, sha256 }) => [path, sha256] as const),
+    ),
+  );
 export const policyOf = ({ policy }: Approval): Policy =>
   JSON.parse(new TextDecoder().decode(policy)) as Policy;
 
 export async function offerOf(
   folder: FeedFolder,
-  o: { readonly approvals: readonly Approval[]; readonly at: string },
+  o: {
+    readonly approvals: readonly Approval[];
+    readonly at: string;
+    /** Who holds the approval now: what others signed before them, they never saw. */
+    readonly holders: Holders;
+  },
 ): Promise<Offer> {
   const { withdrawn, floors, byItself }: Decisions = await folder.decisions();
   const last = o.approvals.at(-1);
   const before = last ? policyOf(last) : null;
   const known = everSigned(o.approvals);
+  const seen = everSigned(
+    o.approvals.map((each) => ({
+      ...each,
+      roles: new Map([...each.roles].filter(([, bytes]) => isBy(bytes, o.holders))),
+    })),
+  );
   const gone = new Set(withdrawn.map(({ sha256 }) => sha256));
   const made: Made[] = [];
   const files: PluginFile[] = [];
@@ -71,7 +79,7 @@ export async function offerOf(
     files.push(...one.files);
     if (digestsOf(one).some((digest) => gone.has(digest))) continue;
     made.push(one);
-    if (one.files[0] && !known.has(one.files[0].path)) unsigned.add(one);
+    if (one.files.some(({ path, sha256 }) => seen.get(path) !== sha256)) unsigned.add(one);
   }
 
   const packages: Policy['packages'] = {};
@@ -134,7 +142,7 @@ export const planOf = (
   files: filesOf(offer.made),
 });
 /** Every file once: two revisions can have one picture. */
-function filesOf(made: readonly Made[]): ApprovalPlan['files'] {
+export function filesOf(made: readonly Made[]): ApprovalPlan['files'] {
   const all = new Map(made.flatMap(({ files }) => files.map((file) => [file.path, file] as const)));
   return [...all.values()];
 }

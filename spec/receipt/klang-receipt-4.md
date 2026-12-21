@@ -83,8 +83,9 @@ files like this:
   `.framework`, `.bundle` or `.plugin`. Found more than once, all copies must have the same bundle digest, else the way fails.
 - **A link inside a bundle must be relative and stay inside the bundle at every step**, followed from the bundle's own top
   and never through what lies around it: one that leads out of it, also on the way, or nowhere, fails the way.
-- **A bundle must be to macOS what it is to its readers.** One whose `Contents` holds `Info-….plist` or `Info~….plist`, or
-  whose `Info.plist` has `NSExecutable`, or `CFBundleExecutable`, `AudioComponents`, `LSMinimumSystemVersion`,
+- **A bundle must be to macOS what it is to its readers.** One whose `Contents` holds another name than `Info.plist` that
+  begins with `Info` and ends with `plist`, as the disk folds names, or whose `Info.plist` is written neither as XML nor in
+  the binary form, names its program by anything but text, or has `NSExecutable`, or `CFBundleExecutable`, `AudioComponents`, `LSMinimumSystemVersion`,
   `CFBundleShortVersionString` or `CFBundleVersion` followed by `-` or `~`, which macOS reads in place of the plain ones,
   fails the way.
 - **Nothing beside the bundles runs.** A data file that begins as a program (Mach-O, or one for several processors) or

@@ -4,8 +4,9 @@
  * not looked at, as a feed nobody published for a month goes on from where it was.
  */
 import { read, type Status } from '../documents.ts';
-import { mostOfRole, STATUS_PATH, sha256, storedAt } from '../form.ts';
+import { mostOfRole, mostOfTarget, STATUS_PATH, sha256, storedAt } from '../form.ts';
 import type { FeedSource } from '../interfaces.ts';
+import { FeedProblem } from '../problem.ts';
 import type { Roles } from './online.ts';
 import { Damaged, NotWritten } from './problem.ts';
 import { bodyOf, type Holders, isBy } from './roles.ts';
@@ -15,8 +16,11 @@ export interface PublishedNow {
   /** `timestamp`, `snapshot`, `targets` and `status`. */
   readonly roles: Roles;
   readonly status: Status;
-  /** How many decisions its writer had made; null: it didn't say. */
-  readonly decisions: number | null;
+  /**
+   * Signed by an online key that the newest root replaced. It says what was withdrawn, for a person to look at. Its
+   * versions count for nothing: a key is replaced because a thief may have it, and Macs forget them with the key (§5.7).
+   */
+  readonly former: boolean;
 }
 /** Null: nothing is published there. Refuses another feed's place, and what this feed's keys didn't sign. */
 export async function publishedIn(
@@ -24,50 +28,68 @@ export async function publishedIn(
   o: { readonly roots: readonly Uint8Array[]; readonly signal: AbortSignal },
 ): Promise<PublishedNow | null> {
   const get = async (path: string, most: number) => {
-    const got = await source.get(path, { most, signal: o.signal });
+    const got = await source.get(path, { most, signal: o.signal }).catch((error: unknown) => {
+      // Too long, or no file at all: what lies there is wrong, and not the disk or the line.
+      if (error instanceof FeedProblem) throw damaged(path);
+      throw error;
+    });
     return typeof got === 'string' ? null : got.bytes;
   };
   const first = await get('metadata/1.root.json', mostOfRole('root'));
-  if (first && sha256(first) !== sha256(o.roots[0] as Uint8Array))
-    throw new NotWritten('Another feed is published there. Give this one a place of its own.');
+  if (first && sha256(first) !== sha256(o.roots[0] as Uint8Array)) {
+    told('first root', () => readRoot(first));
+    throw new NotWritten(
+      'Another feed is published there. Give this one a place of its own, or empty that one first.',
+    );
+  }
   if (!(await get('metadata/timestamp.json', mostOfRole('timestamp')))) return null;
 
   // A key that was replaced since still says what it said.
   const keepers = o.roots.map((root) => readRoot(root).keepers);
   const daily = keepers.map(({ online }): Holders => ({ keys: [online], threshold: 1 }));
   const approvers = keepers.map(({ approval }) => approval);
-  const damaged = (what: string) =>
-    new Damaged(
-      `What lies there is not this feed as it was published: its ${what} is missing, or not signed by the feed’s keys.`,
-    );
   const role = async (name: string, by: readonly Holders[], version?: number) => {
     const path = `metadata/${version === undefined ? '' : `${version}.`}${name}.json`;
     const bytes = await get(path, mostOfRole(name));
-    if (!bytes || !by.some((holders) => isBy(bytes, holders))) throw damaged(name);
+    if (!bytes || !told(name, () => by.some((holders) => isBy(bytes, holders))))
+      throw damaged(name);
     return bytes;
   };
-  type Meta = { meta: Record<string, { version: number }> };
+  type Meta = Record<string, { version: number }>;
   const versionIn = (file: Uint8Array, name: string) =>
-    (bodyOf(file) as unknown as Meta).meta[`${name}.json`]?.version ?? 0;
+    told(name, () => (bodyOf(file).meta as Meta)[`${name}.json`]?.version ?? 0);
 
   const timestamp = await role('timestamp', daily);
   const snapshot = await role('snapshot', daily, versionIn(timestamp, 'snapshot'));
   const targets = await role('targets', approvers, versionIn(snapshot, 'targets'));
-  const signed = await role('status', daily, versionIn(snapshot, 'status'));
-  const says = bodyOf(signed) as unknown as {
-    targets: Record<string, { hashes: { sha256: string } }>;
-    'x-klang'?: { decisions?: unknown };
-  };
-  const digest = says.targets[STATUS_PATH]?.hashes.sha256 ?? '';
-  const status = await get(storedAt(STATUS_PATH, digest), mostOfRole('status'));
-  if (!status || sha256(status) !== digest) throw damaged('status');
-  const decisions = says['x-klang']?.decisions;
+  const status = await role('status', daily, versionIn(snapshot, 'status'));
+  const digest = told('status', () => {
+    const { targets: all } = bodyOf(status) as unknown as {
+      targets: Record<string, { hashes: { sha256: string } }>;
+    };
+    return all[STATUS_PATH]?.hashes.sha256 ?? '';
+  });
+  const said = await get(storedAt(STATUS_PATH, digest), mostOfTarget(STATUS_PATH));
+  if (!said || sha256(said) !== digest) throw damaged('status');
+  const newest = daily.at(-1) as Holders;
   return {
     roles: new Map([
       ...[['timestamp', timestamp] as const, ['snapshot', snapshot] as const],
-      ...[['targets', targets] as const, ['status', signed] as const],
+      ...[['targets', targets] as const, ['status', status] as const],
     ]),
-    status: read('status', status),
-    decisions: typeof decisions === 'number' ? decisions : null,
+    status: told('status', () => read('status', said)),
+    former: ![timestamp, snapshot, status].every((file) => isBy(file, newest)),
   };
+}
+const damaged = (what: string) =>
+  new Damaged(
+    `What lies there is not this feed as it was published: its ${what} is missing, or not signed by the feed’s keys.`,
+  );
+/** What is read out of bytes that anybody may have written: whatever goes wrong with it is wrong with them. */
+function told<T>(what: string, of: () => T): T {
+  try {
+    return of();
+  } catch {
+    throw damaged(what);
+  }
 }

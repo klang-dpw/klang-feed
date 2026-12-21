@@ -53,8 +53,9 @@ try {
     cpSync(join(top, path), join(into, path), { recursive: true });
   };
   for (const path of [
-    ...['README.md', 'package.json', 'package-lock.json', 'bin', 'docs', 'spec'],
-    ...['host/README.md', 'host/build/klang-test-host'],
+    ...['README.md', 'package.json', 'package-lock.json', 'bin', 'docs', 'spec', 'conformance'],
+    // The test host is built from these, and their licences go where it goes.
+    ...['host/README.md', 'host/build/klang-test-host', 'host/vendor'],
     ...parts.flatMap((part) => [`${part}/package.json`, `${part}/dist`]),
   ])
     take(path);
@@ -66,7 +67,8 @@ try {
   for (const command of readdirSync(join(into, 'bin'))) {
     chmodSync(join(into, 'bin', command), 0o755);
     const says = execFileSync(join(into, 'bin', command), ['--help'], { encoding: 'utf8' });
-    if (!says.startsWith(command)) throw new Error(`${command} doesn't run`);
+    if (!says.startsWith(command) || says.split('\n').length < 5)
+      throw new Error(`${command} doesn't run`);
   }
   const out = join(top, 'release');
   rmSync(out, { recursive: true, force: true });

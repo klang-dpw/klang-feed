@@ -258,3 +258,10 @@ describe('a file that is no plugin’s', () => {
     );
   });
 });
+
+test('what may not be placed is not taken, whoever asks', async () => {
+  const twice = plant(fresh(), { ...GATE, [`${NAME}/Contents/Info-macos.plist`]: '<plist/>' });
+  assert.strictEqual(await kind(take(zipOf(twice))), 'unclear');
+  const script = plant(fresh(), { ...GATE, 'Extras/Presets/One.preset': '#!/bin/sh' });
+  assert.strictEqual(await kind(take(zipOf(script), 'zip', withPresets)), 'runs');
+});

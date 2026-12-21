@@ -4,6 +4,7 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -15,7 +16,15 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { promisify } from 'node:util';
 import { type Ask, FeedProblem } from '@klang-feed/feed';
-import { type Body, bodyOf, makeKey, pemSigner, standsFor } from '@klang-feed/feed/write';
+import {
+  type Body,
+  bodyOf,
+  makeKey,
+  pemSigner,
+  type Signer,
+  signed,
+  standsFor,
+} from '@klang-feed/feed/write';
 import { digestOf, ONE } from '../../../packages/package/test/examples.ts';
 import { add } from '../src/add.ts';
 import { prepare, sign, sourceOf } from '../src/approve.ts';
@@ -48,7 +57,7 @@ describe('a studio’s feed', () => {
     await studio.add('acme/gate', 1);
     const lines = await studio.approve();
     assert.ok(lines.includes('new: acme/gate, revision 1'));
-    assert.ok(lines.some((line) => /signing.*team: ABCDE12345/.test(line)));
+    assert.ok(lines.some((line) => /signing.*team: "ABCDE12345"/.test(line)));
     assert.deepStrictEqual(await studio.publish(), {
       ...{ approval: 1, expires: '2027-07-09T08:00:00Z', offered: 1 },
     });
@@ -85,7 +94,9 @@ describe('a studio’s feed', () => {
     );
     const lines = await studio.approve();
     assert.ok(lines.includes('changed: acme/gate, revision 1 → 2'));
-    assert.ok(lines.includes('    release.version: 1.1.0') && lines.includes('        now: 1.2.0'));
+    assert.ok(
+      lines.includes('    release.version: "1.1.0"') && lines.includes('        now: "1.2.0"'),
+    );
     assert.ok(!lines.some((line) => line.includes('licence')));
     await studio.publish();
     assert.strictEqual((await studio.publish()).offered, 1);
@@ -381,6 +392,89 @@ describe('what a signature says yes to', () => {
     }
   });
 
+  test('two manifests that aren’t the same never look the same', () => {
+    const [way] = ONE.install;
+    const pairs = [
+      [{ install: [{ ...way, a: 1 }, way] }, { install: [way, { ...way, a: 1 }] }],
+      [
+        { media: [{ sha256: 'a' }, { sha256: 'b' }] },
+        { media: [{ sha256: 'b' }, { sha256: 'a' }] },
+      ],
+      [{ a: null }, { a: 'none' }],
+      [{ a: null }, { a: 'null' }],
+      [{ a: 7 }, { a: '7' }],
+      [{ a: [] }, { a: '[]' }],
+      [{ a: ['a · b'] }, { a: ['a', 'b'] }],
+      [{ a: ['a","b'] }, { a: ['a', 'b'] }],
+    ];
+    for (const pair of pairs) {
+      const [a, b] = pair.map((each) => JSON.stringify([...facts(each)].sort()));
+      assert.notStrictEqual(a, b, JSON.stringify(pair));
+    }
+  });
+
+  test('an approval that somebody else wrote into the folder counts for nothing', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await studio.approve();
+    // The second revision made to look approved: in the policy, and in the bin that signs its file.
+    await studio.add('acme/gate', 2);
+    const { composed } = await prepare(studio.folder, { at: studio.at, source: null });
+    const at = join(studio.folder.path, 'feed/approvals/1');
+    const policy = readFileSync(join(at, 'policy.json'));
+    const next = () => prepare(studio.folder, { at: studio.at, source: null });
+    writeFileSync(join(at, 'policy.json'), composed.documents.get('policy.json') as Uint8Array);
+    assert.match(await says(next()), /policy\.json is not the one that was signed/);
+    writeFileSync(join(at, 'policy.json'), policy);
+    const [role, body] = [...composed.roles].find(([name]) => name.startsWith('bin-')) ?? [];
+    const path = join(at, `${body?.version}.${role}.json`);
+    writeFileSync(path, await signed(body as Body, [pemSigner(makeKey('p256'))]));
+    assert.match(await says(next()), /isn’t signed by this feed’s keys/);
+    rmSync(path);
+    assert.deepStrictEqual(
+      (await next()).changes.changed.map(({ revision }) => revision),
+      [2],
+    );
+  });
+
+  test('a new approval key’s holder is shown everything, as they never saw it', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await studio.add('acme/gate', 2);
+    await studio.approve();
+    studio.keys.approval = pemSigner(makeKey('p256'));
+    const { root: signer, approval } = studio.keys;
+    await nextRoot(studio.folder, { approval: approval.public, signer, at: studio.at, confirm });
+    const { changes } = await prepare(studio.folder, { at: studio.at, source: null });
+    assert.deepStrictEqual(
+      changes.changed.map(({ revision }) => revision),
+      [1, 2],
+    );
+    assert.match(
+      changes.lines.join('\n'),
+      /! the approval key is another[\s\S]*signed by a key that was replaced/,
+    );
+    await studio.approve();
+    assert.strictEqual((await studio.publish()).offered, 1);
+    const again = await prepare(studio.folder, { at: studio.at, source: null });
+    assert.deepStrictEqual(again.changes.lines, []);
+  });
+
+  test('a file that the feed serves no more is told', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await studio.approve();
+    const next = async () =>
+      (await prepare(studio.folder, { at: studio.at, source: null })).changes;
+    assert.deepStrictEqual((await next()).lines, []);
+    rmSync(join(studio.folder.path, 'publishers'), { recursive: true });
+    await studio.add('acme/echo', 1);
+    assert.match((await next()).lines.join('\n'), /no more in the feed: files\/acme\/gate\//);
+  });
+
   test('a revision beside the newest is shown, and looked at, like the newest', async () => {
     using studio = new Studio();
     await studio.begin();
@@ -477,6 +571,45 @@ describe('what is out', () => {
     assert.strictEqual(await problems(), '');
   });
 
+  test('gives a lost folder its last approval back, as the document says', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await studio.approve();
+    await studio.publish();
+    const old = join(studio.top, 'old');
+    cpSync(studio.folder.path, old, { recursive: true });
+    await studio.add('acme/gate', 2);
+    await studio.approve();
+    await studio.publish();
+    rmSync(studio.folder.path, { recursive: true });
+    cpSync(old, studio.folder.path, { recursive: true });
+    studio.at += DAY;
+    await studio.add('acme/gate', 2);
+    await studio.approve();
+    assert.match(await says(studio.publish()), /this folder hasn’t it/);
+
+    const at = join(studio.folder.path, 'feed/approvals/2');
+    rmSync(at, { recursive: true });
+    mkdirSync(at);
+    const metadata = join(studio.out, 'metadata');
+    const newest = new Map<string, number>();
+    for (const name of readdirSync(metadata)) {
+      const [, version, role = ''] = /^(\d+)\.((?:targets|plugins|bin-.+)\.json)$/.exec(name) ?? [];
+      if (role) newest.set(role, Math.max(newest.get(role) ?? 0, Number(version)));
+    }
+    for (const [role, version] of newest)
+      cpSync(join(metadata, `${version}.${role}`), join(at, `${version}.${role}`));
+    const targets = bodyOf(readFileSync(join(at, '2.targets.json'))) as Body & {
+      targets: Record<string, { hashes: { sha256: string } }>;
+    };
+    const digest = targets.targets['policy.json']?.hashes.sha256;
+    cpSync(join(studio.out, 'targets', `${digest}.policy.json`), join(at, 'policy.json'));
+    await studio.add('acme/gate', 3);
+    await studio.approve();
+    assert.strictEqual((await studio.publish()).approval, 3);
+  });
+
   test('says what was decided and isn’t published, and what was withdrawn', async () => {
     using studio = new Studio();
     await studio.begin();
@@ -559,6 +692,51 @@ describe('the root', () => {
     assert.strictEqual(bodyOf((await studio.folder.roots())[1] as Uint8Array).version, 2);
     assert.match(await says(signRoot(studio.folder, second, confirm)), /No root waits/);
   });
+
+  test('one that says more than it tells is shown to nobody', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    const [first, second, thief] = [
+      studio.keys.root,
+      ...[1, 2].map(() => pemSigner(makeKey('p256'))),
+    ] as [Signer, Signer, Signer];
+    const root = { keys: [first.public, second.public], threshold: 2 };
+    await nextRoot(studio.folder, { root, signer: first, at: studio.at, confirm });
+    const path = join(studio.folder.path, 'feed/root/next.json');
+    const right = readFileSync(path);
+    type Root = Body & {
+      keys: Record<string, unknown>;
+      roles: Record<string, { keyids: string[]; threshold: number }>;
+    };
+    const lies: ((of: Root) => void)[] = [
+      // The approval's key, with another one's id.
+      (of) => {
+        of.keys[studio.keys.approval.public.id] = thief.public.key;
+      },
+      // One more that may sign the timestamp.
+      (of) => {
+        of.keys[thief.public.id] = thief.public.key;
+        of.roles.timestamp?.keyids.push(thief.public.id);
+      },
+      (of) => {
+        of.roles.snapshot = { keyids: [thief.public.id], threshold: 1 };
+      },
+      (of) => Object.assign(of, { note: 'unseen' }),
+    ];
+    for (const lie of lies) {
+      const of = bodyOf(right) as Root;
+      lie(of);
+      writeFileSync(path, await signed(of, [first]));
+      const asked = async () => assert.fail('It was shown.');
+      assert.match(
+        await says(signRoot(studio.folder, second, asked)),
+        /Don’t sign it/,
+        String(lie),
+      );
+    }
+    writeFileSync(path, right);
+    assert.ok((await signRoot(studio.folder, second, confirm)).done);
+  });
 });
 
 test('the command makes a feed, keeps its keys from others, and says what is wrong in a line', async () => {
@@ -572,6 +750,7 @@ test('the command makes a feed, keeps its keys from others, and says what is wro
       (error) => ({ code: error.code as number, said: `${error.stdout}${error.stderr}` }),
     );
   };
+  assert.match((await run('--help')).said, /^klang-feed .*\n\n {2}klang-feed init/);
   assert.match((await run('check')).said, /is no feed’s folder/);
   const init = ['init', '--no-passphrase', '--name'];
   assert.match((await run(...init, 'Acme', '--bins', '40')).said, /from 1 to 14/);

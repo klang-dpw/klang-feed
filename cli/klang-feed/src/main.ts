@@ -59,6 +59,7 @@ const many = (count: number, what: string) => `${count} ${what}${count === 1 ? '
 const plain = (text: string) =>
   text.replace(/\n/g, ' ⏎ ').replace(/[\p{Cc}\u200e\u200f\u2028-\u202e\u2066-\u2069]/gu, '\ufffd');
 const say = (line = '') => void process.stdout.write(`${plain(line)}\n`);
+const help = () => void process.stdout.write(`${HELP}\n`);
 const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
@@ -163,6 +164,7 @@ async function approve(): Promise<void> {
   const notWithdrawn = values['not-withdrawn'] ?? [];
   const prepared = await prepare(folder, { at, source, notWithdrawn });
   const { lines, changed } = prepared.changes;
+  if (source) say(`Out of ${source.repository}, commit ${source.commit}.`);
   if (!lines.length) say('Nothing changed. Approving again renews it for six months.');
   else say('What each package says of itself, and what you decided:');
   for (const line of lines) say(line);
@@ -360,7 +362,7 @@ async function run(): Promise<number> {
       return RIGHT;
     }
     default:
-      if (command === undefined) say(HELP);
+      if (command === undefined) help();
       else needs(undefined, `what to do: there is no “${command}”`);
       return RIGHT;
   }
@@ -368,7 +370,7 @@ async function run(): Promise<number> {
 
 try {
   if (values.version) say(TOOL.version);
-  else if (values.help) say(HELP);
+  else if (values.help) help();
   else process.exitCode = await run();
 } catch (error) {
   // What a person can mend is said in a line. Anything else is this program's fault, and says where.

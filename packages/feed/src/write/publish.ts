@@ -7,19 +7,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Policy, read, type Status } from '../documents.ts';
 import { openFeed, type View } from '../feed.ts';
-import { bodyDigest, POLICY, packagePath, STATUS_PATH, sha256, storedAt } from '../form.ts';
+import { POLICY, packagePath, STATUS_PATH, sha256, storedAt } from '../form.ts';
 import type { FeedSource, FeedStore, TrustStore } from '../interfaces.ts';
 import type { Signer } from './keys.ts';
 import { fileOf, type Roles, renew } from './online.ts';
 import { Damaged, NotWritten } from './problem.ts';
 import { type PublishedNow, publishedIn } from './published.ts';
-import { type Body, bodyOf } from './roles.ts';
+import { type Body, bodyOf, isSame } from './roles.ts';
 import { readRoot } from './root.ts';
 
 /** Every signed file an approval needs, and what it names. */
 export interface ApprovedFeed {
   /** In order, from the first. */
   readonly roots: readonly Uint8Array[];
+  /** The `targets` of every approval there was, with this one's: the next follows the one that is out. */
+  readonly approvals: readonly Uint8Array[];
   /** `targets`, `plugins` and every bin, as signed. */
   readonly roles: Roles;
   /** What `targets` names, by path. */
@@ -37,9 +39,7 @@ export interface PublishOptions {
   readonly store: FeedStore;
   /** The same place, read: what is out now. */
   readonly source: FeedSource;
-  /** How many decisions the folder holds that this is made from: one with fewer than were published is an old copy. */
-  readonly decisions: number;
-  /** Goes on where what lies there isn't as this feed published it, as if nothing did. */
+  /** Goes on where what lies there isn't as this feed published it, or a replaced key signed it, as if nothing did. */
   readonly anew?: boolean;
   readonly at?: number;
   readonly signal?: AbortSignal;
@@ -62,16 +62,21 @@ export async function publish(o: PublishOptions): Promise<Published> {
 
   const release = await o.store.hold(signal);
   try {
-    const out = await publishedIn(o.source, { roots, signal }).catch((error: unknown) => {
-      if (o.anew && error instanceof Damaged) return null;
-      throw error;
-    });
+    const out = await publishedIn(o.source, { roots, signal })
+      .then((found) => (o.anew && found?.former ? null : found))
+      .catch((error: unknown) => {
+        if (o.anew && error instanceof Damaged) return null;
+        throw error;
+      });
     const status = out
-      ? after(out, { targets, policy: read('policy', policyBytes), ...o })
+      ? after(out, {
+          ...{ targets, policy: read('policy', policyBytes), status: o.status },
+          approvals: o.feed.approvals,
+        })
       : o.status;
     const online = await renew({
-      ...{ at, approved: roles, before: out?.roles ?? new Map(), status, online: o.online },
-      decisions: o.decisions,
+      ...{ at, approved: roles, status, online: o.online },
+      before: out && !out.former ? out.roles : new Map(),
     });
     const metadata = new Map([
       ...roots.map((root) => [`${bodyOf(root).version}.root.json`, root] as const),
@@ -116,45 +121,47 @@ function signedBy(online: Signer, root: Uint8Array, targets: Uint8Array): void {
 /** The status that may follow what is out, which refuses to forget what was said there (§4). */
 function after(
   out: PublishedNow,
-  next: Pick<PublishOptions, 'status' | 'decisions'> & { targets: Uint8Array; policy: Policy },
+  next: Pick<PublishOptions, 'status'> & {
+    readonly targets: Uint8Array;
+    readonly policy: Policy;
+    readonly approvals: ApprovedFeed['approvals'];
+  },
 ): PublishOptions['status'] {
   const [was, now] = [out.roles.get('targets') as Uint8Array, next.targets].map(bodyOf) as [
     Body,
     Body,
   ];
+  // Its number alone says nothing: a copy that never saw the one that is out can have counted as far, and would take
+  // back what it never knew of.
+  if (!next.approvals.some((each) => isSame(bodyOf(each), was)))
+    throw new NotWritten(
+      `Approval ${was.version} is published, and this folder hasn’t it: it is an older copy, or another one. Bring it up to date before anything is approved here.`,
+    );
   if (now.version < was.version)
-    throw new NotWritten(
-      `Approval ${was.version} is published already: every Mac that saw it refuses ${now.version}.`,
-    );
-  if (now.version === was.version && bodyDigest(now) !== bodyDigest(was))
-    throw new NotWritten(
-      `Another approval ${was.version} is published already: every Mac that saw it refuses this one. Approve again.`,
-    );
-  if ((out.decisions ?? 0) > next.decisions)
-    throw new NotWritten(
-      `This folder is older than the one that was published last: ${out.decisions} decisions were published, and it has ${next.decisions}. Bring it up to date first.`,
-    );
-  const { status } = next;
+    throw new NotWritten(`Approval ${was.version} is published already, and is newer than this.`);
+  const { status, policy } = next;
   const missing = <T>(before: readonly T[], has: readonly T[], keyOf: (of: T) => string) => {
     const all = new Set(has.map(keyOf));
     return before.filter((each) => !all.has(keyOf(each)));
   };
   const digestOf = (each: { sha256: string }) => each.sha256;
-  const approved = next.policy.withdrawn;
   if (now.version > was.version) {
     const { notWithdrawn = [] } = now['x-klang'] as { notWithdrawn?: readonly string[] };
-    const lost = missing(out.status.withdrawn, [], digestOf).filter(
+    const lost = out.status.withdrawn.filter(
       ({ sha256: digest }) =>
-        !approved.some((each) => each.sha256 === digest) && !notWithdrawn.includes(digest),
+        !policy.withdrawn.some((each) => each.sha256 === digest) && !notWithdrawn.includes(digest),
     );
     if (lost.length)
       throw new NotWritten(
-        `The approval forgets what was withdrawn meanwhile: ${lost.map((each) => `${each.sha256} (${each.reason})`).join(', ')}.`,
+        `The approval forgets what was withdrawn meanwhile: ${lost.map((each) => `${each.sha256} (${each.reason})`).join(', ')}. Withdraw it here too, or approve with --not-withdrawn.`,
       );
     return status;
   }
+  // The approval names the newest online key, so nobody ever published it with another.
+  if (out.former)
+    throw new Damaged('What lies there was signed since, with an online key that was replaced.');
   // The same approval: whoever read the last status remembers it, and a new Mac hears it from this one.
-  const known = [...status.withdrawn, ...approved];
+  const known = [...status.withdrawn, ...policy.withdrawn];
   return {
     paused: status.paused,
     withdrawn: [...status.withdrawn, ...missing(out.status.withdrawn, known as never, digestOf)],
@@ -164,7 +171,6 @@ function after(
     ],
   };
 }
-
 /** A feed as it will be: what is stored already, and the new metadata over it. */
 const over = (source: FeedSource, metadata: ReadonlyMap<string, Uint8Array>): FeedSource => ({
   async get(path, o) {
