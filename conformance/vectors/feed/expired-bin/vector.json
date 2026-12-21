@@ -1,0 +1,25 @@
+{
+  "says": "The bin a package lies in has expired",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-03T00:00:00Z",
+      "action": "refresh",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-03T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/example-gate",
+      "revision": 1,
+      "place": "maker",
+      "expect": {
+        "refused": "expired"
+      }
+    }
+  ]
+}

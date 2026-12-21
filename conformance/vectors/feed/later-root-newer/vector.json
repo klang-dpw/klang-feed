@@ -1,0 +1,30 @@
+{
+  "says": "A feed whose second root names klang-feed/2: refused, and nothing of it is believed",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "refresh",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "serve": "s2",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "refresh",
+      "expect": {
+        "refused": "newer"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "refresh",
+      "expect": {
+        "ok": true
+      }
+    }
+  ]
+}

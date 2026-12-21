@@ -140,6 +140,11 @@
     "refused": "digest"
   },
   {
+    "file": "carried-wrong-ending.klang-package",
+    "says": "A carried file under another ending than its archive",
+    "refused": "unnamed"
+  },
+  {
     "file": "carried-no-permission.klang-package",
     "says": "A ready-made file carried by a way with no permission",
     "refused": "permission"
@@ -148,5 +153,317 @@
     "file": "manifest-too-large.klang-package",
     "says": "A manifest over 64 KiB",
     "refused": "too-large"
+  },
+  {
+    "file": "later-kind.klang-package",
+    "says": "A plugin of a kind a reader doesn't know: named, and kept",
+    "digest": "e9ab5e46fe6d1fe4419864170577ed3ba3da60daa437c3a85f5e9fb15570f2ce",
+    "left": [
+      "kind:analyzer"
+    ]
+  },
+  {
+    "file": "later-requires.klang-package",
+    "says": "A way that requires something",
+    "digest": "b528460b0df9c3fa522a352354349392ddddfa967a201c2f336bc3f36c926a98",
+    "left": [
+      "way:a-later-ability"
+    ]
+  },
+  {
+    "file": "later-archive.klang-package",
+    "says": "An archive a reader doesn't know",
+    "digest": "bc7c0f2ebb3b76c0d95637b16066e40c6a2cad58d4b9abbed041f02bee0c1bc7",
+    "left": [
+      "way:tar"
+    ]
+  },
+  {
+    "file": "later-basis.klang-package",
+    "says": "Two unknown words in one way: the first in the order of §4 is named",
+    "digest": "540aec63583752f254d6aa683fdf39ba686b8abd6767d5c0641842f863da5354",
+    "left": [
+      "way:treaty"
+    ]
+  },
+  {
+    "file": "later-system.klang-package",
+    "says": "A build system a reader doesn't know",
+    "digest": "ea3456de301f3fed32952bc5f2f5910752c3183041874d23709b176a85815046",
+    "left": [
+      "way:meson"
+    ]
+  },
+  {
+    "file": "later-processor.klang-package",
+    "says": "One more processor beside the known ones: dropped, and not named",
+    "digest": "92da83f8a5f414994b4bb5915b95b19561a799ea0b9e6bae96059e7fd59ed1dd",
+    "left": []
+  },
+  {
+    "file": "another-processor.klang-package",
+    "says": "Files for an unknown processor alone",
+    "digest": "c00713e6577c434eaa0d27a19031aa6693086ecb5744cd54d04bc4d0c39e8ed8",
+    "left": [
+      "way:another processor"
+    ]
+  },
+  {
+    "file": "later-gives.klang-package",
+    "says": "A way that also gives an unknown format",
+    "digest": "59326dfa0560b5434396ca28cc81272f66331d04993b53c52574182c9c4c618c",
+    "left": []
+  },
+  {
+    "file": "gives-only-later.klang-package",
+    "says": "A way that gives only an unknown format: gone, and not named",
+    "digest": "5816a27bda3e31289edcf90a9ae2ca937cb65af99c5294a1fa622bdf69f4e90f",
+    "left": []
+  },
+  {
+    "file": "later-origin.klang-package",
+    "says": "An origin a reader doesn't know reads as unknown",
+    "digest": "0e16b515be815633a06e59bd7fc810718ed81f03aeafc407e13a397d47deb9da",
+    "left": []
+  },
+  {
+    "file": "empty-origin.klang-package",
+    "says": "An empty origin is a word like any other",
+    "digest": "ebbe7695caab34e0eb91334a3eae2834b3d5eecbe64817b38688e7f531712967",
+    "left": []
+  },
+  {
+    "file": "later-folder.klang-package",
+    "says": "A plugin's folder in a place a reader doesn't know: the folder, and the way that needs it",
+    "digest": "b6f7ab2de7e49699df5f86393981e79b4ca6f747beea2e389fe0ee1cca96828c",
+    "left": [
+      "folder:Services/Gate",
+      "way:Services/Gate"
+    ]
+  },
+  {
+    "file": "unreadable-word.klang-package",
+    "says": "An unknown word with a control character is never given",
+    "digest": "788f57498a97a720070b6aa82a6b11dc387f07f5393859560ac30876365e30cd",
+    "left": [
+      "kind:something unreadable"
+    ]
+  },
+  {
+    "file": "long-word.klang-package",
+    "says": "An unknown word is given with 80 characters at most",
+    "digest": "293b833eed277ed721062de854b1f84a5e9312713a57b82f583e63bcb147f7ff",
+    "left": [
+      "kind:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+    ]
+  },
+  {
+    "file": "later-role.klang-package",
+    "says": "A picture in a role a reader doesn't know",
+    "digest": "7eaeda264697b34c9b32d99bc43914f55f2715371cb9d91830129a886e74a895",
+    "left": [
+      "media:icon"
+    ]
+  },
+  {
+    "file": "deep-32.klang-package",
+    "says": "A value at level 32, the deepest there may be",
+    "digest": "f0a454e4a1808cec31bca13b998c998a77fc53df2f461c3be84ea22539b3d224",
+    "left": []
+  },
+  {
+    "file": "deep-33.klang-package",
+    "says": "A value at level 33",
+    "refused": "manifest"
+  },
+  {
+    "file": "dated-local.klang-package",
+    "says": "A time in a local header alone",
+    "refused": "layout"
+  },
+  {
+    "file": "dated-directory.klang-package",
+    "says": "A time in the directory alone",
+    "refused": "layout"
+  },
+  {
+    "file": "flags.klang-package",
+    "says": "An entry that announces a data descriptor",
+    "refused": "layout"
+  },
+  {
+    "file": "extra-field.klang-package",
+    "says": "An extra field in a local header",
+    "refused": "layout"
+  },
+  {
+    "file": "name-twice.klang-package",
+    "says": "One name for two entries",
+    "refused": "layout"
+  },
+  {
+    "file": "odd-name.klang-package",
+    "says": "An entry's name with a character that isn't allowed",
+    "refused": "layout"
+  },
+  {
+    "file": "too-many-entries.klang-package",
+    "says": "More than 1,024 entries",
+    "refused": "layout"
+  },
+  {
+    "file": "manifest-crc.klang-package",
+    "says": "A manifest whose CRC-32 doesn't fit",
+    "refused": "digest"
+  },
+  {
+    "file": "picture-crc.klang-package",
+    "says": "A picture whose CRC-32 doesn't fit",
+    "refused": "digest"
+  },
+  {
+    "file": "signature-too-large.klang-package",
+    "says": "A signature over 64 KiB",
+    "refused": "too-large"
+  },
+  {
+    "file": "other-file.klang-package",
+    "says": "An entry of no form a package has",
+    "refused": "unnamed"
+  },
+  {
+    "file": "wrong-ending.klang-package",
+    "says": "A picture under another ending",
+    "refused": "unnamed"
+  },
+  {
+    "file": "other-size.klang-package",
+    "says": "A picture of another size in bytes than its item says",
+    "refused": "unnamed"
+  },
+  {
+    "file": "not-json.klang-package",
+    "says": "A manifest that isn't JSON",
+    "refused": "manifest"
+  },
+  {
+    "file": "byte-order-mark.klang-package",
+    "says": "A manifest behind a byte order mark",
+    "refused": "manifest"
+  },
+  {
+    "file": "not-utf8.klang-package",
+    "says": "A manifest that isn't UTF-8",
+    "refused": "manifest"
+  },
+  {
+    "file": "proto.klang-package",
+    "says": "A member named __proto__",
+    "refused": "manifest"
+  },
+  {
+    "file": "half-a-character.klang-package",
+    "says": "An unpaired surrogate",
+    "refused": "manifest"
+  },
+  {
+    "file": "member-twice.klang-package",
+    "says": "A member named twice",
+    "refused": "manifest"
+  },
+  {
+    "file": "odd-format.klang-package",
+    "says": "A format number of seven digits",
+    "refused": "not-a-package"
+  },
+  {
+    "file": "empty-name.klang-package",
+    "says": "A plugin without a name",
+    "refused": "manifest"
+  },
+  {
+    "file": "gives-order.klang-package",
+    "says": "The formats a way gives, not in order",
+    "refused": "manifest"
+  },
+  {
+    "file": "signing-order.klang-package",
+    "says": "The processors of a signing entry, not in order",
+    "refused": "manifest"
+  },
+  {
+    "file": "folder-unknown.klang-package",
+    "says": "A way with a folder the contents don't name",
+    "refused": "manifest"
+  },
+  {
+    "file": "signs-nothing.klang-package",
+    "says": "A signing entry for a bundle that isn't there",
+    "refused": "manifest"
+  },
+  {
+    "file": "huge-number.klang-package",
+    "says": "A size past 2^53 - 1",
+    "refused": "manifest"
+  },
+  {
+    "file": "set-order.klang-package",
+    "says": "A set not in order",
+    "refused": "manifest"
+  },
+  {
+    "file": "native-id-capitals.klang-package",
+    "says": "A native ID in capitals",
+    "refused": "manifest"
+  },
+  {
+    "file": "bundle-ending.klang-package",
+    "says": "A bundle whose name ends as another format",
+    "refused": "manifest"
+  },
+  {
+    "file": "one-name-on-disk.klang-package",
+    "says": "Two bundle names the disk takes for one",
+    "refused": "manifest"
+  },
+  {
+    "file": "folder-in-folder.klang-package",
+    "says": "A data folder inside another",
+    "refused": "manifest"
+  },
+  {
+    "file": "data-unsaid.klang-package",
+    "says": "A way that doesn't say where a folder lies",
+    "refused": "manifest"
+  },
+  {
+    "file": "no-such-plugin.klang-package",
+    "says": "A component of a plugin that isn't there",
+    "refused": "manifest"
+  },
+  {
+    "file": "gives-nothing.klang-package",
+    "says": "A way that gives a format no bundle has",
+    "refused": "manifest"
+  },
+  {
+    "file": "unsigned-for-one.klang-package",
+    "says": "How a bundle is signed isn't said for one processor",
+    "refused": "manifest"
+  },
+  {
+    "file": "sealed-unsigned.klang-package",
+    "says": "Sealed without a signature",
+    "refused": "manifest"
+  },
+  {
+    "file": "notarized-broken.klang-package",
+    "says": "Notarized, and changed since",
+    "refused": "manifest"
+  },
+  {
+    "file": "nowhere-to-get.klang-package",
+    "says": "A file with neither an address nor a permission",
+    "refused": "manifest"
   }
 ]

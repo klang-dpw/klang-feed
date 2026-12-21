@@ -1,0 +1,28 @@
+{
+  "says": "What a feed offers: not what is withdrawn or below its floor, but what is paused or unfit, to look at",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "offered",
+      "expect": {
+        "offered": [
+          "example-audio/example-eq",
+          "example-audio/example-gate"
+        ]
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/example-comp",
+      "revision": 2,
+      "place": "maker",
+      "expect": {
+        "refused": "withdrawn"
+      }
+    }
+  ]
+}

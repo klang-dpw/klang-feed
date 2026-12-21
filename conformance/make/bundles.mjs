@@ -20,6 +20,9 @@ const vectors = {
   'executable-bit': ['The only mode that counts is whether any execute bit is set', { ...base, 'Contents/Resources/en.lproj/Strings.txt': { file: 'Hello', x: true } }],
   'link': ['A symbolic link counts by what it holds', { ...base, 'Contents/Frameworks/Current': { link: '../MacOS/Example Gate' } }],
   'empty-folder': ['An empty folder counts', { ...base, 'Contents/PlugIns': { folder: true } }],
+  'folder-code-resources': ['A folder at Contents/CodeResources is no ticket, and counts', { ...base, 'Contents/CodeResources/x': { file: '1' } }],
+  'decomposed-name': ['Names count in NFC: a name written in NFD gives the digest of its composed form', { ...base, 'Contents/Resources/Ga\u0308te.txt': { file: '1' } }],
+  'beyond-the-basic-plane': ['UTF-16 code units, not code points: U+1F600 comes before U+FB01', { ...base, 'Contents/Resources/\ufb01.txt': { file: '1' }, 'Contents/Resources/\u{1f600}.txt': { file: '2' } }],
   'order': ['Names sort by UTF-16 code units: capitals before small letters, digits before both',
     { ...base, 'Contents/Resources/b': { file: '1' }, 'Contents/Resources/B': { file: '2' }, 'Contents/Resources/9': { file: '3' }, 'Contents/Resources/é': { file: '4' } }],
 };

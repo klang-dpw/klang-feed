@@ -1,0 +1,33 @@
+{
+  "says": "UTF-16 code units, not code points: U+1F600 comes before U+FB01",
+  "tree": {
+    "Contents/Info.plist": {
+      "file": "<plist/>"
+    },
+    "Contents/MacOS/Example Gate": {
+      "file": "machine code",
+      "x": true
+    },
+    "Contents/Resources/en.lproj/Strings.txt": {
+      "file": "Hello"
+    },
+    "Contents/Resources/ﬁ.txt": {
+      "file": "1"
+    },
+    "Contents/Resources/😀.txt": {
+      "file": "2"
+    }
+  },
+  "lines": [
+    "D Contents",
+    "F Contents/Info.plist - 0269140040ae6b701ef751edba031273064d21fb7610528f930f391b6b2a2164",
+    "D Contents/MacOS",
+    "F Contents/MacOS/Example Gate x 5ace2a28c6f40875ef2baac027d8b91a2f65701271c7b43ecbd467664dca9ef0",
+    "D Contents/Resources",
+    "D Contents/Resources/en.lproj",
+    "F Contents/Resources/en.lproj/Strings.txt - 185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969",
+    "F Contents/Resources/😀.txt - d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+    "F Contents/Resources/ﬁ.txt - 6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+  ],
+  "digest": "8627c2de6c1a97daf451dd446dd8b64c58fbd5394b8a221ccb4c83b316962418"
+}

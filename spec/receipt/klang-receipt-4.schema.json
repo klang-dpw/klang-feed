@@ -32,15 +32,8 @@
         "feed": {
           "oneOf": [
             {
-              "oneOf": [
-                {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{64}$"
-                },
-                {
-                  "const": "klang"
-                }
-              ]
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
             },
             {
               "type": "null"

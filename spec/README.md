@@ -15,14 +15,20 @@
   and [RFC 8174](https://www.rfc-editor.org/rfc/rfc8174) say, when in capitals.
 - A **reader** reads a file or feed; a **writer** makes one. A **conforming reader** gives the answer every
   [conformance vector](../conformance/README.md) states.
-- **Canonical JSON** is [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) (JCS), UTF-8, with these further limits:
-  values nest at most 32 deep, no string holds an unpaired surrogate, and no object has a member named `__proto__`.
-  Members are ordered by UTF-16 code units, as RFC 8785 says.
+- **Canonical JSON** is [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) (JCS), UTF-8, with these further limits: the
+  outermost value is at level 0 and no value lies deeper than level 32; no string holds an unpaired surrogate; no
+  object has a member named `__proto__`. It is used for package manifests, wherever they lie.
+- **A signed body** is another form, TUF's: the `signed` member of a TUF metadata file, written as the bytes TUF's
+  signatures are over ([OLPC canonical JSON](https://wiki.laptop.org/go/Canonical_JSON): members sorted, no spaces, and
+  in strings only `"` and `\` escaped, every other character, a line feed among them, written as it is, in UTF-8). The
+  two forms differ, as in the line feeds of a PEM key. **The digest of a signed body** is the SHA-256 of those bytes.
 - A **digest** is SHA-256, written as 64 lowercase hexadecimal characters.
 - A **day** is `YYYY-MM-DD`; a **time** is RFC 3339 in UTC with a `Z` and no fractions (`2026-12-21T09:30:00Z`).
 - An **id** is `<publisher>/<plugin>`, each part 1 to 64 of `a-z`, `0-9` and `-`, beginning and ending with a letter or
   digit.
-- **Plain text** has no control characters (Unicode `Cc`), no format characters (`Cf`) except the zero-width joiner
+- **An integer** is at most 2^53 − 1, what every JSON reader holds exactly.
+- **Lengths of text** are counted in UTF-16 code units.
+- **Plain text** has at least one character, no control characters (Unicode `Cc`), no format characters (`Cf`) except the zero-width joiner
   and non-joiner, no unpaired surrogates, no line or paragraph separators, and no `<` or `>`. **Prose** is plain text
   that may also hold line feeds.
 - Examples use made-up makers and plugins, and the domain `example.org`.

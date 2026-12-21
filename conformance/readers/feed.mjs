@@ -9,9 +9,11 @@ import { Delegations } from '@tufjs/models/dist/delegations.js';
 import { BaseFetcher, Updater } from 'tuf-js';
 import { DownloadHTTPError } from 'tuf-js/dist/error.js';
 import { createHash } from 'node:crypto';
+import { canonical as jcs, open as openPackage } from './package.mjs';
 
 const { canonicalize } = canonical;
 const sha256 = (b) => createHash('sha256').update(b).digest('hex');
+/** The digest of a signed body: over TUF's canonical form, not RFC 8785 (spec/README.md, Conventions). */
 const bodyDigest = (signed) => sha256(Buffer.from(canonicalize(signed)));
 const DAY = 86_400_000;
 const CEILING_DAYS = 8;
@@ -48,6 +50,19 @@ function mostFor(name) {
 }
 const withinCeiling = (bytes, now) => (Date.parse(JSON.parse(bytes).signed.expires) - now) / DAY <= CEILING_DAYS;
 
+/** §1.3: every root names this version of the protocol. */
+function isFeed(bytes) {
+  const feed = JSON.parse(bytes).signed?.['x-klang']?.feed;
+  if (typeof feed !== 'string' || !/^klang-feed\/\d{1,6}$/.test(feed)) throw new Refusal('not-a-feed', 'the root names no klang-feed version');
+  if (feed !== 'klang-feed/1') throw new Refusal('newer', `the feed is ${feed}`);
+}
+/** §1.1: `plugins` signs nothing itself and delegates to its bins alone. */
+function isPlugins(signed) {
+  const s = signed.delegations?.succinct_roles;
+  if (Object.keys(signed.targets).length || signed.delegations?.roles || s?.name_prefix !== 'bin' || !(s.bit_length >= 1 && s.bit_length <= 16))
+    throw new Refusal('delegations', 'plugins is not of the shape the specification gives');
+}
+
 /** A FeedSource over a folder, as tuf-js's fetcher, with the rules on bytes as they arrive. */
 class Source extends BaseFetcher {
   constructor(now) { super(); this.now = now; this.index = null; }
@@ -59,14 +74,19 @@ class Source extends BaseFetcher {
     if (path.includes('/metadata/') && bytes.length > mostFor(name)) throw new Refusal('too-large', `${name} is larger than allowed`);
     if ((name === 'timestamp.json' || /^\d+\.(snapshot|status)\.json$/.test(name)) && !withinCeiling(bytes, this.now))
       throw new Refusal('ceiling', `${name} lasts more than ${CEILING_DAYS} days`);
+    if (/^\d+\.root\.json$/.test(name)) isFeed(bytes);
     const role = name.match(/^\d+\.(plugins|bin-[0-9a-f]+)\.json$/)?.[1];
     if (role && this.index) {
       const want = role === 'plugins' ? this.index.plugins : this.index.bins[role];
       if (bodyDigest(JSON.parse(bytes).signed) !== want?.signed) throw new Refusal('bins', `${role} is not the one the approval signed`);
+      if (role === 'plugins') isPlugins(JSON.parse(bytes).signed);
     }
     return new ReadableStream({ start(c) { c.enqueue(new Uint8Array(bytes)); c.close(); } });
   }
 }
+
+/** The digest of a manifest found in a catalog: over RFC 8785, as in its package. */
+const manifestDigest = (manifest) => { try { return sha256(Buffer.from(jcs(manifest))); } catch { return null; } };
 
 /** Runs `fn` with the clock at `now`: tuf-js reads the time through Date. */
 async function at(now, fn) {
@@ -92,6 +112,7 @@ export function open({ trust, root, floor = null }) {
   if (!existsSync(join(trust, 'root.json'))) writeFileSync(join(trust, 'root.json'), root);
 
   async function refresh(served, now) {
+    isFeed(readFileSync(join(trust, 'root.json')));
     for (const n of ['timestamp', 'snapshot', 'status']) {
       const f = join(trust, `${n}.json`);
       if (existsSync(f) && !withinCeiling(readFileSync(f), now)) throw new Refusal('clock', `the stored ${n} lasts beyond the ceiling: check the clock`);
@@ -101,10 +122,6 @@ export function open({ trust, root, floor = null }) {
       targetBaseUrl: pathToFileURL(join(served, 'targets')).href, targetDir: join(trust, 'files'), fetcher: source,
       config: { rootMaxLength: 512 * KiB, timestampMaxLength: 16 * KiB, snapshotMaxLength: 4 * MiB, targetsMaxLength: 8 * MiB } });
     await updater.refresh();
-    const rootSigned = trustedSet(updater).root.signed;
-    const feed = rootSigned.unrecognizedFields?.['x-klang']?.feed;
-    if (typeof feed !== 'string' || !/^klang-feed\/\d+$/.test(feed)) throw new Refusal('not-a-feed', 'the root names no klang-feed version');
-    if (feed !== 'klang-feed/1') throw new Refusal('newer', `the feed is ${feed}`);
     const top = trustedSet(updater).targets.signed;
     if (floor) {
       if (top.version < floor.version) throw new Refusal('floor', `targets ${top.version} is below the floor ${floor.version}`);
@@ -126,62 +143,74 @@ export function open({ trust, root, floor = null }) {
     if (!info) return null;
     return readFileSync(await updater.downloadTarget(info));
   }
-  /** A plugin's file through plugins and its bin, under the bin rule. */
-  async function pluginFile(r, path) {
+  /** What is signed of a plugin's file, through plugins and its bin, under the bin rule (§5.4); null where none names it. */
+  async function pluginInfo(r, path) {
     const info = await r.updater.getTargetInfo(path);
     const plugins = trustedSet(r.updater).getRole('plugins');
     if (!plugins) throw new Refusal('bins', 'no plugins role was used');
+    isPlugins(plugins.signed.toJSON());
     const bin = plugins.signed.delegations.succinctRoles.getRoleForTarget(path);
     if (!same(held(r.updater, 'plugins'), r.index.plugins) || !same(held(r.updater, bin), r.index.bins[bin]))
       throw new Refusal('bins', `${bin} is not the one the approval signed`);
-    if (!info) return null;
-    return { info, bytes: readFileSync(await r.updater.downloadTarget(info)) };
+    return info ?? null;
   }
+  const fetched = async (r, info) => readFileSync(await r.updater.downloadTarget(info));
   async function status(r, now) {
     const bytes = await target(r.updater, 'status/now.json');
     const role = trustedSet(r.updater).getRole('status');
-    if (!bytes || !role || Date.parse(role.signed.expires) <= now) throw new Refusal('status', 'no fresh status');
+    if (role && Date.parse(role.signed.expires) <= now) throw new Refusal('expired', 'the status has expired');
+    if (!bytes) throw new Refusal('status', 'the status role signs no status/now.json');
     return JSON.parse(bytes);
   }
   const catalogParts = async (r) => {
-    const parts = Object.keys(r.top.targets).filter((p) => /^catalog\/[^/]+\.json$/.test(p)).sort();
+    const parts = Object.keys(r.top.targets).filter((p) => /^catalog\/[1-9]\d*\.json$/.test(p)).sort();
     return (await Promise.all(parts.map(async (p) => JSON.parse(await target(r.updater, p))))).flatMap((c) => c.packages ?? []);
   };
 
-  async function step({ served, now, action, path, id, revision }) {
+  async function step({ served, now, action, path, id, revision, place, installed }) {
     return at(now, async () => {
       try {
         const r = await refresh(served, now);
         if (action === 'refresh') return { ok: true };
         if (action === 'lookup') {
-          const got = await pluginFile(r, path);
-          return got ? { found: true, sha256: got.info.hashes.sha256 } : { found: false };
+          const info = await pluginInfo(r, path);
+          if (info) await fetched(r, info);
+          return info ? { found: true, sha256: info.hashes.sha256 } : { found: false };
         }
         const policy = JSON.parse(await target(r.updater, 'policy.json'));
+        const withdrawnBy = (said) => { const all = new Set([...(policy.withdrawn ?? []), ...(said.withdrawn ?? [])].map((w) => w.sha256)); return (...digests) => digests.some((d) => all.has(d)); };
         if (action === 'offered') {
+          // To look at, a feed needs no fresh status (§5.6): what an expired one said is left aside.
+          const withdrawn = withdrawnBy(await status(r, now).catch(() => ({})));
           const ids = [];
           for (const { digest, manifest } of await catalogParts(r)) {
             const p = policy.packages?.[manifest?.id];
-            if (!p || p.offered !== manifest.revision || sha256(Buffer.from(canonicalize(manifest))) !== digest) continue;
-            const got = await pluginFile(r, `packages/${manifest.id}/${manifest.revision}.klang-package`);
-            if (got?.info.custom?.klang?.manifest === digest) ids.push(manifest.id);
+            if (!p || p.offered !== manifest.revision || manifestDigest(manifest) !== digest) continue;
+            const info = await pluginInfo(r, `packages/${manifest.id}/${manifest.revision}.klang-package`);
+            if (info?.custom?.klang?.manifest !== digest || manifest.revision < p.floor || withdrawn(digest, info.hashes.sha256)) continue;
+            ids.push(manifest.id);
           }
           return { offered: ids.sort() };
         }
         if (action === 'install') {
-          const now_ = await status(r, now);
+          // The steps of §5.6, in order; the refresh was the first.
+          const said = await status(r, now);
+          if (installed !== undefined && revision < installed) throw new Refusal('older', `${id} ${installed} is installed`);
           const p = policy.packages?.[id];
           if (p && revision < p.floor) throw new Refusal('below-floor', `${id} ${revision} is below its floor ${p.floor}`);
-          const got = await pluginFile(r, `packages/${id}/${revision}.klang-package`);
-          if (!got) return { refused: 'not-found' };
-          const k = got.info.custom?.klang;
-          if (k?.id !== id || k?.revision !== revision) throw new Refusal('disagrees', 'the target says another package');
-          const digest = got.info.hashes.sha256;
-          if ((policy.withdrawn ?? []).some((w) => w.sha256 === digest) || (now_.withdrawn ?? []).some((w) => w.sha256 === digest))
-            throw new Refusal('withdrawn', `${id} ${revision} was withdrawn`);
-          if ((now_.paused ?? []).some((x) => x.id === id && x.revision === revision && x.way === 'feed'))
-            throw new Refusal('paused', `${id} ${revision} is paused`);
-          return { ok: true, sha256: digest };
+          const info = await pluginInfo(r, `packages/${id}/${revision}.klang-package`);
+          if (!info) throw new Refusal('not-found', `no package ${id} ${revision}`);
+          const custom = info.custom?.klang;
+          const bytes = await fetched(r, info);
+          let own;
+          try { own = openPackage(bytes); } catch (e) { throw new Refusal('disagrees', `the package doesn't open: ${e.message}`); }
+          if (custom?.id !== id || custom.revision !== revision || own.digest !== custom.manifest || own.manifest.id !== id || own.manifest.revision !== revision)
+            throw new Refusal('disagrees', 'the target, its path and the package name different things');
+          const how = place === 'source' ? 'source' : 'ready-made';
+          const files = (own.manifest.install.find((w) => w.how === how)?.files ?? []).map((x) => x.sha256);
+          if (withdrawnBy(said)(info.hashes.sha256, own.digest, ...files)) throw new Refusal('withdrawn', `${id} ${revision} was withdrawn`);
+          if ((said.paused ?? []).some((x) => x.id === id && x.revision === revision && x.way === place)) throw new Refusal('paused', `${id} ${revision} is paused`);
+          return { ok: true, sha256: info.hashes.sha256 };
         }
         throw new Error(`no action ${action}`);
       } catch (error) {

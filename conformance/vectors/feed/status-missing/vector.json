@@ -16,6 +16,7 @@
       "action": "install",
       "id": "example-audio/example-gate",
       "revision": 1,
+      "place": "maker",
       "expect": {
         "refused": "status"
       }

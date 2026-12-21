@@ -1,0 +1,962 @@
+{
+  "title": "The manifest of a .klang-package, version 1, as a reader holds it: after leaving out words it does not know, without the writer's limits",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "klang-package/1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?\\/[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000000
+    },
+    "product": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+        },
+        "maker": {
+          "type": "string",
+          "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+        },
+        "tagline": {
+          "type": "string",
+          "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+        },
+        "summary": {
+          "type": "string",
+          "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+        },
+        "description": {
+          "type": "string",
+          "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d]|\\n)+$"
+        },
+        "features": {
+          "minItems": 0,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+          }
+        },
+        "categories": {
+          "minItems": 0,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+          }
+        },
+        "notes": {
+          "minItems": 0,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "maker",
+        "tagline",
+        "summary",
+        "description",
+        "features",
+        "categories",
+        "notes"
+      ]
+    },
+    "links": {
+      "type": "object",
+      "properties": {
+        "website": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "manual": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "website",
+        "manual",
+        "source"
+      ]
+    },
+    "licence": {
+      "type": "object",
+      "properties": {
+        "plugin": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "texts": {
+          "minItems": 0,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+          }
+        },
+        "mustAccept": {
+          "type": "boolean"
+        },
+        "copyright": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "thirdParty": {
+          "minItems": 0,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              },
+              "licence": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "licence"
+            ]
+          }
+        }
+      },
+      "required": [
+        "plugin",
+        "source",
+        "texts",
+        "mustAccept",
+        "copyright",
+        "thirdParty"
+      ]
+    },
+    "media": {
+      "minItems": 0,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "image/webp"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "interface",
+              "artwork"
+            ]
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8192
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8192
+          },
+          "alt": {
+            "type": "string",
+            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+          },
+          "credit": {
+            "type": "string",
+            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+          }
+        },
+        "required": [
+          "sha256",
+          "bytes",
+          "type",
+          "role",
+          "width",
+          "height",
+          "alt",
+          "credit"
+        ]
+      }
+    },
+    "release": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "version": {
+              "type": "string",
+              "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+            },
+            "tag": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "publishedAt": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "notes": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d]|\\n)+$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "askFirst": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "alsoOffers": {
+              "minItems": 0,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              }
+            }
+          },
+          "required": [
+            "version",
+            "tag",
+            "publishedAt",
+            "notes",
+            "askFirst",
+            "alsoOffers"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "contents": {
+      "type": "object",
+      "properties": {
+        "plugins": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              },
+              "kind": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "effect",
+                      "instrument",
+                      "midi"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "kind"
+            ]
+          }
+        },
+        "bundles": {
+          "minItems": 0,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[\\p{L}\\p{N}][^/\\\\:<>\\u2028\\u2029\\p{C}]{0,120}\\.(?:component|vst3|clap)$"
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "AU",
+                  "VST3",
+                  "CLAP"
+                ]
+              },
+              "minimumMacos": {
+                "type": "string",
+                "pattern": "^\\d{1,6}(\\.\\d{1,6}){0,2}$"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "reportedVersion": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "components": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "nativeId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string",
+                      "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                    },
+                    "plugin": {
+                      "type": "string",
+                      "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                    }
+                  },
+                  "required": [
+                    "nativeId",
+                    "name",
+                    "plugin"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "name",
+              "format",
+              "minimumMacos",
+              "bytes",
+              "reportedVersion",
+              "components"
+            ]
+          }
+        },
+        "data": {
+          "minItems": 0,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string",
+                "allOf": [
+                  {
+                    "pattern": "^(?!.*(?:^|\\/)\\.{0,2}(?:\\/|$))[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]+$"
+                  },
+                  {
+                    "pattern": "^(?:Application Support|Audio\\/Presets)\\/"
+                  }
+                ]
+              },
+              "purpose": {
+                "type": "string",
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              }
+            },
+            "required": [
+              "to",
+              "purpose"
+            ]
+          }
+        }
+      },
+      "required": [
+        "plugins",
+        "bundles",
+        "data"
+      ]
+    },
+    "install": {
+      "minItems": 0,
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "how": {
+                "type": "string",
+                "const": "ready-made"
+              },
+              "requires": {
+                "minItems": 0,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                }
+              },
+              "gives": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "AU",
+                    "VST3",
+                    "CLAP"
+                  ]
+                }
+              },
+              "data": {
+                "minItems": 0,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "pattern": "^(?!.*(?:^|\\/)\\.{0,2}(?:\\/|$))[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]+$"
+                    },
+                    "to": {
+                      "type": "string",
+                      "allOf": [
+                        {
+                          "pattern": "^(?!.*(?:^|\\/)\\.{0,2}(?:\\/|$))[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]+$"
+                        },
+                        {
+                          "pattern": "^(?:Application Support|Audio\\/Presets)\\/"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ]
+                }
+              },
+              "files": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "for": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "arm64",
+                          "x86_64"
+                        ]
+                      }
+                    },
+                    "archive": {
+                      "type": "string",
+                      "enum": [
+                        "zip",
+                        "dmg",
+                        "pkg"
+                      ]
+                    },
+                    "bytes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "url": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "for",
+                    "archive",
+                    "bytes",
+                    "sha256",
+                    "url"
+                  ]
+                }
+              },
+              "signing": {
+                "minItems": 0,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "bundle": {
+                      "type": "string"
+                    },
+                    "for": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "arm64",
+                          "x86_64"
+                        ]
+                      }
+                    },
+                    "level": {
+                      "type": "string",
+                      "enum": [
+                        "notarized",
+                        "developer-id",
+                        "ad-hoc",
+                        "none"
+                      ]
+                    },
+                    "sealed": {
+                      "type": "boolean"
+                    },
+                    "team": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[A-Z0-9]{10}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "bundle",
+                    "for",
+                    "level",
+                    "sealed",
+                    "team"
+                  ]
+                }
+              },
+              "permission": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "basis": {
+                        "type": "string",
+                        "enum": [
+                          "licence",
+                          "agreement",
+                          "own"
+                        ]
+                      },
+                      "reference": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "source": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "sha256": {
+                                "type": "string",
+                                "pattern": "^[a-f0-9]{64}$"
+                              },
+                              "bytes": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "archive": {
+                                "type": "string",
+                                "const": "zip"
+                              }
+                            },
+                            "required": [
+                              "sha256",
+                              "bytes",
+                              "archive"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "basis",
+                      "reference",
+                      "source"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "how",
+              "data",
+              "files",
+              "signing",
+              "permission"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "how": {
+                "type": "string",
+                "const": "source"
+              },
+              "requires": {
+                "minItems": 0,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                }
+              },
+              "gives": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "AU",
+                    "VST3",
+                    "CLAP"
+                  ]
+                }
+              },
+              "data": {
+                "minItems": 0,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "pattern": "^(?!.*(?:^|\\/)\\.{0,2}(?:\\/|$))[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]+$"
+                    },
+                    "to": {
+                      "type": "string",
+                      "allOf": [
+                        {
+                          "pattern": "^(?!.*(?:^|\\/)\\.{0,2}(?:\\/|$))[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]+$"
+                        },
+                        {
+                          "pattern": "^(?:Application Support|Audio\\/Presets)\\/"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ]
+                }
+              },
+              "repository": {
+                "type": "string",
+                "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+              },
+              "commit": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{40}([a-f0-9]{24})?$"
+              },
+              "recipe": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "system": {
+                        "type": "string",
+                        "const": "klang"
+                      },
+                      "buildKit": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:+-]{0,79}$"
+                      }
+                    },
+                    "required": [
+                      "system",
+                      "buildKit"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "system": {
+                        "type": "string",
+                        "const": "cmake"
+                      },
+                      "minimum": {
+                        "type": "string",
+                        "pattern": "^\\d{1,6}(\\.\\d{1,6}){0,2}$"
+                      },
+                      "options": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:+-]{0,79}$"
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                        }
+                      },
+                      "targets": {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:+-]{0,79}$"
+                        }
+                      }
+                    },
+                    "required": [
+                      "system",
+                      "minimum",
+                      "options",
+                      "targets"
+                    ]
+                  }
+                ]
+              }
+            },
+            "required": [
+              "how",
+              "data",
+              "repository",
+              "commit",
+              "recipe"
+            ]
+          }
+        ]
+      }
+    },
+    "updates": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "repository": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+            },
+            "tagPrefix": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rolling": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "repository",
+            "tagPrefix",
+            "rolling"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "provenance": {
+      "type": "object",
+      "properties": {
+        "origin": {
+          "type": "string",
+          "enum": [
+            "human",
+            "ai-assisted",
+            "unknown"
+          ]
+        },
+        "madeWith": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+            }
+          },
+          "required": [
+            "name",
+            "version"
+          ]
+        },
+        "sources": {
+          "minItems": 0,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              },
+              "url": {
+                "type": "string",
+                "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+              }
+            },
+            "required": [
+              "title",
+              "url"
+            ]
+          }
+        }
+      },
+      "required": [
+        "origin",
+        "madeWith",
+        "sources"
+      ]
+    }
+  },
+  "required": [
+    "format",
+    "id",
+    "revision",
+    "product",
+    "links",
+    "licence",
+    "media",
+    "release",
+    "contents",
+    "install",
+    "updates",
+    "provenance"
+  ]
+}

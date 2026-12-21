@@ -6,6 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import canonical from '@tufjs/canonical-json';
 import { Metadata, MetadataKind, Signature } from '@tufjs/models';
 import { Delegations } from '@tufjs/models/dist/delegations.js';
+import { realPackage } from './packer.mjs';
 
 const { canonicalize } = canonical;
 export const sha256 = (b) => createHash('sha256').update(b).digest('hex');
@@ -60,6 +61,8 @@ export class FeedWriter {
     if (!existsSync(at)) writeFileSync(at, bytes);
     return { length: bytes.length, hashes: { sha256: digest } };
   }
+  /** A target's stored bytes changed under its name, as a host could. */
+  overwrite(path, bytes) { writeFileSync(join(this.dir, 'targets', path), bytes); }
   write(name, bytes) { writeFileSync(join(this.dir, 'metadata', name), bytes); }
   read(name) { return readFileSync(join(this.dir, 'metadata', name)); }
 
@@ -81,13 +84,13 @@ export class FeedWriter {
    * policy and bin index made from them. `all`: sign every bin again (a new approval key).
    */
   approve({ packages, media = [], files = [], catalog, policy, extraTop = [], statusPaths = ['status/now.json'],
-    expires = this.in(182), all = false, binVersionsFrom = null }) {
+    expires = this.in(182), binExpires = this.in(365), all = false, binVersionsFrom = null, custom = {}, swapped = false, plugins: shape = {}, pad = 0 }) {
     this.v.targets++;
     const tk = this.targetsKey;
     const map = (list) => Object.fromEntries(list.map((t) => [t.path, { ...this.put(t.path, t.bytes), ...(t.custom ? { custom: t.custom } : {}) }]));
     const plugins = [
       ...packages.map((p) => ({ path: `packages/${p.id}/${p.revision}.klang-package`, bytes: p.bytes,
-        custom: { klang: { id: p.id, revision: p.revision, manifest: p.manifest } } })),
+        custom: { klang: { id: p.id, revision: p.revision, manifest: p.manifest, ...custom[p.id] } } })),
       ...media, ...files];
     const succinct = { keyids: [tk.id], threshold: 1, bit_length: this.bits, name_prefix: 'bin' };
     const roles = Delegations.fromJSON({ keys: { [tk.id]: tk.json }, succinct_roles: succinct }).succinctRoles;
@@ -98,14 +101,14 @@ export class FeedWriter {
       const was = this.bins.get(name);
       if (!all && was && was.key === key) continue;
       const version = binVersionsFrom?.[name] ?? (was?.version ?? 0) + 1;
-      const bytes = signed(MetadataKind.Targets, { ...base('targets', version, this.in(365)), targets: map(list) }, [tk]);
+      const bytes = signed(MetadataKind.Targets, { ...base('targets', version, binExpires), targets: map(list) }, [tk]);
       this.bins.set(name, { version, bytes, key });
       this.pending.push([`${version}.${name}.json`, bytes]);
     }
     if (all || !this.plugins) {
       const version = (this.plugins?.version ?? 0) + 1;
-      const bytes = signed(MetadataKind.Targets, { ...base('targets', version, this.in(365)), targets: {},
-        delegations: { keys: { [tk.id]: tk.json }, succinct_roles: succinct } }, [tk]);
+      const bytes = signed(MetadataKind.Targets, { ...base('targets', version, this.in(365)), targets: map(shape.targets ?? []),
+        delegations: { keys: { [tk.id]: tk.json }, succinct_roles: { ...succinct, ...shape.succinct } } }, [tk]);
       this.plugins = { version, bytes };
       this.pending.push([`${version}.plugins.json`, bytes]);
     }
@@ -119,12 +122,15 @@ export class FeedWriter {
       ...extraTop,
     ];
     const keys = { [tk.id]: tk.json, [this.onlineKey.id]: this.onlineKey.json };
+    const roles_ = [
+      { name: 'status', keyids: [this.onlineKey.id], threshold: 1, terminating: true, paths: statusPaths },
+      { name: 'plugins', keyids: [tk.id], threshold: 1, terminating: true, paths: PLUGIN_PATHS }];
     this.pending.push([`${this.v.targets}.targets.json`, signed(MetadataKind.Targets, {
       ...base('targets', this.v.targets, expires), targets: map(top),
-      delegations: { keys, roles: [
-        { name: 'status', keyids: [this.onlineKey.id], threshold: 1, terminating: true, paths: statusPaths },
-        { name: 'plugins', keyids: [tk.id], threshold: 1, terminating: true, paths: PLUGIN_PATHS }] },
-      'x-klang': { feed: 'klang-feed/1', source: null, tool: { name: 'conformance-maker', version: '1' } } }, [tk])]);
+      delegations: { keys, roles: swapped ? roles_.reverse() : roles_ },
+      'x-klang': { feed: 'klang-feed/1', source: null, tool: { name: 'conformance-maker', version: '1' } },
+      // The two canonical forms write these differently: a signed body's digest is over TUF's.
+      'x-forms': 'é \n \u0001 "\\"', ...(pad ? { 'x-pad': 'x'.repeat(pad) } : {}) }, [tk])]);
   }
 
   /** What the online status role signs: `now` is the body of status/now.json; `extra` targets beyond its path. */
@@ -153,12 +159,7 @@ export class FeedWriter {
   }
 }
 
-/** A package for a vector: bytes standing in for a .klang-package, and a manifest digest the catalog agrees with. */
-export function fakePackage(id, revision) {
-  const manifest = { format: 'klang-package/1', id, revision };
-  const manifestDigest = sha256(Buffer.from(canonicalize(manifest)));
-  return { id, revision, manifest: manifestDigest, manifestObject: manifest, bytes: Buffer.from(`${id}@${revision}`) };
-}
+export { realPackage };
 export const catalogOf = (packages) => {
   const newest = new Map();
   for (const p of packages) if ((newest.get(p.id)?.revision ?? 0) < p.revision) newest.set(p.id, p);

@@ -8,9 +8,10 @@
       "action": "install",
       "id": "example-audio/example-eq",
       "revision": 4,
+      "place": "maker",
       "expect": {
         "ok": true,
-        "sha256": "cc51da18972523d16ea4922f015f364b31ba10f0b3650a53381cf380f65f4b4b"
+        "sha256": "486872401833fcc6bff462366e1d5857e4ec9651338ab97a70ce17c4a135eefc"
       }
     },
     {

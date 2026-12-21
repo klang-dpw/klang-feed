@@ -51,4 +51,4 @@ brings no checks of its own: what a package *states* is what is tested. The inte
 
 ## History
 
-- 2026-12-21: first draft, from Klang's validation report of 20 December 2026.
+- 2026-12-21: first draft.

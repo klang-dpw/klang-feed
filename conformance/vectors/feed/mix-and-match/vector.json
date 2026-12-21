@@ -1,5 +1,5 @@
 {
-  "says": "The snapshot names targets 2; the host serves targets 1 under that name",
+  "says": "The snapshot names targets 2; the host serves targets 1, of another length, under that name",
   "floor": null,
   "steps": [
     {

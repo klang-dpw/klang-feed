@@ -1,20 +1,19 @@
 # `klang-receipt/4`: what was placed, and the bundle digest
 
-**Draft of 21 December 2026.** Schema: [klang-receipt-4.schema.json](klang-receipt-4.schema.json). Conformance:
-[../../conformance/bundle-digest/](../../conformance/README.md#bundle-digests).
+**Draft of 21 December 2026.** Schema: [klang-receipt-4.schema.json](klang-receipt-4.schema.json).
+[Conformance](../../conformance/README.md#bundle-digests).
 
 When an installer places a plugin from a package, it writes one receipt for it. The receipt is the only ground for
 taking anything away again, and **what `klang-verify` reads to check a Mac**: every placed item, by digest, against the
 package and the feed it came from. So its form, the bundle digest, and what may be taken from an archive are public.
 
-Version 4 follows Klang's version 3: the bundle digest now leaves out a stapled ticket, and `from` names a feed by its
-identity.
+Versions 1 to 3 were never published. A reader refuses them.
 
 ## 1 · The receipt
 
 ```json
 { "format": "klang-receipt/4",
-  "from": { "feed": "<feed identity, or klang, or null>", "id": "example-audio/example-gate", "revision": 4,
+  "from": { "feed": "<feed identity, or null>", "id": "example-audio/example-gate", "revision": 4,
             "digest": "<package digest>", "signedBy": null },
   "name": "Example Gate", "maker": "Example Audio", "version": "1.2.0",
   "of": ["<digest of each file it was placed from>"],
@@ -31,7 +30,7 @@ identity.
 
 | Field | Says |
 | --- | --- |
-| `from.feed` | The feed's identity ([klang-feed/1 §1.3](../feed/klang-feed-1.md#13--the-feeds-name-and-identity)); `klang` for Klang's public feed; null for a file a person sent |
+| `from.feed` | The feed's identity ([klang-feed/1 §1.3](../feed/klang-feed-1.md#13--the-feeds-name-and-identity)); null for a file a person sent |
 | `from.id`, `from.revision`, `from.digest` | The package, by id, revision and manifest digest. In a sent file the id is the sender's claim |
 | `from.signedBy` | The team of the maker's signature on the package (`klang-signature/1`), or null |
 | `name`, `maker`, `version` | As the package said, to show |
@@ -47,17 +46,20 @@ identity.
 
 A bundle is a folder. Its digest is the SHA-256 of a text built by walking the folder:
 
-1. List each folder's entries, leave out every entry named `.DS_Store`, and leave out `Contents/CodeResources` at
-   the bundle's top (where a stapled notarization ticket is written: stapling changes no code). Sort the names by
-   UTF-16 code units.
-2. For each entry in that order, with `path` the path from the bundle's top joined by `/`, written in UTF-8 exactly as
-   the disk gives the name:
-   - a symbolic link: the line `L <path> <target>`, `target` as the link holds it;
+1. List each folder's entries. Leave out every entry named `.DS_Store`, and the regular file `Contents/CodeResources`
+   directly in the bundle's `Contents` (where a stapled notarization ticket is written: stapling changes no code).
+   Write each name in Unicode NFC, as disks differ in how they keep it, and sort the names by UTF-16 code units (not
+   by code points: U+1F600 comes before U+FB01).
+2. For each entry in that order, with `path` the path from the bundle's top, its names in NFC joined by `/`, in UTF-8:
+   - a symbolic link: the line `L <path> <target>`, `target` exactly as the link holds it;
    - a folder: the line `D <path>`, then its entries, recursively;
    - a file: the line `F <path> <x> <sha256>`, `x` is `x` if any execute bit is set and `-` otherwise, `sha256` the
      file's digest.
    Each line ends with a line feed (`0x0A`).
 3. The digest is the SHA-256 of the lines in order.
+
+A bundle that holds anything else (a pipe, a socket, a device), a name or link target that isn't UTF-8 or holds a line
+feed, or two names that are one in NFC, has no digest, and is never placed.
 
 Nothing else counts: not times, owners, other permission bits, extended attributes (the quarantine mark among them),
 or resource forks. So the same bundle has the same digest on every Mac, before and after macOS has looked at it.
@@ -96,4 +98,4 @@ it.
 
 ## History
 
-- 2026-12-21: first draft, from Klang's receipt version 3.
+- 2026-12-21: first draft.

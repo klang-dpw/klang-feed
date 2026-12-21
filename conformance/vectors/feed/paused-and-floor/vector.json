@@ -8,6 +8,7 @@
       "action": "install",
       "id": "example-audio/example-eq",
       "revision": 3,
+      "place": "maker",
       "expect": {
         "refused": "paused"
       }
@@ -18,6 +19,7 @@
       "action": "install",
       "id": "example-audio/example-eq",
       "revision": 2,
+      "place": "maker",
       "expect": {
         "refused": "below-floor"
       }

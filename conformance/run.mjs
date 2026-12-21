@@ -24,7 +24,7 @@ if (!only || only === 'feed') {
     const r = reader.open({ trust, root: readFileSync(join(dir, 'root.json')), floor: vector.floor });
     let problem = null;
     for (const [i, s] of vector.steps.entries()) {
-      const got = await r.step({ served: join(dir, s.serve), now: Date.parse(s.at), action: s.action, path: s.path, id: s.id, revision: s.revision });
+      const got = await r.step({ served: join(dir, s.serve), now: Date.parse(s.at), action: s.action, path: s.path, id: s.id, revision: s.revision, place: s.place, installed: s.installed });
       try { deepStrictEqual(got, s.expect); } catch { problem = `step ${i + 1} (${s.action} on ${s.serve}): expected ${JSON.stringify(s.expect)}, got ${JSON.stringify(got)}`; break; }
     }
     rmSync(trust, { recursive: true, force: true });
@@ -33,7 +33,7 @@ if (!only || only === 'feed') {
 }
 
 if ((!only || only === 'package') && existsSync(join(VECTORS, 'package'))) {
-  const reader = await import(pathToFileURL(option('--package-reader', join(import.meta.dirname, 'readers', 'package-klang.mjs'))).href);
+  const reader = await import(pathToFileURL(option('--package-reader', join(import.meta.dirname, 'readers', 'package.mjs'))).href);
   const answers = JSON.parse(readFileSync(join(VECTORS, 'package', 'answers.json'), 'utf8'));
   for (const a of answers) {
     const got = await reader.read(readFileSync(join(VECTORS, 'package', a.file)));

@@ -1,90 +1,15 @@
-// Makes the package vectors with a packer written from spec/package/klang-package-1.md alone, then breaks copies of
-// them byte by byte. Each vector's answer is in answers.json.
-import { createHash } from 'node:crypto';
+// Makes the package vectors with the packer of packer.mjs, then breaks copies of them. Each vector's answer is in
+// answers.json.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { crc32 } from 'node:zlib';
+import { archive, bundle, canonical, describing, installing, pack, readyMade, sha256, webp, zip } from './packer.mjs';
 
 const OUT = join(import.meta.dirname, '..', 'vectors', 'package');
-const sha256 = (b) => createHash('sha256').update(b).digest('hex');
-
-/** RFC 8785 for what manifests hold: objects, arrays, strings, integers, booleans, null. */
-export function canonical(value) {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
-  if (value !== null && typeof value === 'object')
-    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`).join(',')}}`;
-  return JSON.stringify(value);
-}
-
-/** A WebP header of the given size (VP8L), with filler: all a reader looks at is the header. */
-export function webp(width, height, fill = 0) {
-  const body = Buffer.alloc(32, fill);
-  body.writeUInt8(0x2f, 0);
-  body.writeUInt32LE(((width - 1) & 0x3fff) | (((height - 1) & 0x3fff) << 14), 1);
-  const chunk = Buffer.concat([Buffer.from('VP8L'), u32(body.length), body]);
-  return Buffer.concat([Buffer.from('RIFF'), u32(4 + chunk.length), Buffer.from('WEBP'), chunk]);
-}
-function u16(n) { const b = Buffer.alloc(2); b.writeUInt16LE(n); return b; }
-function u32(n) { const b = Buffer.alloc(4); b.writeUInt32LE(n >>> 0); return b; }
-
-/** The archive of §1.2, from entries [{ name, bytes }] in the order given. `tweak` changes headers to break them. */
-export function zip(entries, tweak = {}) {
-  const locals = [], central = [];
-  let offset = 0;
-  for (const { name, bytes } of entries) {
-    const n = Buffer.from(name, 'ascii');
-    const crc = crc32(bytes);
-    const common = Buffer.concat([u16(10), u16(0), u16(tweak.method ?? 0), u16(tweak.time ?? 0), u16(0x0021), u32(crc), u32(bytes.length), u32(bytes.length), u16(n.length), u16(0)]);
-    const local = Buffer.concat([u32(0x04034b50), common, n]);
-    central.push(Buffer.concat([u32(0x02014b50), u16(0x030a), common, u16(0), u16(0), u16(0), u32(0x81a40000), u32(offset), n]));
-    locals.push(local, bytes);
-    offset += local.length + bytes.length;
-  }
-  const dir = Buffer.concat(central);
-  const end = Buffer.concat([u32(0x06054b50), u16(0), u16(0), u16(entries.length), u16(entries.length), u32(dir.length), u32(offset), u16(0)]);
-  return Buffer.concat([...locals, dir, end, tweak.trailing ?? Buffer.alloc(0)]);
-}
-
-/** A package: the manifest first, then the rest sorted. */
-export function pack(manifest, rest = [], { raw = null, unsorted = false, tweak } = {}) {
-  const bytes = raw ?? Buffer.from(canonical(manifest));
-  const others = unsorted ? rest : [...rest].sort((a, b) => Buffer.compare(Buffer.from(a.name), Buffer.from(b.name)));
-  return { file: zip([{ name: 'manifest.json', bytes }, ...others], tweak), digest: sha256(bytes) };
-}
 
 const picture = webp(1280, 800, 7);
 const pictureItem = { sha256: sha256(picture), bytes: picture.length, type: 'image/webp', role: 'interface', width: 1280, height: 800,
   alt: 'The window at its default settings', credit: 'Example Audio' };
 const pictureEntry = { name: `media/${sha256(picture)}.webp`, bytes: picture };
-const archive = Buffer.from('the bytes of a ready-made plugin archive');
-
-const describing = () => ({
-  format: 'klang-package/1', id: 'example-audio/example-gate', revision: 1,
-  product: { name: 'Example Gate', maker: 'Example Audio', tagline: 'A gate with two thresholds.',
-    summary: 'A gate that opens and closes at levels of your choosing.', description: 'Set the threshold.\nThen play.',
-    features: ['Hold time up to two seconds'], categories: ['Gate'], notes: [] },
-  links: { website: 'https://example.org/gate', manual: null, source: null },
-  licence: { plugin: null, source: null, texts: [], mustAccept: false, copyright: null, thirdParty: [] },
-  media: [], release: null,
-  contents: { plugins: [{ name: 'Example Gate', kind: 'effect' }], bundles: [], data: [] },
-  install: [], updates: null,
-  provenance: { origin: 'human', madeWith: { name: 'conformance-maker', version: '1' }, sources: [] },
-});
-const bundle = (o = {}) => ({ name: 'Example Gate.vst3', format: 'VST3', minimumMacos: '11.0', bytes: 1000, reportedVersion: '1.2.0',
-  components: [{ nativeId: 'abcdef019182faeb54696c7267743132', name: 'Example Gate', plugin: 'Example Gate' }], ...o });
-const readyMade = (o = {}) => ({ how: 'ready-made', data: [],
-  files: [{ for: ['arm64', 'x86_64'], archive: 'zip', bytes: archive.length, sha256: sha256(archive),
-    url: 'https://github.com/example/gate/releases/download/v1.2.0/gate-macos.zip' }],
-  signing: [{ bundle: 'Example Gate.vst3', for: ['arm64', 'x86_64'], level: 'notarized', sealed: true, team: 'ABCDE12345' }],
-  permission: null, ...o });
-const installing = (way = readyMade()) => {
-  const m = describing();
-  m.licence = { ...m.licence, plugin: 'GPL-3.0-only', source: 'GPL-3.0-only', texts: ['https://example.org/gate/LICENSE'] };
-  m.release = { version: '1.2.0', tag: 'v1.2.0', publishedAt: '2026-11-02', notes: null, askFirst: null, alsoOffers: [] };
-  m.contents.bundles = [bundle()];
-  m.install = [way];
-  return m;
-};
 const withPicture = () => { const m = describing(); m.media = [pictureItem]; return m; };
 
 const vectors = [];
@@ -155,12 +80,103 @@ bad('picture-changed.klang-package', 'A picture whose bytes aren\'t its digest',
   const m = withPicture(); m.media = [{ ...pictureItem, width: 640 }];
   bad('picture-size.klang-package', 'A picture other than the size its manifest states', pack(m, [pictureEntry]), 'digest');
 }
+{
+  const m = installing(readyMade({ permission: { basis: 'own', reference: null, source: null } }));
+  bad('carried-wrong-ending.klang-package', 'A carried file under another ending than its archive', pack(m, [{ name: `plugin/${sha256(archive)}.dmg`, bytes: archive }]), 'unnamed');
+}
 bad('carried-no-permission.klang-package', 'A ready-made file carried by a way with no permission',
   pack(installing(), [{ name: `plugin/${sha256(archive)}.zip`, bytes: archive }]), 'permission');
 {
   const m = describing(); m.product.description = 'A long description. '.repeat(3500);
   bad('manifest-too-large.klang-package', 'A manifest over 64 KiB', pack(m), 'too-large');
 }
+
+// Words of a later writer, one at a time (§4).
+const later = (file, says, change, left, entries = []) => { const m = installing(); change(m); good(file, says, pack(m, entries), left); };
+const way = (m) => m.install[0];
+later('later-kind.klang-package', 'A plugin of a kind a reader doesn\'t know: named, and kept', (m) => { m.contents.plugins[0].kind = 'analyzer'; }, ['kind:analyzer']);
+later('later-requires.klang-package', 'A way that requires something', (m) => { way(m).requires = ['a-later-ability', 'another']; }, ['way:a-later-ability']);
+later('later-archive.klang-package', 'An archive a reader doesn\'t know', (m) => { way(m).files[0].archive = 'tar'; }, ['way:tar']);
+later('later-basis.klang-package', 'Two unknown words in one way: the first in the order of §4 is named',
+  (m) => { way(m).permission = { basis: 'treaty', reference: null, source: null }; way(m).signing[0].level = 'blessed'; }, ['way:treaty']);
+later('later-system.klang-package', 'A build system a reader doesn\'t know',
+  (m) => { m.install = [{ how: 'source', data: [], repository: 'https://example.org/gate', commit: 'a'.repeat(40), recipe: { system: 'meson' } }]; }, ['way:meson']);
+later('later-processor.klang-package', 'One more processor beside the known ones: dropped, and not named',
+  (m) => { way(m).files[0].for = ['arm64', 'riscv64', 'x86_64']; way(m).signing[0].for = ['arm64', 'riscv64', 'x86_64']; }, []);
+later('another-processor.klang-package', 'Files for an unknown processor alone', (m) => { way(m).files[0].for = ['riscv64']; }, ['way:another processor']);
+later('later-gives.klang-package', 'A way that also gives an unknown format', (m) => { way(m).gives = ['LV2', 'VST3']; }, []);
+later('gives-only-later.klang-package', 'A way that gives only an unknown format: gone, and not named', (m) => { way(m).gives = ['LV2']; }, []);
+later('later-origin.klang-package', 'An origin a reader doesn\'t know reads as unknown', (m) => { m.provenance.origin = 'dreamt'; }, []);
+later('empty-origin.klang-package', 'An empty origin is a word like any other', (m) => { m.provenance.origin = ''; }, []);
+later('later-folder.klang-package', 'A plugin\'s folder in a place a reader doesn\'t know: the folder, and the way that needs it',
+  (m) => { m.contents.data = [{ to: 'Services/Gate', purpose: 'A service' }]; way(m).data = [{ from: 'Service', to: 'Services/Gate' }]; }, ['folder:Services/Gate', 'way:Services/Gate']);
+later('unreadable-word.klang-package', 'An unknown word with a control character is never given', (m) => { m.contents.plugins[0].kind = 'a\u0007bell'; }, ['kind:something unreadable']);
+later('long-word.klang-package', 'An unknown word is given with 80 characters at most', (m) => { m.contents.plugins[0].kind = 'k'.repeat(100); }, [`kind:${'k'.repeat(80)}`]);
+{
+  const m = withPicture(); m.media[0] = { ...pictureItem, role: 'icon' };
+  good('later-role.klang-package', 'A picture in a role a reader doesn\'t know', pack(m, [pictureEntry]), ['media:icon']);
+  const nest = (levels) => { let v = 'deep'; for (let i = 0; i < levels; i++) v = [v]; return v; };
+  const a = describing(); a['x-deep'] = nest(31);
+  good('deep-32.klang-package', 'A value at level 32, the deepest there may be', pack(a));
+  const b = describing(); b['x-deep'] = nest(32);
+  bad('deep-33.klang-package', 'A value at level 33', pack(b), 'manifest');
+}
+
+// The archive (§1.2, §6 steps 4 to 8).
+bad('dated-local.klang-package', 'A time in a local header alone', pack(describing(), [], { tweak: { localTime: 0x6000 } }), 'layout');
+bad('dated-directory.klang-package', 'A time in the directory alone', pack(describing(), [], { tweak: { directoryTime: 0x6000 } }), 'layout');
+bad('flags.klang-package', 'An entry that announces a data descriptor', pack(describing(), [], { tweak: { flags: 8 } }), 'layout');
+bad('extra-field.klang-package', 'An extra field in a local header', pack(describing(), [], { tweak: { extra: Buffer.from([1, 0, 0, 0]) } }), 'layout');
+bad('name-twice.klang-package', 'One name for two entries', pack(withPicture(), [pictureEntry, pictureEntry]), 'layout');
+bad('odd-name.klang-package', 'An entry\'s name with a character that isn\'t allowed', pack(describing(), [{ name: 'media/a b', bytes: picture }]), 'layout');
+bad('too-many-entries.klang-package', 'More than 1,024 entries', pack(describing(), Array.from({ length: 1024 }, (_, i) => ({ name: `media/${String(i).padStart(4, '0')}`, bytes: Buffer.alloc(0) }))), 'layout');
+bad('manifest-crc.klang-package', 'A manifest whose CRC-32 doesn\'t fit', pack(describing(), [], { tweak: { crcOf: 'manifest.json' } }), 'digest');
+bad('picture-crc.klang-package', 'A picture whose CRC-32 doesn\'t fit', pack(withPicture(), [pictureEntry], { tweak: { crcOf: pictureEntry.name } }), 'digest');
+bad('signature-too-large.klang-package', 'A signature over 64 KiB', pack(describing(), [{ name: 'signature.json', bytes: Buffer.alloc(65_537, 0x20) }]), 'too-large');
+bad('other-file.klang-package', 'An entry of no form a package has', pack(describing(), [{ name: 'readme.txt', bytes: Buffer.from('hello') }]), 'unnamed');
+bad('wrong-ending.klang-package', 'A picture under another ending', pack(withPicture(), [{ name: pictureEntry.name.replace('.webp', '.png'), bytes: picture }]), 'unnamed');
+{
+  const m = withPicture(); m.media[0] = { ...pictureItem, bytes: picture.length + 1 };
+  bad('other-size.klang-package', 'A picture of another size in bytes than its item says', pack(m, [pictureEntry]), 'unnamed');
+}
+
+// The manifest's bytes and shape (§2, §6 steps 9 to 13).
+const raw = (file, says, text, refused = 'manifest') => bad(file, says, pack(null, [], { raw: Buffer.isBuffer(text) ? text : Buffer.from(text) }), refused);
+raw('not-json.klang-package', 'A manifest that isn\'t JSON', 'a manifest');
+raw('byte-order-mark.klang-package', 'A manifest behind a byte order mark', `\ufeff${canonical(describing())}`);
+raw('not-utf8.klang-package', 'A manifest that isn\'t UTF-8', Buffer.concat([Buffer.from(canonical(describing())), Buffer.from([0xff])]));
+raw('proto.klang-package', 'A member named __proto__', `{"__proto__":{},${canonical(describing()).slice(1)}`);
+raw('half-a-character.klang-package', 'An unpaired surrogate', canonical(describing()).replace('A gate with', '\\ud800 gate with'));
+raw('member-twice.klang-package', 'A member named twice', canonical(describing()).replace('"format":', '"format":"klang-package/1","format":'));
+{ const m = describing(); m.format = 'klang-package/1234567'; bad('odd-format.klang-package', 'A format number of seven digits', pack(m), 'not-a-package'); }
+const wrong = (file, says, change) => { const m = installing(); change(m); bad(file, says, pack(m), 'manifest'); };
+wrong('empty-name.klang-package', 'A plugin without a name', (m) => { m.product.name = ''; });
+wrong('gives-order.klang-package', 'The formats a way gives, not in order', (m) => {
+  m.contents.bundles.push(bundle({ name: 'Example Gate.clap', format: 'CLAP', components: [{ nativeId: 'example.gate', name: 'Example Gate', plugin: 'Example Gate' }] }));
+  way(m).gives = ['VST3', 'CLAP']; way(m).signing.push({ ...way(m).signing[0], bundle: 'Example Gate.clap' });
+});
+wrong('signing-order.klang-package', 'The processors of a signing entry, not in order', (m) => { way(m).signing[0].for = ['x86_64', 'arm64']; });
+wrong('folder-unknown.klang-package', 'A way with a folder the contents don\'t name', (m) => { way(m).data = [{ from: 'x', to: 'Audio/Presets/Example' }]; });
+wrong('signs-nothing.klang-package', 'A signing entry for a bundle that isn\'t there', (m) => { way(m).signing.push({ ...way(m).signing[0], bundle: 'Another.vst3' }); });
+wrong('huge-number.klang-package', 'A size past 2^53 - 1', (m) => { m.contents.bundles[0].bytes = 1e21; });
+wrong('set-order.klang-package', 'A set not in order', (m) => { way(m).files[0].for = ['x86_64', 'arm64']; });
+wrong('native-id-capitals.klang-package', 'A native ID in capitals', (m) => { m.contents.bundles[0].components[0].nativeId = 'ABCDEF019182FAEB54696C7267743132'; });
+wrong('bundle-ending.klang-package', 'A bundle whose name ends as another format', (m) => { m.contents.bundles[0].format = 'CLAP'; m.contents.bundles[0].components[0].nativeId = 'example.gate'; });
+wrong('one-name-on-disk.klang-package', 'Two bundle names the disk takes for one', (m) => {
+  m.contents.bundles = ['G\u00e4te.vst3', 'ga\u0308te.vst3'].map((name, i) => bundle({ name, components: [{ nativeId: String(i).repeat(32), name: 'Gate', plugin: 'Example Gate' }] }));
+  way(m).signing = m.contents.bundles.map(({ name }) => ({ ...way(m).signing[0], bundle: name }));
+});
+wrong('folder-in-folder.klang-package', 'A data folder inside another', (m) => {
+  m.contents.data = [{ to: 'Audio/Presets/Example', purpose: 'Presets' }, { to: 'audio/presets/example/More'.replace('audio/presets', 'Audio/Presets'), purpose: 'More' }];
+  way(m).data = m.contents.data.map(({ to }) => ({ from: 'x', to }));
+});
+wrong('data-unsaid.klang-package', 'A way that doesn\'t say where a folder lies', (m) => { m.contents.data = [{ to: 'Audio/Presets/Example', purpose: 'Presets' }]; });
+wrong('no-such-plugin.klang-package', 'A component of a plugin that isn\'t there', (m) => { m.contents.bundles[0].components[0].plugin = 'Another'; });
+wrong('gives-nothing.klang-package', 'A way that gives a format no bundle has', (m) => { way(m).gives = ['AU']; });
+wrong('unsigned-for-one.klang-package', 'How a bundle is signed isn\'t said for one processor', (m) => { way(m).signing[0].for = ['arm64']; });
+wrong('sealed-unsigned.klang-package', 'Sealed without a signature', (m) => { way(m).signing[0] = { ...way(m).signing[0], level: 'none', team: null }; });
+wrong('notarized-broken.klang-package', 'Notarized, and changed since', (m) => { way(m).signing[0].sealed = false; });
+wrong('nowhere-to-get.klang-package', 'A file with neither an address nor a permission', (m) => { way(m).files[0].url = null; });
 
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });

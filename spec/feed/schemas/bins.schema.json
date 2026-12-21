@@ -50,7 +50,7 @@
           }
         }
       },
-      "description": "Every bin: its version, and the SHA-256 of its signed body in canonical JSON"
+      "description": "Every bin: its version, and the digest of its signed body (TUF's form, not RFC 8785: spec/README.md, Conventions)"
     }
   }
 }

@@ -3,7 +3,7 @@
  * languages keep the same operations and promises. Nothing here names a host, a product or a place on disk.
  */
 
-/** A feed's identity: the SHA-256 of its 1.root.json, in hex, or a word a reader ships with (Klang's: `klang`). */
+/** A feed's identity: the SHA-256 of its 1.root.json, in hex. */
 export type FeedId = string;
 
 /** Where a feed's files are read from. Every source is equally untrusted: the signatures decide. */

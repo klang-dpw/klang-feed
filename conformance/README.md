@@ -19,7 +19,7 @@ npm run vectors                     # make the vectors again (see make/all.mjs a
 ```json
 { "says": "…", "floor": { "version": 2, "signed": "<digest of targets' signed body>" } | null,
   "steps": [ { "serve": "s1", "at": "2030-01-01T00:00:00Z", "action": "install",
-               "id": "example-audio/example-eq", "revision": 3, "expect": { "ok": true, "sha256": "…" } } ] }
+               "id": "example-audio/example-eq", "revision": 3, "place": "maker", "expect": { "ok": true, "sha256": "…" } } ] }
 ```
 
 A reader keeps one trust store for all the steps of a vector, and reads each step's feed state at the step's time
@@ -28,12 +28,12 @@ A reader keeps one trust store for all the steps of a vector, and reads each ste
 | Action | Answer |
 | --- | --- |
 | `refresh` | `{ "ok": true }` |
-| `offered` | `{ "offered": [ids, sorted] }`: the packages the catalog offers that agree with the policy and their targets |
-| `install` | `{ "ok": true, "sha256": "<the package file's digest>" }`, under every rule of the feed's §5.6 |
+| `offered` | `{ "offered": [ids, sorted] }`: what the feed offers (§3.1) |
+| `install` | `{ "ok": true, "sha256": "<the package file's digest>" }`, by the steps of §5.6. `place` is where its files would come from; `installed`, where given, the revision the Mac has |
 | `lookup` | `{ "found": true, "sha256": "…" }` or `{ "found": false }`, for a path of a plugin's files |
 
-Any of them may answer `{ "refused": "<kind>" }`, a kind of [klang-feed/1 §6](../spec/feed/klang-feed-1.md#6--problems)
-or `below-floor`, `withdrawn`, `paused`. Every step's answer must equal the expected one exactly.
+Any of them may answer `{ "refused": "<kind>" }`, a kind of [klang-feed/1 §6](../spec/feed/klang-feed-1.md#6--problems).
+Every step's answer must equal the expected one exactly.
 
 Feed vectors use test keys and a clock in 2030; their private keys are thrown away when they are made.
 
@@ -44,7 +44,9 @@ must read (with the parts it must leave out, as `<what>:<word>`), or `{ "refused
 [klang-package/1 §6](../spec/package/klang-package-1.md#6--problems). A reader module exports
 `read(bytes) → { ok: true, digest, left } | { refused }`; it reads every carried file to its end.
 
-The package vectors are made by [make/packages.mjs](make/packages.mjs), a packer written from the specification alone.
+They are made by [make/packages.mjs](make/packages.mjs) with a packer written from the specification alone. The ceilings
+of 64 MiB of pictures and 4 GB for a file have no vector, as it would be as large. A signature is never checked here, as
+that takes a maker's certificate: a reader that checks them is tried with its own.
 
 ## Bundle digests
 
@@ -55,8 +57,8 @@ The package vectors are made by [make/packages.mjs](make/packages.mjs), a packer
 
 | Reader | What it is |
 | --- | --- |
-| [readers/feed.mjs](readers/feed.mjs) | tuf-js, with the rules of klang-feed/1 §5 in a `FeedSource` and on the roles it holds |
-| [readers/package-klang.mjs](readers/package-klang.mjs) | Klang's package reader today (set `KLANG_REPO` to a checkout) |
+| [readers/feed.mjs](readers/feed.mjs) | tuf-js, with the rules of klang-feed/1 §5 in a `FeedSource` and on the roles it holds; it opens packages with the next one |
+| [readers/package.mjs](readers/package.mjs) | klang-package/1, first written by a reviewer from the specification alone |
 | [readers/bundle-digest.mjs](readers/bundle-digest.mjs) | The bundle digest of klang-receipt/4 §2 |
 
 The libraries of `packages/` replace them and must pass the same vectors.
