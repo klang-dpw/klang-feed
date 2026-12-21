@@ -156,7 +156,7 @@ test('the files for two kinds of Mac are each held against what the package says
     });
     return zipOf(at, kind);
   };
-  const [arm, intel] = [thin('arm64', '9.9.9'), thin('x86_64', '1.2.0')];
+  const [arm, intel] = [thin('arm64', '1.2.0'), thin('x86_64', '9.9.9')];
   const manifest = naming(zip, (of) => {
     const [file] = wayOf(of).files;
     Object.assign(wayOf(of), {
