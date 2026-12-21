@@ -835,7 +835,10 @@ describe('what is out', () => {
     await decide(studio.folder, 'pause', ['acme/echo', '1'], { why: 'Mine', from: 'feed' });
 
     const { notes } = await recover(studio.folder, studio.place.source);
-    assert.match(notes.join('\n'), /^acme\/echo 1 is paused here and not where/);
+    assert.match(
+      notes.join('\n'),
+      /^acme\/echo 1 is paused here since \S+Z, and not where .*resume acme\/echo 1 --since \S+Z”/,
+    );
     const { withdrawn } = await studio.folder.decisions();
     assert.ok(
       withdrawn.some(({ id, revision, say }) => `${id} ${revision} ${say}` === 'acme/gate 1 Harm'),

@@ -613,7 +613,9 @@ async function run(): Promise<number> {
       ))
         say(`not paused any more: ${line}`);
       for (const [is, its] of Map.groupBy(out.doubted, ({ id, revision }) => `${id} ${revision}`)) {
-        const times = [...new Set(its.map(({ since, reason }) => `${since} (${reason})`))].sort();
+        const times = [...new Set(its.map(({ since, reason }) => `${since} (${reason})`))]
+          .sort()
+          .reverse();
         const more = times.length > 3 ? ` and ${times.length - 3} more times` : '';
         say(
           `! ${is} was paused at ${times.slice(0, 3).join(', ')}${more} with the online key that was replaced, and what lay there last didn’t say so. If you or somebody of yours did that: “klang-feed pause” it anew.`,

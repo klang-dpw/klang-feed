@@ -221,9 +221,12 @@ function withTaken(
   });
   if (!former) {
     const mine = was.paused.filter((each) => !status.paused.some((one) => isSamePause(one, each)));
-    for (const is of new Set(mine.map(({ id, revision }) => `${id} ${revision}`)))
+    // By its time: another pause of the same revision may be out, and goes on.
+    for (const is of new Set(
+      mine.map(({ id, revision, since }) => `${id} ${revision} --since ${since}`),
+    ))
       notes.push(
-        `${is} is paused here and not where it is published. If that was ended since, “klang-feed resume ${is}”.`,
+        `${is.replace(' --since', ' is paused here since')}, and not where it is published. If that was ended since, “klang-feed resume ${is}”.`,
       );
   }
   const byItself = Object.entries(policy.packages).flatMap(([id, its]) =>
