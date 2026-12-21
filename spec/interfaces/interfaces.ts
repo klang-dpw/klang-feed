@@ -47,7 +47,7 @@ export interface TrustedFile {
 export interface Trusted {
   /** The accepted files, by role. */
   readonly files: ReadonlyMap<string, TrustedFile>;
-    /** What the statuses accepted since this approval (its `targets` version) took away (klang-feed/1 §5.6). */
+  /** What the statuses accepted since this approval (its `targets` version) took away (klang-feed/1 §5.6). */
   readonly remembered: {
     readonly approval: number;
     readonly withdrawn: readonly string[];
@@ -65,7 +65,7 @@ export interface TrustStore {
   /** Replaces what is kept of a feed, all at once. */
   save(feed: FeedId, trusted: Trusted): Promise<void>;
   /** Holds the feed's store for one refresh; the returned function lets go. */
-  hold(feed: FeedId, signal: AbortSignal): Promise<() => void>;
+  hold(feed: FeedId, signal: AbortSignal): Promise<() => Promise<void>>;
 }
 
 /** One finding of a check, as klang-report/1 writes it. */
