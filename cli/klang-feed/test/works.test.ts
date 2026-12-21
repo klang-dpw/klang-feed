@@ -97,7 +97,7 @@ describe('level 5', { concurrency: true }, () => {
         'works.silent silent: as it comes, nothing comes out',
         'works.keeps refuses: it refuses the settings it saved',
         'works.keeps empty: it saves nothing of what was set',
-        'works.keeps forgets: controls that don’t come back: 7',
+        'works.keeps forgets: 1 of its 1 controls don’t come back',
         'works.loads nobody: it can’t be loaded: It made no plug-in.',
       ],
     );
@@ -111,7 +111,7 @@ describe('level 5', { concurrency: true }, () => {
       'works.delay delayed: 64 samples (0 samples)',
       'works.channels narrow: 1 in, 1 out (2 in, 2 out)',
       'works.same-sound narrow unknown: it has other outputs than the version before',
-      'works.keeps upset: controls that don’t come back: 7',
+      'works.keeps upset: 1 of its 1 controls don’t come back',
       'works.state upset: controls that open elsewhere: Gain',
     ]);
   });

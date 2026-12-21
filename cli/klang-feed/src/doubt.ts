@@ -1,8 +1,9 @@
 /** What speaks against signing: everything that would be signed for the first time is looked at now, from the start. */
 import { stat } from 'node:fs/promises';
 import { fileDigest } from '@klang-feed/verify';
+import { unfounded } from './fit.ts';
 import type { FeedFolder } from './folder.ts';
-import type { Made } from './made.ts';
+import { type Made, make } from './made.ts';
 import { wrongInOpen } from './open.ts';
 import { type Reports, validate } from './validate/index.ts';
 import { isWrong, keepsBack, told } from './validate/report.ts';
@@ -21,12 +22,14 @@ export async function doubtsOf(o: {
   /** What is out, by id. */
   readonly offered: ReadonlyMap<string, number>;
   readonly reports: Reports;
+  /** The plugins' files are brought and opened here: it takes a Mac, and runs nothing of them. */
+  readonly openFiles?: boolean;
   /** Null: the web can't be asked. What is wrong in the folder, or was found wrong before, still counts. */
   readonly web: Web | null;
   readonly now: Date;
   readonly token?: string | undefined;
 }): Promise<Doubts> {
-  const { folder, changed, offered, reports, web, now, token } = o;
+  const { folder, changed, offered, reports, web, now, token, openFiles = false } = o;
   const doubts: string[] = [];
   const accepted: string[] = [];
   doubts.push(...(await wrongInOpen(folder)));
@@ -35,25 +38,44 @@ export async function doubtsOf(o: {
     doubts.push('feed.json names no “repository”, so nobody could make this approval again');
   if (!changed.length) return { doubts, accepted };
   const { reports: all } = await validate({
-    ...{ folder, web, now, offered, token, only: changed },
+    ...{ folder, web, now, offered, token, only: changed, open: openFiles },
     // Nothing that was right before is taken as right now: a memory is a file, and no word of anybody's.
     ...{ reports: web && reports, anew: true },
   });
+  const decisions = await folder.decisions();
   for (const made of changed) {
     const { id, revision, digest } = made;
     const report = all.find((each) => each.package === id && each.revision === revision) ?? null;
     const found = new Set(await servedWrongly(folder, made, web));
-    if (web || !report) for (const why of keepsBack(report, digest, now)) found.add(why);
+    const onMac =
+      !openFiles || (await saysTheSame(folder, made, offered)) ? [] : open ? BOTH : [4 as const];
+    if (web || !report) for (const why of keepsBack(report, digest, now, onMac)) found.add(why);
     else {
       const last = await reports.of(id, revision);
       for (const { digest: of, checks } of [report, ...(last ? [last] : [])])
         if (of === digest) for (const each of checks.filter(isWrong)) found.add(told(each));
     }
+    for (const why of unfounded(made, decisions, report)) found.add(why);
     doubts.push(...[...found].map((why) => `${id} ${revision}: ${why}`));
     for (const each of report?.checks ?? [])
       if (each.accepted) accepted.push(`${id} ${revision}: ${told(each)}`);
   }
   return { doubts, accepted };
+}
+
+const BOTH = [4, 5] as const;
+/** Whether its files are the very ones of what is out, and said to be the same: only its page changed then. */
+async function saysTheSame(
+  folder: FeedFolder,
+  { id, manifest }: Made,
+  offered: ReadonlyMap<string, number>,
+): Promise<boolean> {
+  const out = (await folder.revisions()).find(
+    (each) => each.id === id && each.revision === offered.get(id),
+  );
+  const was = out && (await make(folder, out).catch(() => null));
+  const what = ({ contents, install }: Made['manifest']) => JSON.stringify([contents, install]);
+  return was ? what(was.manifest) === what(manifest) : false;
 }
 
 /** The files the feed serves of it, that aren't there to serve, or are others. */

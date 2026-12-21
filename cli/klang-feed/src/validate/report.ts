@@ -51,6 +51,8 @@ export interface Report {
   /** The report counts for this revision alone, which is why one can be kept of what is out and one of what is next. */
   readonly revision: number;
   readonly digest: string;
+  /** The revision it was held against, which an update would take the place of; null: it is the first. */
+  readonly before: number | null;
   readonly at: string;
   /** Which of the levels ran. */
   readonly levels: readonly number[];
@@ -213,12 +215,17 @@ export function pausesOf(report: Report | null): Pause[] {
 export const LEVELS = [1, 2, 3, 6] as const;
 /** A report says how things stand, and not for long. */
 const COUNTS = 3 * 24 * HOUR;
-/** Why a package that is new, or changed, can't be published yet. Nothing: it can. */
-export function keepsBack(report: Report | null, digest: string, now: Date): string[] {
+/** Why a package that is new, or changed, can't be published yet. Nothing: it can. `onMac`: levels it takes besides. */
+export function keepsBack(
+  report: Report | null,
+  digest: string,
+  now: Date,
+  onMac: readonly (4 | 5)[] = [],
+): string[] {
   if (report?.digest !== digest) return ['it was not validated as it is now'];
   if (now.getTime() - Date.parse(report.at) > COUNTS)
     return [`it was last validated on ${report.at.slice(0, 10)}`];
-  const missing = LEVELS.filter((level) => !report.levels.includes(level));
+  const missing = [...LEVELS, ...onMac].filter((level) => !report.levels.includes(level));
   return [
     ...missing.map((level) => `level ${level} did not run`),
     ...report.checks

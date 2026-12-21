@@ -136,6 +136,10 @@ function byItself(tried: Tried): Look[] {
   if (played.how !== 'answered') return [looked('works.loads', about, failing(played))];
   const { inputs, outputs, controls, sound, moved, state } = played.said;
   const lost = state.lost ?? [];
+  const called = (id: string) => controls.find((each) => each.id === id)?.name ?? id;
+  const moving = controls.filter(({ moves }) => moves).length;
+  // Some move each other, or show something: most of them don't.
+  const mostly = lost.length > moving / 2;
   return [
     looked('works.loads', about, null),
     looked(
@@ -158,10 +162,15 @@ function byItself(tried: Tried): Look[] {
       first(
         state.problem && `its settings can’t be saved: ${state.problem}`,
         state.opens === false && 'it refuses the settings it saved',
-        controls.some(({ moves }) => moves) &&
-          state.kept === false &&
-          'it saves nothing of what was set',
-        lost.length > 0 && `controls that don’t come back: ${some(lost)}`,
+        moving > 0 && state.kept === false && 'it saves nothing of what was set',
+        mostly && `${lost.length} of its ${moving} controls don’t come back`,
+      ),
+    ),
+    looked(
+      'works.recall',
+      about,
+      first(
+        lost.length > 0 && !mostly && `controls that don’t come back: ${some(lost.map(called))}`,
       ),
     ),
   ];

@@ -42,6 +42,7 @@ const said = z.nullable(z.string());
 const remembered = z.looseObject({
   format: z.literal('klang-report/1'),
   ...{ package: z.string(), revision: z.number(), digest: z.string(), at: z.string() },
+  before: z._default(z.nullable(z.number()), null),
   ...{ levels: z.array(z.number()), held: z.boolean() },
   checks: z.array(
     z.looseObject({
@@ -265,6 +266,7 @@ export async function validate(o: {
 
   const ran = subjects.map((each) => {
     const { id, revision, made, known, last, looks, failed } = each;
+    const against = each.before?.revision ?? null;
     const offered = o.offered.get(id) === revision;
     const seen = looks.map((look) =>
       settled(look, before(last, look.check, look.about), now, offered),
@@ -272,7 +274,11 @@ export async function validate(o: {
     // What a Mac found is of this very package and its files, by their digests: it stands until one looks again, and
     // what one kind of Mac found says nothing of the other.
     const did = (level: 4 | 5) => Boolean(level === 4 ? open || host : host) && !failed.has(level);
-    const stands = (level: 4 | 5) => known && (last?.levels.includes(level) ?? false);
+    const stands = (level: 4 | 5) =>
+      known &&
+      (last?.levels.includes(level) ?? false) &&
+      // Held against another version than people have now, it says nothing of an update.
+      (level === 4 || last?.before === against);
     const rest = (made ? notDue(made.manifest, last, looks) : []).filter((one) => {
       const level = levelOnMac(one.check);
       if (level === null) return !o.anew || one.outcome !== 'passes';
@@ -284,6 +290,7 @@ export async function validate(o: {
     ].sort();
     const report: Report = {
       ...{ format: 'klang-report/1', package: id, revision, digest: made?.digest ?? NONE },
+      before: against,
       ...{ at: timeOf(now), tool: TOOL, held: false, levels },
       checks: accepting(id, [...seen, ...rest], accepted, now).toSorted((a, b) =>
         keyOf(a).localeCompare(keyOf(b)),

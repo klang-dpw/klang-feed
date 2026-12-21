@@ -20,6 +20,7 @@ import { check } from './check.ts';
 import { sourceOf } from './commit.ts';
 import { decide } from './decide.ts';
 import { doubtsOf } from './doubt.ts';
+import { letItself } from './fit.ts';
 import { FeedFolder, Wrong } from './folder.ts';
 import { gate } from './gate.ts';
 import { testHost } from './host.ts';
@@ -69,6 +70,7 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
   klang-feed pause <id> <revision> --why <reason> [--from <maker|feed|package|source>]
   klang-feed resume <id> <revision>
   klang-feed withdraw <id> <revision> --why <reason>      never again: the package and its files
+  klang-feed fit <id>                     lets its newest revision install by itself, where its report shows it may
   klang-feed approve [--key <file>]       shows what would be signed, asks, and signs
              [--yes]                      without asking you
              [--unchecked]                without asking the web, where it can't be reached
@@ -133,7 +135,7 @@ const parse = () =>
 /** How many words come after a command; one that isn't here takes as many as there are. */
 const WORDS: Readonly<Record<string, number>> = {
   ...{ init: 0, new: 1, check: 0, approve: 0, publish: 0, status: 0, recover: 0, root: 1 },
-  gate: 0,
+  ...{ gate: 0, fit: 1 },
   ...{ pause: 2, resume: 2, withdraw: 2 },
 };
 /** What was typed. What nothing takes is said, as it would be left out without a word. */
@@ -281,6 +283,7 @@ async function approve(): Promise<void> {
   const { doubts, accepted } = await doubtsOf({
     ...{ folder, changed, offered: await offered(), reports },
     web: values.unchecked ? null : createWeb(),
+    openFiles: !values.unchecked && process.platform === 'darwin',
     ...{ now: new Date(), token: process.env.GITHUB_TOKEN },
   });
   for (const each of accepted) say(`  ${each}`);
@@ -439,13 +442,19 @@ async function run(): Promise<number> {
       });
       const [wrong, unsure] = [new Set<string>(), new Set<string>()];
       const lines = new Set([...(held.length ? [brake(held)] : []), ...failed]);
+      const whose = new Map<string, string[]>();
       for (const { package: id, checks } of all) {
         if (checks.some(isWrong)) wrong.add(id);
         else if (checks.some((each) => each.outcome === 'not-run' && !each.accepted))
           unsure.add(id);
         for (const line of toldOf(checks.filter(({ outcome }) => outcome !== 'passes')))
-          lines.add(`${id}: ${line}`);
+          whose.set(line, [...(whose.get(line) ?? []), id]);
       }
+      // What is so of many, as when GitHub answers no more, is said once.
+      for (const [line, ids] of whose)
+        lines.add(
+          ids.length > 5 ? `${line}: ${ids.length} packages` : `${ids.join(', ')}: ${line}`,
+        );
       if (!values.news) for (const each of lines) say(each);
       const ids = new Set(all.map((each) => each.package));
       say(
@@ -453,6 +462,9 @@ async function run(): Promise<number> {
       );
       return wrong.size ? WRONG : unsure.size || failed.length ? UNSURE : RIGHT;
     }
+    case 'fit':
+      say(await letItself(folder, needs(rest[0], 'which plugin: <publisher>/<plugin>'), reports));
+      return RIGHT;
     case 'pause':
     case 'resume':
     case 'withdraw':

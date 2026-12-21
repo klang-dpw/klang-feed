@@ -28,6 +28,7 @@ export const CHECKS = {
   'works.sounds': 'stops',
   'works.silent': 'warns',
   'works.keeps': 'warns',
+  'works.recall': 'notes',
   'works.state': 'warns',
   'works.controls': 'warns',
   'works.channels': 'warns',
