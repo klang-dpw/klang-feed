@@ -4,7 +4,14 @@
   "private": true,
   "type": "module",
   "description": "Reads, checks and writes a klang-package/1 file",
-  "exports": { ".": { "source": "./src/index.ts", "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "exports": {
+    ".": { "source": "./src/index.ts", "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./portable": {
+      "source": "./src/portable.ts",
+      "types": "./dist/portable.d.ts",
+      "default": "./dist/portable.js"
+    }
+  },
   "files": ["dist"],
   "dependencies": { "zod": "4.6.7" }
 }

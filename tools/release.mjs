@@ -1,5 +1,6 @@
 // Makes the release: one archive, laid out as this repository is, with everything a Mac with Node needs to run the two
-// commands: the built workspaces, what they depend on, and the test host. After `npm run build` and `make -C host`.
+// commands: the built workspaces, what they depend on, and the test host. And the three libraries, each as a package of
+// npm's. After `npm run build` and `make -C host`.
 //
 //   node tools/release.mjs [--tag v1.2.3] [--offline]
 //
@@ -77,10 +78,18 @@ try {
   execFileSync('/usr/bin/tar', ['-czf', join(out, file), '-C', work, name], {
     env: { ...process.env, COPYFILE_DISABLE: '1' },
   });
-  const digest = createHash('sha256')
-    .update(readFileSync(join(out, file)))
-    .digest('hex');
-  writeFileSync(join(out, 'SHA256SUMS'), `${digest}  ${file}\n`);
+  // The libraries by themselves, for a program that installs plugins to be built with.
+  const libraries = ['package', 'feed', 'verify'].flatMap((each) => [
+    '--workspace',
+    `packages/${each}`,
+  ]);
+  const pack = ['pack', ...libraries, '--ignore-scripts', '--silent', '--pack-destination', out];
+  execFileSync('npm', pack, { cwd: top, stdio: ['ignore', 'ignore', 'inherit'] });
+  const sums = readdirSync(out).map((each) => {
+    const digest = createHash('sha256').update(readFileSync(join(out, each)));
+    return `${digest.digest('hex')}  ${each}`;
+  });
+  writeFileSync(join(out, 'SHA256SUMS'), `${sums.join('\n')}\n`);
   console.log(`release/${file}`);
 } finally {
   rmSync(work, { recursive: true, force: true });

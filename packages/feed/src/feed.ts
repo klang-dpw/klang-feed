@@ -11,6 +11,7 @@ import {
   type KlangPackage,
   type OpenedPackage,
   PackageProblem,
+  type ReadManifest,
   type ReadyMade,
   readManifest,
   withPackage,
@@ -78,6 +79,15 @@ export interface Allowed {
 export interface Offered {
   readonly digest: string;
   readonly manifest: KlangPackage;
+  /** Every way it offers needs a later reader. */
+  readonly needsNewer: boolean;
+  /** When this revision was first offered. */
+  readonly since: string;
+  /** What it may install over by itself, and on which processors. */
+  readonly byItself: readonly {
+    readonly from: readonly number[];
+    readonly for: readonly string[];
+  }[];
   readonly paused: Status['paused'];
   readonly unfit: Status['unfit'];
 }
@@ -327,7 +337,8 @@ async function refreshed(
         const its = (each: { id: string; revision: number }) =>
           each.id === manifest.id && each.revision === manifest.revision;
         offered.push({
-          ...{ digest, manifest: said },
+          ...{ digest, manifest: said.manifest, needsNewer: said.needsNewer, since: entry.since },
+          byItself: entry.byItself.filter(({ revision }) => revision === manifest.revision),
           paused: status.said?.paused.filter(its) ?? [],
           unfit: status.said?.unfit.filter(its) ?? [],
         });
@@ -442,14 +453,11 @@ async function wayFrom(
 const custom = (info: TargetInfo | null) =>
   info?.custom.klang as { id?: unknown; revision?: unknown; manifest?: unknown } | undefined;
 /** A manifest out of a catalog, as its package would be read; null: this reader can't. */
-const readable = (manifest: unknown): Promise<KlangPackage | null> =>
-  readManifest(new TextEncoder().encode(canonical(manifest))).then(
-    (read) => read.manifest,
-    (error: unknown) => {
-      if (error instanceof PackageProblem) return null;
-      throw error;
-    },
-  );
+const readable = (manifest: unknown): Promise<ReadManifest | null> =>
+  readManifest(new TextEncoder().encode(canonical(manifest))).catch((error: unknown) => {
+    if (error instanceof PackageProblem) return null;
+    throw error;
+  });
 /** The digest a manifest has in its package. One that has no such writing has none. */
 function digestOf(manifest: unknown): string | null {
   try {

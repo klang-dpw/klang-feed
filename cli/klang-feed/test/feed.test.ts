@@ -15,7 +15,7 @@ import {
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { promisify } from 'node:util';
-import { type Ask, FeedProblem } from '@klang-feed/feed';
+import { type Ask, FeedProblem, fetchPicture } from '@klang-feed/feed';
 import {
   type Body,
   bodyOf,
@@ -90,6 +90,30 @@ describe('a studio’s feed', () => {
     });
     assert.ok(
       readFileSync(join(into, 'plugin.zip')).equals(readFileSync(studio.zip('acme/gate 1'))),
+    );
+  });
+
+  test('what is offered says all that a Store shows, and its pictures come by themselves', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await studio.approve();
+    await studio.publish();
+    const { feed } = await studio.mac();
+    const [offered] = await feed.read((view) => view.offered());
+    assert.ok(offered);
+    assert.deepStrictEqual([offered.needsNewer, offered.byItself], [false, []]);
+    assert.ok(Date.parse(offered.since) <= studio.at);
+    const [media] = offered.manifest.media;
+    assert.ok(media);
+    const into = join(studio.top, 'picture');
+    const never = new AbortController().signal;
+    await fetchPicture(studio.place.source, { id: 'acme/gate', media }, into, never);
+    assert.strictEqual(readFileSync(into).length, media.bytes);
+    const other = { ...media, bytes: media.bytes + 1 };
+    await assert.rejects(
+      fetchPicture(studio.place.source, { id: 'acme/gate', media: other }, `${into}-2`, never),
+      /not the one its signer names/,
     );
   });
 

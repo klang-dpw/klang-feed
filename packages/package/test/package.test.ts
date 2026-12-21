@@ -654,3 +654,16 @@ describe('a broken file is refused', () => {
       assert.strictEqual(await reason(open(new Uint8Array(Buffer.from(text)))), 'not-a-package');
   });
 });
+
+test('a window can read a manifest: its part of this asks nothing of Node', () => {
+  const seen = new Set<string>();
+  const look = (file: string) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const text = readFileSync(join(import.meta.dirname, '../src', file), 'utf8');
+    assert.doesNotMatch(text, /from 'node:/, file);
+    for (const [, next = ''] of text.matchAll(/from '\.\/([^']+)'/g)) look(next);
+  };
+  look('portable.ts');
+  assert.ok(seen.size > 5);
+});

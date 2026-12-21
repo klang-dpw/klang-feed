@@ -18,8 +18,8 @@ export {
   openFeed,
   type View,
 } from './feed.ts';
-export { type Expected, fetchInto } from './fetch.ts';
-export { feedId, filePath, ID, mediaPath, packagePath } from './form.ts';
+export { type Expected, fetchInto, fetchPicture } from './fetch.ts';
+export { feedId, filePath, ID, mediaPath, packagePath, storedAt } from './form.ts';
 export type * from './interfaces.ts';
 export { FeedProblem, KINDS, type Kind } from './problem.ts';
 export { folderSource, httpsSource } from './sources.ts';
