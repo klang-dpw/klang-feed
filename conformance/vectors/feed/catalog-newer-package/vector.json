@@ -1,0 +1,17 @@
+{
+  "says": "A catalog with a package of a later version, and one this version refuses: both are left out",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "offered",
+      "expect": {
+        "offered": [
+          "example-audio/example-gate"
+        ],
+        "status": "current"
+      }
+    }
+  ]
+}

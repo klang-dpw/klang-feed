@@ -7,6 +7,9 @@ receipt per plugin. `klang-verify` checks those against the world, without trust
 klang-verify --receipts <the folder of receipts> --feed https://plugins.acme.example
 ```
 
+The folder is where the installer keeps its receipts, each a `.json` file directly in it. `--library <folder>` looks in
+another `Library` than your own.
+
 For each plugin it
 
 1. makes the digest of everything on the disk again, and says what was changed or is gone;
@@ -16,6 +19,10 @@ For each plugin it
 The third step finds an installer that lies, and downloads every plugin once; `--quick` leaves it out. A plugin built on
 your Mac from its source gives code nobody else can make, so it is held against its receipt alone, and that is said.
 
-`✓` nothing is wrong. `–` something couldn't be checked, and why. `✗` something is wrong. It ends with 1 if anything is.
-It changes nothing. Give `--feed` once for each feed your plugins came from; a receipt names its feed by its identity, so
+`✓` nothing is wrong. `–` something couldn't be checked, and why. `✗` something is wrong. It ends with 0 when all was
+checked and is right, 1 when something is wrong, and 2 when something couldn't be checked. It changes nothing.
+
+Plug-ins in your folders that no receipt names are listed: most Macs have some, which their makers' installers placed or
+you did, and nothing here speaks for them. What a receipt says of how a plug-in is *signed*, and which native IDs it has,
+isn't compared: that the files are the maker's own is the stronger answer. Give `--feed` once for each feed your plugins came from; a receipt names its feed by its identity, so
 a wrong address can't pass for the right one.

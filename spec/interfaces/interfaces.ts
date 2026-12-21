@@ -35,7 +35,10 @@ export interface FeedStore {
   holds(path: string, sha256: string): Promise<boolean>;
   /** A target under its digest (`targets/<folder>/<digest>.<name>`), in place of whatever lay there. */
   put(path: string, bytes: Uint8Array | ReadableStream<Uint8Array>, sha256: string): Promise<void>;
-  /** The new metadata files, made visible together and after every target they name: never a mix of two feeds. */
+  /**
+   * The new metadata files, made visible together and after every target they name: never a mix of two feeds. A plain
+   * folder can't do that for a new root, which readers ask for by its number: it puts that last but for the timestamp.
+   */
   commit(metadata: ReadonlyMap<string, Uint8Array>): Promise<void>;
   /** What is stored, with its length: to find what is missing, and to clear what no kept metadata names. */
   list(): AsyncIterable<{ path: string; bytes: number }>;

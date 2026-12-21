@@ -4,12 +4,12 @@
 
 A feed is reached, written and trusted through three seams, and validated through a fourth. Each can be implemented
 many ways without changing anything else: **the signature is the trust, the source only transport.** A feed can move
-host, add a mirror, or be read from a folder, and no reader changes.
+host (its writer goes on by the clock, [klang-feed/1 §4](../feed/klang-feed-1.md#4--making-a-feed)), add a mirror, or be read from a folder, and no reader changes.
 
 | Interface    | Implementations                                                                                                    | Promises                                                                                                                                            |
 | ------------ | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `FeedSource` | `https` (any static host, with an optional token sent only to that address), `folder` (a shared drive, a checkout) | Gives bytes, or `missing`, or `unchanged`; never a partial file as whole; refuses past `most` before holding the bytes. Knows nothing of signatures |
-| `FeedStore`  | `folder`, a static site's branch, object storage                                                                   | `put` is idempotent by digest; `commit` makes all new metadata visible at once and only after every target it names                                 |
+| `FeedStore`  | `folder`, a static site's branch, object storage                                                                   | One publisher at a time (`hold`); `holds` says whether a file is there with its digest; `put` replaces what is there; `commit` makes all new metadata visible at once and only after every target it names                                 |
 | `TrustStore` | A folder per feed                                                                                                  | Saves accepted files all at once; one refresh at a time per feed (`hold`); never drops a file it holds because a rule refused a newer one           |
 | `Check`      | The foundation's checks; a feed's own                                                                              | Reads what a package states; runs nothing from it; says `not-run` rather than guess                                                                 |
 

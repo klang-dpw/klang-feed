@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /** The command line of a feed: each command is an owner's verb, with its answer in lines. */
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';

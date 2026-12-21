@@ -109,8 +109,9 @@ later writer can say what an older reader may not skip. All three of §3.1 must 
 
 **They agree with each other.** Every package the catalog holds has an entry in `policy.packages`, whose `offered`
 is the manifest's `revision`; the entry's `digest` is the SHA-256 of its manifest written as canonical JSON, and equals
-`custom.klang.manifest` of the target `packages/<id>/<offered>.klang-package`. A reader that finds otherwise leaves
-that package out, and a writer refuses to sign it.
+`custom.klang.manifest` of the target `packages/<id>/<offered>.klang-package`. A reader that finds otherwise, or that
+can't read the manifest as [klang-package/1](../package/klang-package-1.md), leaves that package out, and a writer refuses
+to sign it.
 
 **What a feed offers** is every package of the catalog that so agrees, whose offered revision isn't below its floor,
 and whose manifest and package file nothing withdraws (§5.6). A paused or unfit one is still offered to look at, with

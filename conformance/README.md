@@ -9,6 +9,7 @@ npm run conformance                 # every vector, with both kinds of reader be
 node conformance/run.mjs feed       # one kind, with the reference reader
 node conformance/run.mjs feed --feed-reader path/to/your-reader.mjs
 npm run vectors                     # make the vectors again (see make/all.mjs about committing them)
+node conformance/make/feeds.mjs <name> …   # or some of the feeds
 ```
 
 ## Feeds

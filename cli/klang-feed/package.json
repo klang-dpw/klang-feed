@@ -4,7 +4,5 @@
   "private": true,
   "type": "module",
   "description": "klang-feed: makes, checks, approves and publishes a klang-feed/1 feed",
-  "bin": { "klang-feed": "./dist/main.js" },
-  "files": ["dist"],
   "dependencies": { "@klang-feed/feed": "0.0.0", "@klang-feed/package": "0.0.0", "@klang-feed/verify": "0.0.0", "zod": "4.6.7" }
 }

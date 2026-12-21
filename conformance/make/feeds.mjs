@@ -11,6 +11,7 @@ import {
   realPackage,
   sha256,
 } from './feed-writer.mjs';
+import { canonical } from './packer.mjs';
 
 const OUT = join(import.meta.dirname, '..', 'vectors', 'feed');
 const WORK = join(import.meta.dirname, '..', '.work');
@@ -30,11 +31,13 @@ const picture = hosted('media', gate1.id, Buffer.from('a picture'), 'webp');
 const EVIL = hosted('media', gate1.id, Buffer.from('evil'), 'webp').path;
 const E = 'packages/example-audio/example-eq/3.klang-package';
 
-// All of it is made here: a vector that was renamed leaves nothing behind.
-rmSync(OUT, { recursive: true, force: true });
+// `node conformance/make/feeds.mjs <name> …` makes those alone. All of them: one that was renamed leaves nothing behind.
+const only = process.argv.slice(2);
+if (!only.length) rmSync(OUT, { recursive: true, force: true });
 
 /** One vector: `make` writes feed states with `serve(label)` and adds steps with `step(...)`. */
 function vector(name, says, make) {
+  if (only.length && !only.includes(name)) return;
   const dir = join(OUT, name);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
@@ -1270,6 +1273,37 @@ vector('offered-custom', 'A package whose target names another manifest than the
   basic(c, { custom: { [eq3.id]: { manifest: gate1.manifest } } });
   c.step(c.serve(), 'offered', { offered: [comp2.id, gate1.id].sort(), status: 'current' });
 });
+vector(
+  'catalog-newer-package',
+  'A catalog with a package of a later version, and one this version refuses: both are left out',
+  (c) => {
+    c.feed();
+    const cat = catalogOf(BASIC);
+    const custom = {};
+    for (const [id, change] of [
+      [eq3.id, { format: 'klang-package/2' }],
+      [comp2.id, { product: 'a word' }],
+    ]) {
+      const each = cat.packages.find(({ manifest }) => manifest.id === id);
+      each.manifest = { ...each.manifest, ...change };
+      each.digest = sha256(Buffer.from(canonical(each.manifest)));
+      custom[id] = { manifest: each.digest };
+    }
+    basic(c, { catalog: cat, custom });
+    c.step(c.serve(), 'offered', { offered: [gate1.id], status: 'current' });
+  },
+);
+for (const [name, says, expires] of [
+  ['expires-a-day', 'A timestamp that ends on a day', '2030-01-05'],
+  ['expires-by-no-clock', 'A timestamp that ends at a time of no place', '2030-01-05T00:00:00'],
+])
+  vector(name, `${says}: a time has one form`, (c) => {
+    c.feed();
+    c.w.approve({ packages: BASIC });
+    c.w.status();
+    c.w.publish({ timestampExpires: expires });
+    c.step(c.serve(), 'refresh', { refused: 'malformed' });
+  });
 vector('catalog-twice', 'A catalog that holds a package twice', (c) => {
   c.feed();
   const cat = catalogOf(BASIC);

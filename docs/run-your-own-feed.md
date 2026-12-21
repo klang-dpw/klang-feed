@@ -19,11 +19,13 @@ mkdir acme-feed && cd acme-feed
 klang-feed init --name "Acme" --bins 4
 ```
 
-It asks for a passphrase (for the root and approval keys), makes the three keys in `~/.klang-feed/`, and says the feed's
+It asks for a passphrase for the root and approval keys (at least 12 characters, longer is better: whoever steals the
+files can try as often as they like), makes the three keys in `~/.klang-feed/`, and says the feed's
 **identity**: a long number that is this feed's name for ever, whatever its address. Copy the keys folder somewhere safe
 now: without the root key nobody can ever change the feed's keys. [Keys](keys.md) has the rest, hardware keys too.
 
-`--bins 4` is right for up to some hundred plugins, and can't be changed later; a feed for thousands leaves it out.
+`--bins 4` counts bits: it sorts the plugins into 16 signed lists, which is right for up to some hundred plugins. It can't
+be changed later. A feed for thousands leaves it out, and gets 256.
 
 ## 2 · Describe a plugin
 
@@ -34,15 +36,17 @@ klang-feed new acme/gate --file ~/Desktop/Gate-1.0.zip --picture ~/Desktop/gate-
 `acme/gate` is its id, publisher and plugin, and never changes. This opens the file and measures it: its bundles, the
 processors and macOS they need, how they are signed. It then **loads each plug-in once**, to ask for the native IDs
 projects know it by, so use it for plugins you would run. Pictures are made WebP with `cwebp` (`brew install webp`), or
-bring them as `.webp`.
+bring them as `.webp`. A draft that is there already is never written over: delete it to begin again.
 
 The draft is in `drafts/acme/gate/`. Open its `manifest.json`: everything that says `TO WRITE` waits for you (its
-maker, a line about it, its licence). A licence that isn't an open one is `LicenseRef-` and a name of yours; list it
-under `licences` in `feed/feed.json`, which says that somebody has read it.
+maker, a line about it, its licence). A licence that isn't an open one is `LicenseRef-` and a name of yours. List that name in
+`feed/feed.json`, `"licences": ["LicenseRef-Acme"]`, which says that somebody has read it. `publishedAt` is today's day:
+set it to the day the release came out.
 [The format](../spec/package/klang-package-1.md#3--fields) has every field.
 
 **Who serves the file?** Your feed does, as here, which takes the right to pass it on: the draft says `"basis": "own"`,
-that it is yours. For a plugin whose maker has it on GitHub, name the address in place of that, and your feed carries
+that it is yours. For a plugin whose maker has it in a GitHub release, name the address in place of that (no other address
+is taken: what lies there can be told apart from what was approved, and doesn't move), and your feed carries
 only its digest:
 
 ```sh
@@ -61,6 +65,9 @@ the draft when you like.
 
 A `.klang-package` somebody sent you is added the same way: `klang-feed add Gate.klang-package`.
 
+**Something in it is wrong?** Until it is approved, `publishers/acme/gate/1/` is yours to change or delete. Afterwards it
+never changes: make the next revision.
+
 ## 4 · Approve
 
 ```sh
@@ -68,10 +75,13 @@ klang-feed approve
 ```
 
 This shows what is new or changed, line by line, asks the web whether every link, file and licence is right, and then
-asks you. **Read it: your signature is what every Mac trusts.** On your yes it signs, with the approval key.
+asks you. **Read it: your signature is what every Mac trusts.** Every value of a package that was never signed before is
+shown; `!` marks what changes which code runs, or from where. On your yes it signs, with the approval key.
 
 It refuses while validation has doubts, and says which. Mend it; or accept a warning in `feed/decisions.json`
 ([below](#what-lies-in-the-folder)); or, where the web can't be asked, `--unchecked`.
+
+In a git repository, an approval is made of what is committed: commit first, and commit the approval after.
 
 An approval lasts six months. Approving again, with nothing changed, renews it.
 
@@ -89,11 +99,18 @@ plugin was taken away. The daily run needs the online key alone, and changes not
 example, with `crontab -e`:
 
 ```
-0 6 * * * /usr/local/bin/klang-feed publish --feed ~/acme-feed --to ~/Sites/acme-feed
+PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin
+0 6 * * * cd ~/acme-feed && (~/klang-feed/bin/klang-feed validate --news; ~/klang-feed/bin/klang-feed publish --to ~/Sites/acme-feed) >> ~/acme-feed.log 2>&1
 ```
 
+`PATH` names the folder that has `node` (`which node` says it), as cron knows none of yours. `validate` first, so that
+what broke overnight is paused with it. Look at the log now and then, or run `status` from another machine: a feed that
+nobody published for a week can't be installed from.
+
 On a server or in a CI job, the key comes in the variable `KLANG_FEED_ONLINE_KEY` (the text of `online.pem`) from its
-secret store. Never let two runs publish at once.
+secret store. The job needs the feed's folder as it is now, its git history (`fetch-depth: 0` for GitHub's checkout) and
+what `validate` wrote. Never let two machines publish at once: two on one disk wait for each other, and two on two
+disks don't know of each other.
 
 ## 6 · Give it to people
 
@@ -110,7 +127,7 @@ paused, waiting for an approval, or about to run out.
 ## Later
 
 **A new release**: `klang-feed new acme/gate --file ~/Desktop/Gate-1.1.zip` makes revision 2, with the words of the last
-one. Then add, approve, publish. A revision that was approved is never changed: whatever changes gets a new one.
+one (delete the draft of the last one first). Then add, approve, publish. A revision that was approved is never changed: whatever changes gets a new one.
 
 **Something is wrong with a plugin**:
 
@@ -121,14 +138,27 @@ klang-feed publish --to ~/Sites/acme-feed
 ```
 
 Both count at once when you publish, without the approval key. The next approval makes a withdrawal last for ever, and
-offers the revision before, unless that is withdrawn too.
+offers the revision before, unless that is withdrawn too. A withdrawal goes by digest, so it takes every revision that has
+the same file. The files stay where they are published, as nobody can be made to forget one: no Mac installs them.
+
+**A withdrawal that was a mistake**: `klang-feed approve --not-withdrawn <digest>`, with the digest that `approve` and
+`status` show.
+
+**A plugin leaves the feed**: delete `publishers/acme/gate/`, approve and publish. It is offered no more, and what is
+installed stays. If it had a `floor`, keep that in `feed/decisions.json`: its revisions go on from there if it returns.
+
+**The feed moves**: publish to the new place, and give people the new address. The identity stays, so Macs that know the
+feed go on from what they had. The folder you publish to may be empty: nothing in the old place is needed.
+
+**What is published was damaged**, or somebody wrote into it: `publish` refuses, and says what isn't as this feed signed
+it. Find out how that came; then `klang-feed publish --to … --repair` puts everything there anew.
 
 **Validation** finds what breaks by itself: `klang-feed validate` asks again whether links work and makers' files are
-still the ones you approved. What it finds of a file pauses it at the next publishing. Run it before the daily `publish`.
+still the ones you approved. A file that is gone, or another one than was approved, is paused at the next publishing by
+itself, and offered again once it is right. Everything else it finds is for you. Run it before the daily `publish`.
 
 **The commit an approval came from.** Kept in a public git repository, with its address given to `init` as
 `--repository`, an approval names the commit it was made from, and anybody can make it again and compare every digest.
-Commit before you approve, and commit the approval after.
 
 **Once a year** the root is made again, before it ends (`status` says when): `klang-feed root next`, then `publish`.
 
@@ -137,7 +167,7 @@ Commit before you approve, and commit the approval after.
 | | |
 | --- | --- |
 | `feed/feed.json` | What the feed is: its bins, repository, and the `licences` you have read |
-| `feed/decisions.json` | What you decided: paused, withdrawn, floors, warnings accepted. The commands write it; you may too |
+| `feed/decisions.json` | What you decided: paused, withdrawn, floors, warnings accepted. The commands write it; you may too. Its `number` grows with each decision, so that an old copy of the folder can't publish over a newer one: add one when you write in it yourself |
 | `feed/root/`, `feed/approvals/` | Everything that was ever signed. Keep it all: an approval is made on the one before |
 | `publishers/<publisher>/<plugin>/<revision>/` | A package: `manifest.json`, `media/`, and `hosted.json` for files the feed serves |
 | `files/` | Those files, by digest. They may be large; a feed's repository can leave them out and keep them elsewhere |
@@ -150,4 +180,10 @@ To accept a warning as it is, until a day, add to `accepted` in `feed/decisions.
   "why": "The site moves this week", "by": "Kim", "until": "2027-02-01" }
 ```
 
-`about` may be left out, for all of that check.
+`about` may be left out, for all of that check. It counts at once, for `approve` too.
+
+## In a script
+
+Every command ends with 0 when all is well, 1 when something is wrong, and 2 when something couldn't be asked (the web
+didn't answer, say). `approve`, `root next` and `root sign` ask before they sign, and `--yes` answers beforehand;
+`init --no-passphrase` makes keys without one. Neither is for a feed that others trust.

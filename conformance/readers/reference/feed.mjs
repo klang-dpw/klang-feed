@@ -10,7 +10,7 @@ import canonical from '@tufjs/canonical-json';
 import { Metadata, MetadataKind } from '@tufjs/models';
 import { BaseFetcher, Updater } from 'tuf-js';
 import { DownloadHTTPError } from 'tuf-js/dist/error.js';
-import { canonical as jcs, open as openPackage } from './package.mjs';
+import { canonical as jcs, manifestIn, open as openPackage } from './package.mjs';
 import { valid } from './schema.mjs';
 
 const { canonicalize } = canonical;
@@ -99,9 +99,25 @@ function signedOf(bytes, name) {
   } catch {
     /* below */
   }
-  if (signed === null || typeof signed !== 'object' || Number.isNaN(Date.parse(signed.expires)))
+  const time = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+  if (
+    signed === null ||
+    typeof signed !== 'object' ||
+    !time.test(signed.expires) ||
+    Number.isNaN(Date.parse(signed.expires))
+  )
     throw new Refusal('malformed', `${name} is not metadata`);
   return signed;
+}
+/** Whether a catalog's manifest is one that this reader reads (§3.1). */
+function readable(manifest) {
+  try {
+    manifestIn(Buffer.from(jcs(manifest)));
+    return true;
+  } catch (e) {
+    if (e.kind) return false;
+    throw e;
+  }
 }
 /** A JSON target against its schema (§3). */
 function document(bytes, kind) {
@@ -468,6 +484,7 @@ export function open({ trust, root, floor = null, built = 0 }) {
               : null;
             if (!p || p.offered !== manifest.revision || manifestDigest(manifest) !== digest)
               continue;
+            if (!readable(manifest)) continue;
             const info = await pluginInfo(
               r,
               `packages/${manifest.id}/${manifest.revision}.klang-package`,

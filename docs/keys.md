@@ -7,11 +7,14 @@ is never losing all.
 | --- | --- | --- | --- | --- |
 | **root** | Which keys count | Once a year, and when a key changes | Replace every key | Off the Mac: a hardware key, or a disk in a safe |
 | **approval** | What the feed offers | At every approval | Offer anything, until you replace it | A hardware key, or a file with a passphrase |
-| **online** | The day's word: still the latest, and what is taken away | Every day, by a machine | Take plugins away; never add or change one | The machine's secret store |
+| **online** | The day's word: still the latest, and what is taken away | Every day, by a machine | Take plugins away, and show a new Mac an older approval that hasn't ended ([below](#the-online-key-was-stolen)); never add or change one | The machine's secret store |
 
 `klang-feed init` makes all three as files in `~/.klang-feed/<identity>/`, readable by you alone, the first two under
 one passphrase. That is enough for a studio. `KLANG_FEED_KEYS` names another folder, and `--key <file>` another file for
-one command.
+one command. A key file that others on the Mac can read is refused.
+
+**The passphrase is what protects a stolen file.** It is stretched only a little (PBKDF2, 2048 rounds, what every tool
+that reads such a file takes), so make it long: five random words, not one clever one.
 
 ## A key on hardware
 
@@ -32,16 +35,26 @@ YubiKey) when the key is made: it can't be changed after. Later approvals sign o
 ## A key is lost, stolen or replaced
 
 ```sh
-klang-feed root next --approval new-approval.pub.pem     # or --online; takes the root key
-klang-feed approve                                       # signs everything again with the new key
+klang-feed root next --new approval      # or --new online: makes the key, and a root that names it. Takes the root key
+klang-feed approve                       # signs everything again with the new key
 klang-feed publish --to …
 ```
+
+It shows what the new root says and asks before it signs. The new key lies where the old one did, and the old one beside
+it under another name. A machine that publishes needs a new online key too, in its secret store.
 
 Macs follow by themselves: the new root is signed by the old one. What the old approval key signed stops counting with
 that publishing.
 
-The new key can be made by `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256` (root and approval) or
-`openssl genpkey -algorithm ed25519` (online); `openssl pkey -in key.pem -pubout` gives its public half.
+A key you made elsewhere, on hardware say, is named by its public half: `root next --approval <public key>` or `--online
+<public key>`. Put the key, or the JSON file above, at `~/.klang-feed/<identity>/approval.pem` yourself.
+
+### The online key was stolen
+
+It can't sign an approval, so it can offer nothing you never approved. But until a Mac hears of the new root, a thief who
+also holds the web server can go on publishing without your last withdrawals: a Mac that heard of them remembers them,
+and a new one doesn't, for as long as the approval of that time lasts (six months at most). So replace the key at once;
+and approve, which makes every withdrawal so far part of the approval itself.
 
 **A lost root key can't be replaced.** The feed goes on until its root ends, a year at most, and then everybody has to
 add a new feed. Keep a second copy, or have several people hold one each.

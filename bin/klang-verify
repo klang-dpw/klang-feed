@@ -1,0 +1,3 @@
+#!/usr/bin/env node
+// After `npm run build`. Put this folder on your path.
+import '../cli/klang-verify/dist/main.js';

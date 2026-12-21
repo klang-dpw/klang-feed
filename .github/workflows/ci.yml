@@ -23,4 +23,6 @@ jobs:
       - run: make -C host
       - run: npm run check
       # The vectors are what the makers here give: a fault put in by hand would show.
-      - run: node conformance/make/packages.mjs && git diff --exit-code conformance/vectors/package
+      - run: node conformance/make/remade.mjs && npm run conformance
+      # That a release could be made, and runs.
+      - run: node tools/release.mjs

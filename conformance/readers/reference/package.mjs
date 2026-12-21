@@ -347,11 +347,8 @@ export function canonical(v, depth = 0) {
 }
 
 /** A package opened: its answer, and its manifest for whoever reads on (klang-feed/1 §5.6). */
-export function open(bytes) {
-  const f = Buffer.from(bytes);
-  const entries = layout(f);
-  if (entries[0].size > 65_536) no('too-large', 'manifest');
-  const own = body(f, entries[0]);
+/** A manifest's bytes read (§2 to §4): what it said, what a reader keeps of it, and what that leaves out. */
+export function manifestIn(own) {
   let text, raw, again;
   try {
     text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(own);
@@ -370,6 +367,15 @@ export function open(bytes) {
   const manifest = strip(SCHEMA, m);
   if (!valid(SCHEMA, manifest)) no('manifest', 'schema');
   rules(manifest);
+  return { raw, manifest, left };
+}
+
+export function open(bytes) {
+  const f = Buffer.from(bytes);
+  const entries = layout(f);
+  if (entries[0].size > 65_536) no('too-large', 'manifest');
+  const own = body(f, entries[0]);
+  const { raw, manifest, left } = manifestIn(own);
 
   // Every entry is one the manifest names, as it was before anything was left out.
   const named = (list) => (isArr(list) ? list.filter(isObj) : []);

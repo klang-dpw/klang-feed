@@ -13,14 +13,18 @@ cli/klang-feed ───┼─→ packages/verify ─→ packages/feed ─→ pa
 | Owner | What it alone knows |
 | --- | --- |
 | `package/manifest`, `package/file` | What a package may say, and how it lies in its ZIP |
-| `package/placing` | What a way places on one kind of Mac, and where |
-| `feed/tuf` | TUF. The only file that knows `tuf-js` |
+| `package/placing` | What a way places on one Mac, and where |
+| `feed/tuf` | TUF. The only file that knows `tuf-js` and its models |
 | `feed/feed` | What a feed offers and allows: every rule of klang-feed/1 §5, once |
 | `feed/write/approval`, `/online`, `/root` | What each role's signed body says. They compose; they hold no key and read no clock |
+| `feed/write/follow` | What an approval may never take back of those before it |
+| `feed/write/published` | What is out now, as far as this feed's own keys signed it |
 | `feed/write/publish` | In which order a feed goes out, and that it is read back first |
-| `verify/open`, `/contents` | What is taken out of a maker's file |
+| `verify/open`, `/contents` | How a stranger's archive is opened, and what is taken out of it |
 | `verify/signing`, `/measure`, `/program` | What a bundle is, by Apple's word and its own bytes |
 | `klang-feed/folder` | Where everything in a feed's folder lies |
+| `klang-feed/changes`, `/facts` | What a person sees before they sign |
+| `klang-feed/doubt` | What keeps something from being approved |
 | `klang-feed/approve` | What an approval is made of, and making one again |
 | `klang-feed/validate/report` | What a finding means: news, a pause, a reason to refuse |
 

@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /** The command line of the verifier. */
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';

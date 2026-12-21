@@ -4,7 +4,7 @@
  * behind another program is a small JSON file instead: its public half, and the program that signs with it.
  */
 import { randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -48,6 +48,8 @@ export async function signerOf(feed: string, role: Role, said?: string): Promise
     if (!read.success) throw new Wrong(`${path} names no public key and program.`);
     return programSigner(read.data.public, read.data.sign);
   }
+  if ((await stat(path)).mode & 0o077)
+    throw new Wrong(`Others on this Mac can read ${path}. “chmod 600” keeps it yours alone.`);
   if (!text.includes('ENCRYPTED')) return opened(text, path);
   const passphrase = await ask(`Passphrase for ${path}: `, { hidden: true });
   try {
@@ -113,6 +115,8 @@ export async function replaceKey(path: string, by: string, last: number): Promis
 export async function askNew(question: string, instead: string): Promise<string | undefined> {
   const first = await ask(question, { hidden: true, instead });
   if (!first) return undefined;
+  // Whoever has the file can try as many as their machines can: only its length holds them up.
+  if (first.length < 12) throw new Wrong('A passphrase takes 12 characters or more. Begin again.');
   if ((await ask('Once more: ', { hidden: true })) !== first)
     throw new Wrong('Those were two passphrases. Nothing was made: begin again.');
   return first;

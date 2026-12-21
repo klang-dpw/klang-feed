@@ -7,7 +7,8 @@ When an installer places a plugin from a package, it writes one receipt for it. 
 taking anything away again, and **what a verifier reads to check a Mac**: every placed item, by digest, against the
 package and the feed it came from. So its form, the bundle digest, and what may be taken from an archive are public.
 
-Versions 1 to 3 were never published. A reader refuses them.
+Where receipts lie, and what they are called, is the installer's choice; `klang-verify` reads every `.json` file directly
+in the folder it is given. Versions 1 to 3 were never published. A reader refuses them.
 
 ## 1 · The receipt
 

@@ -28,6 +28,7 @@ exactly what was reviewed, and anyone can run a feed of their own with the same 
 | `packages/verify` | What may be taken from a plugin's archive, how a bundle is signed, the receipt, and checking a Mac |
 | `cli/klang-feed` | The command that makes a feed |
 | `cli/klang-verify` | The command that checks a Mac |
+| `bin/` | The two commands, to put on your path |
 | `host/` | The test host: loads an Audio Unit, a VST3 or a CLAP, and says what it saw |
 
 ## Building it
@@ -41,8 +42,19 @@ make -C host            # the test host
 npm run check           # types, lint, tests, and every conformance vector
 ```
 
-`node_modules/.bin/klang-feed` and `node_modules/.bin/klang-verify` are the commands. `npm link --workspaces` puts them
-on your path.
+`klang-feed` and `klang-verify` lie in `bin/`. To have them on your path in this shell:
+
+```sh
+export PATH="$PWD/bin:$PATH"
+```
+
+A release holds all of this built, and needs only Node: unpack it and put its `bin/` on your path. GitHub says what built
+it, from which commit:
+
+```sh
+gh attestation verify klang-feed-1.0.0-macos.tar.gz --repo <this repository> \
+  --signer-workflow <this repository>/.github/workflows/release.yml --source-ref refs/tags/v1.0.0
+```
 
 **Status: draft.** This repository is being written before it is published; nothing here is released, and the
 specifications may still change without a new version until they are.
