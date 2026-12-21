@@ -496,3 +496,28 @@ test('an approval that nobody could make again, or that its root doesn’t go wi
     git('update-ref', '-d', 'refs/remotes/origin/main');
   }
 });
+
+test('a feed that has no keys yet takes what isn’t about them', async () => {
+  const was = base;
+  try {
+    rmSync(at(studio, 'feed/root'), { recursive: true });
+    rmSync(at(studio, 'feed/approvals'), { recursive: true });
+    change(at(studio, 'feed/feed.json'), (text) =>
+      JSON.stringify({ ...JSON.parse(text), identity: null, approved: null }),
+    );
+    git('add', '-A');
+    git('commit', '-sqm', 'Before its first day');
+    base = git('rev-parse', 'HEAD');
+    const licence = await of('keeper', () =>
+      change(at(studio, 'feed/feed.json'), (text) =>
+        JSON.stringify({ ...JSON.parse(text), licences: ['LicenseRef-Acme'] }),
+      ),
+    );
+    assert.deepStrictEqual(licence.stops, []);
+    const document = await of('keeper', () => write('SECURITY.md', 'Tell us now.\n'));
+    assert.deepStrictEqual(document.stops, []);
+  } finally {
+    base = was;
+    git('reset', '-q', '--hard', base);
+  }
+});

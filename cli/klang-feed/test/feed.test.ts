@@ -70,7 +70,7 @@ describe('a studio’s feed', () => {
     assert.ok(lines.includes('new: acme/gate, revision 1'));
     assert.ok(lines.some((line) => /signing.*team: "ABCDE12345"/.test(line)));
     assert.deepStrictEqual(await studio.publish(), {
-      ...{ approval: 1, expires: '2027-07-09T08:00:00Z', offered: 1, carried: [] },
+      ...{ approval: 1, expires: '2027-07-09T08:00:00Z', offered: 1, carried: [], former: false },
     });
 
     const { feed } = await studio.mac();
@@ -871,23 +871,38 @@ describe('what is out', () => {
     assert.strictEqual(await paused(null), 0);
   });
 
-  test('a new online key forgets no pause without a word', async () => {
+  test('what a replaced online key paused stays until a person ends it, and nothing waits for them', async () => {
     using studio = new Studio();
     await studio.begin();
-    await studio.add('acme/gate', 1);
+    for (const id of ['acme/gate', 'acme/echo']) await studio.add(id, 1);
     await studio.approve();
     const before = readFileSync(DECISIONS(studio));
     await decide(studio.folder, 'pause', ['acme/gate', '1'], { why: 'It crashes', from: 'feed' });
+    // A thief's clock can say any day.
+    studio.at += 100 * DAY;
     await studio.publish();
+    studio.at -= 99 * DAY;
     writeFileSync(DECISIONS(studio), before);
     studio.keys.online = pemSigner(makeKey('ed25519'));
     const { root: signer, online } = studio.keys;
     await nextRoot(studio.folder, { online: online.public, signer, at: studio.at, confirm });
     await studio.approve();
+    // The next one goes out all the same.
+    await decide(studio.folder, 'pause', ['acme/echo', '1'], { why: 'Harm', from: 'feed' });
+    const { carried, former } = await studio.publish();
+    assert.deepStrictEqual([carried.map(({ id }) => id), former], [['acme/gate'], true]);
+    const { feed } = await studio.mac();
+    const paused = () =>
+      feed.read(async (view) =>
+        (await view.offered()).filter((each) => each.paused.length).map((each) => each.manifest.id),
+      );
+    assert.deepStrictEqual((await paused()).sort(), ['acme/echo', 'acme/gate']);
     studio.at += DAY;
-    assert.match(await says(studio.publish()), /The online key was replaced .*: acme\/gate 1\./);
-    await decide(studio.folder, 'pause', ['acme/gate', '1'], { why: 'It crashes', from: 'feed' });
-    await studio.publish();
+    const at = new Date(studio.at).toISOString().replace('.000', '');
+    const resumed = [{ id: 'acme/gate', revision: 1, at }];
+    await studio.folder.decide((was) => ({ ...was, resumed }));
+    assert.deepStrictEqual((await studio.publish()).carried, []);
+    assert.deepStrictEqual(await paused(), ['acme/echo']);
   });
 
   test('a repair goes on with what was said there, and asks where nobody can tell any more', async () => {

@@ -165,8 +165,8 @@ never published over, not with `--repair` either: empty it first, if that is wha
 
 **Two copies of the folder** drift apart, so keep one, or keep it in git and pull before you approve. `publish` refuses
 from a copy that lacks an approval that is out, as it could bring back what the other one took away; so a job that publishes
-daily pulls first. A pause that is out and that the copy knows nothing of goes on, and is told; where the online key
-was replaced since, `publish` waits until you said of each whether it was yours.
+daily pulls first. A pause that is out and that the copy knows nothing of goes on, and is told, also one
+that the online key said before it was replaced: `klang-feed resume` ends it, if it was a thief's.
 
 **The folder is lost, or only an old copy is left**: `klang-feed recover --from ~/Sites/acme-feed` (or the feed's address)
 brings the copy up to what is published: approvals, packages, withdrawals, pauses. It takes the folder as it was right

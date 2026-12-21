@@ -270,9 +270,10 @@ async function publishable(
   feed: FeedFolder,
   o: { readonly base: string; readonly last: Approval | undefined },
 ): Promise<{ readonly stops: string[]; readonly warns: string[] }> {
-  const [approvals, roots] = [await feed.approvals(), await feed.roots()];
-  const [approval, root] = [approvals.at(-1), roots.at(-1)];
-  if (!approval || !root) return { stops: [], warns: [] };
+  const approval = (await feed.approvals()).at(-1);
+  // Before the first one nothing is published, and there may be no keys yet either.
+  if (!approval) return { stops: [], warns: [] };
+  const root = (await feed.roots()).at(-1) as Uint8Array;
   const isNew = approval.number !== o.last?.number;
   try {
     goesWith(root, approval.roles.get('targets') as Uint8Array);

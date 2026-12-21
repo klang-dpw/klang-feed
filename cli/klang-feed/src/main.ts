@@ -583,7 +583,7 @@ async function run(): Promise<number> {
       const carried = Map.groupBy(out.carried, ({ id, revision }) => `${id} ${revision}`);
       for (const [is, its] of carried)
         say(
-          `! ${is} stays paused, as somebody published (${[...new Set(its.map(({ reason }) => reason))].join('; ')}), and this folder doesn’t say so yet. Bring it up to date; or “klang-feed resume ${is}” ends it.`,
+          `! ${is} stays paused, as somebody published${out.former ? ' with the online key that was replaced' : ''} (${[...new Set(its.map(({ reason }) => reason))].join('; ')}), and this folder doesn’t say so yet. Bring it up to date; or “klang-feed resume ${is}” ends it.`,
         );
       say('Publish again every day: what a Mac may install from is never older than a week.');
       return RIGHT;

@@ -33,7 +33,7 @@ const streamOf = (bytes: Uint8Array<ArrayBuffer>) => async () => new Blob([bytes
 
 /** What is out, as far as it still says: a place that is damaged may say less than was ever said there. */
 interface Out {
-  /** Null: nothing that a key which still counts has said. */
+  /** Null: nothing that can be read. */
   readonly status: Status | null;
   /** All of it, where it is whole. */
   readonly whole: PublishedNow | null;
@@ -44,8 +44,7 @@ async function outAt(
 ): Promise<Out | null> {
   try {
     const whole = await publishedIn(o, of);
-    // What a key said that was replaced may be a thief's.
-    return whole && { status: whole.former ? null : whole.status, whole };
+    return whole && { status: whole.status, whole };
   } catch (error) {
     if (!o.repair || !(error instanceof Damaged)) throw error;
   }
@@ -116,7 +115,7 @@ export async function publishTo(
     readonly at?: number;
     readonly signal?: AbortSignal;
   },
-): Promise<Published & { readonly carried: Status['paused'] }> {
+): Promise<Published & { readonly carried: Status['paused']; readonly former: boolean }> {
   const [roots, approvals] = await Promise.all([folder.roots(), folder.approvals()]);
   const approval = approvals.at(-1);
   if (!approval) throw new Wrong('Nobody has approved this feed yet: “klang-feed approve”.');
@@ -125,19 +124,15 @@ export async function publishTo(
   const out = await outAt(o, { roots, signal });
   const { packages } = policyOf(approval);
   const decisions = await folder.decisions();
+  const now = `${new Date(o.at ?? Date.now()).toISOString().slice(0, 19)}Z`;
   /** What somebody paused there and this folder doesn't know of, as far as it is still to be had. */
   const pausedIn = (status: Status) =>
-    unknownIn(decisions, status).filter(
+    unknownIn(decisions, { ...status, at: status.at > now ? now : status.at }).filter(
       ({ id, revision }) =>
         packages[id]?.offered === revision || packages[id]?.earlier.includes(revision),
     );
-  const former = out?.whole?.former && !o.repair ? pausedIn(out.whole.status) : [];
-  if (former.length) {
-    const all = [...new Set(former.map(({ id, revision }) => `${id} ${revision}`))].join(', ');
-    throw new Wrong(
-      `The online key was replaced since the last publishing, which paused what this folder doesn’t say: ${all}. If it was you, “klang-feed pause” it here too; if it was a thief, “klang-feed resume” it, or publish with --repair to go on without all of it.`,
-    );
-  }
+  // Also what a key said that was replaced: it may be ours and not merged yet, or a thief's, which only a person can tell.
+  // Until one did it stays, as it only takes away; and nothing waits for them, least of all the next pause.
   const carried = out?.status ? pausedIn(out.status) : [];
   const status = await statusOf(folder, approval, o.reports, out?.status?.paused);
   const same =
@@ -145,7 +140,6 @@ export async function publishTo(
     !!out?.whole &&
     bodyOf(out.whole.roles.get('targets') as Uint8Array).version === approval.number &&
     (await isWhole(o.store, roles));
-  const now = `${new Date(o.at ?? Date.now()).toISOString().slice(0, 19)}Z`;
   const work = await workFolder('publish');
   try {
     const published = await publish({
@@ -168,7 +162,7 @@ export async function publishTo(
       anew: o.repair ?? false,
       ...(o.at === undefined ? {} : { at: o.at }),
     });
-    return { ...published, carried };
+    return { ...published, carried, former: out?.whole?.former ?? false };
   } finally {
     await leaveFolder(work);
   }

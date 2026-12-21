@@ -13,7 +13,10 @@ export async function sourceOf(folder: FeedFolder): Promise<Source> {
   const git = gitIn(folder);
   // What isn't committed could never be made again by anyone else.
   const open = await git('status', '--porcelain', '--', '.');
-  if (open) throw new Wrong(`Commit these first, so anyone can make this approval again:\n${open}`);
+  if (open)
+    throw new Wrong(
+      `Commit these first, and merge them where others send packages too, so anyone can make this approval again:\n${open}`,
+    );
   return { repository, commit: await git('rev-parse', 'HEAD') };
 }
 
