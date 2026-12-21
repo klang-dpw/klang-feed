@@ -116,8 +116,8 @@ can't read the manifest as [klang-package/1](../package/klang-package-1.md), lea
 to sign it.
 
 **What a feed offers** is every package of the catalog that so agrees, whose offered revision isn't below its floor,
-and whose manifest and package file nothing withdraws (§5.6). A paused or unfit one is still offered to look at, with
-what is wrong. **Looking needs no fresh status**: where the status can't be used, for whatever reason, a reader still
+and whose manifest and package file nothing withdraws (§5.6). A paused or unfit one, or one with a withdrawn file, is still offered to look at,
+with what is wrong. **Looking needs no fresh status**: where the status can't be used, for whatever reason, a reader still
 shows the feed, without what the policy and the statuses it saw before withdrew, and says that it doesn't know the
 newest. It installs nothing then (§5.6).
 

@@ -19,7 +19,15 @@ const kept = z.object({
   }),
 });
 
-export function folderTrust(folder: string): TrustStore {
+export interface FolderTrustOptions {
+  /**
+   * For a reader that chooses to begin again from the root and the floor it was built with, where a file is damaged: the
+   * file is put aside, and this told where. A reader without it is given the damage as an error, each time.
+   */
+  readonly beginAgain?: (aside: string) => void;
+}
+
+export function folderTrust(folder: string, { beginAgain }: FolderTrustOptions = {}): TrustStore {
   const at = (feed: string) => {
     if (!/^[a-f0-9]{64}$/.test(feed)) throw new Error('No feed’s identity.');
     return join(folder, `${feed}.json`);
@@ -33,8 +41,16 @@ export function folderTrust(folder: string): TrustStore {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
         throw error;
       }
-      // A file that was damaged is no reason to trust from the beginning again without a word: it is thrown.
-      const { files, remembered } = kept.parse(JSON.parse(text));
+      const read = readKept(text);
+      // Damage is no reason to trust from the beginning again without a word.
+      if (read instanceof Error) {
+        if (!beginAgain) throw read;
+        const aside = `${at(feed)}.damaged`;
+        await rename(at(feed), aside);
+        beginAgain(aside);
+        return null;
+      }
+      const { files, remembered } = read;
       return {
         files: new Map(
           Object.entries(files).map(([role, bytes]) => [
@@ -71,4 +87,12 @@ export function folderTrust(folder: string): TrustStore {
     },
     hold: (feed, signal) => hold(`${at(feed)}.lock`, signal),
   };
+}
+
+function readKept(text: string): z.infer<typeof kept> | Error {
+  try {
+    return kept.parse(JSON.parse(text));
+  } catch (error) {
+    return new Error('What was trusted of this feed is damaged.', { cause: error });
+  }
 }

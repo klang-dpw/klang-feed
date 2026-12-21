@@ -90,6 +90,8 @@ export interface Offered {
   }[];
   readonly paused: Status['paused'];
   readonly unfit: Status['unfit'];
+  /** Which of its files, of any way, were withdrawn: one is enough, and it installs nowhere (§5.6). */
+  readonly withdrawn: readonly string[];
 }
 
 /** What a feed says after one refresh. Good only inside the `read` that gave it. */
@@ -278,13 +280,14 @@ async function refreshed(
     return Object.hasOwn(packages, plugin) ? packages[plugin] : undefined;
   };
   /** Of the policy, and of every status since this approval (§5.6). */
-  const isWithdrawn = async (digests: readonly string[]) => {
+  const withdrawnOf = async (digests: readonly string[]) => {
     const all = new Set([
       ...(await policy()).withdrawn.map((each) => each.sha256),
       ...memory.remembered.withdrawn,
     ]);
-    return digests.some((digest) => all.has(digest));
+    return digests.filter((digest) => all.has(digest));
   };
+  const isWithdrawn = async (digests: readonly string[]) => (await withdrawnOf(digests)).length > 0;
   const lookup = async (path: string): Promise<TargetInfo | null> => {
     const form = pluginPath(path);
     if (!form) return null;
@@ -352,6 +355,7 @@ async function refreshed(
           byItself: entry.byItself.filter(({ revision }) => revision === manifest.revision),
           paused: status.said?.paused.filter(its) ?? [],
           unfit: status.said?.unfit.filter(its) ?? [],
+          withdrawn: await withdrawnOf(said.named.digests),
         });
       }
       return offered.sort((a, b) => (a.manifest.id < b.manifest.id ? -1 : 1));

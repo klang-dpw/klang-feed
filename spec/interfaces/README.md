@@ -18,6 +18,9 @@ between its `FeedSource` and its TUF client (on bytes as they arrive: the ceilin
 the index) and on the roles held in memory (the floor, the shape, the bin rule), never on files read back from its
 `TrustStore`.
 
+**A trust store that was damaged** is never begun again in silence, as an older feed would be believed then. A reader
+that chooses to go on from the root and the floor it was built with keeps the damaged file, and says so in its log.
+
 **Where the bytes are is no part of the signed feed.** A feed is added by its address, its mirrors, and where its
 large files lie; an unsigned `feed.json` at the address may suggest more
 (version 1 defines nothing in it). Changing a host needs no signature, and a

@@ -156,6 +156,20 @@ describe('a feed', () => {
     assert.deepStrictEqual(await offered(mac), ['acme/echo 1']);
   });
 
+  test('a package with a withdrawn file is shown with it, though nothing installs of it', async () => {
+    const gate = await made('acme/gate');
+    using feed = await outWith(gate);
+    const mac = reader(feed);
+    const file =
+      gate.manifest.install.flatMap((way) => ('files' in way ? way.files : []))[0]?.sha256 ?? '';
+    const withdrawn = () =>
+      mac.read(async (view) => (await view.offered()).map((each) => each.withdrawn));
+    assert.deepStrictEqual(await withdrawn(), [[]]);
+    const since = '2027-01-10T08:00:00Z';
+    await feed.publish({ withdrawn: [{ sha256: file, reason: 'Harmful', since }] });
+    assert.deepStrictEqual(await withdrawn(), [[file]]);
+  });
+
   test('a withdrawal is remembered by whoever heard it, whatever the online key says after', async () => {
     const gate = await made('acme/gate');
     using feed = await outWith(gate);

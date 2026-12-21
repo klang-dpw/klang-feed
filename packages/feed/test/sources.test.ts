@@ -241,7 +241,13 @@ describe('what a Mac trusts', () => {
     const trust = folderTrust(at);
     await trust.save(feed, trusted('one'));
     writeFileSync(join(at, `${feed}.json`), '{"format":"klang-trust/1"');
-    await assert.rejects(trust.load(feed));
+    await assert.rejects(trust.load(feed), /damaged/);
+    // Unless its reader says so: then the file stays to look at, and the reader hears of it.
+    const aside: string[] = [];
+    const again = folderTrust(at, { beginAgain: (path) => aside.push(path) });
+    assert.strictEqual(await again.load(feed), null);
+    assert.deepStrictEqual(aside, [join(at, `${feed}.json.damaged`)]);
+    assert.deepStrictEqual(readdirSync(at), [`${feed}.json.damaged`]);
   });
 
   test('is held by one at a time, and a wait can be given up', async () => {
