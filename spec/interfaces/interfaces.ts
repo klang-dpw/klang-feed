@@ -86,7 +86,10 @@ export interface CheckContext {
   /** A file the manifest names, by digest, checked and on disk; null where it couldn't be had. */
   readonly file: (sha256: string) => Promise<string | null>;
   readonly before: readonly Finding[];
-  readonly fetch: (url: string, o: { method: 'HEAD' | 'GET'; signal: AbortSignal }) => Promise<Response>;
+  readonly fetch: (
+    url: string,
+    o: { method: 'HEAD' | 'GET'; signal: AbortSignal },
+  ) => Promise<Response>;
   readonly signal: AbortSignal;
 }
 

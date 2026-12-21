@@ -6,12 +6,12 @@ A feed is reached, written and trusted through three seams, and validated throug
 many ways without changing anything else: **the signature is the trust, the source only transport.** A feed can move
 host, add a mirror, or be read from a folder, and no reader changes.
 
-| Interface | Implementations | Promises |
-| --- | --- | --- |
+| Interface    | Implementations                                                                                                    | Promises                                                                                                                                            |
+| ------------ | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `FeedSource` | `https` (any static host, with an optional token sent only to that address), `folder` (a shared drive, a checkout) | Gives bytes, or `missing`, or `unchanged`; never a partial file as whole; refuses past `most` before holding the bytes. Knows nothing of signatures |
-| `FeedStore` | `folder`, a static site's branch, object storage | `put` is idempotent by digest; `commit` makes all new metadata visible at once and only after every target it names |
-| `TrustStore` | A folder per feed | Saves accepted files all at once; one refresh at a time per feed (`hold`); never drops a file it holds because a rule refused a newer one |
-| `Check` | The foundation's checks; a feed's own | Reads what a package states; runs nothing from it; says `not-run` rather than guess |
+| `FeedStore`  | `folder`, a static site's branch, object storage                                                                   | `put` is idempotent by digest; `commit` makes all new metadata visible at once and only after every target it names                                 |
+| `TrustStore` | A folder per feed                                                                                                  | Saves accepted files all at once; one refresh at a time per feed (`hold`); never drops a file it holds because a rule refused a newer one           |
+| `Check`      | The foundation's checks; a feed's own                                                                              | Reads what a package states; runs nothing from it; says `not-run` rather than guess                                                                 |
 
 **Where a reader's rules run.** A reader applies the rules of [klang-feed/1 §5](../feed/klang-feed-1.md#5--reading-a-feed-the-rules-on-top-of-tuf)
 between its `FeedSource` and its TUF client (on bytes as they arrive: the ceiling, the lengths, a bin's digest against

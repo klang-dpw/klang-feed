@@ -91,6 +91,8 @@ export interface View {
   readonly approval: Floor;
   /** Whether what validation found last is known; null: why it isn't. Nothing installs then. */
   readonly status: { readonly at: string } | null;
+  /** Why its status can’t be used; null: it can. */
+  readonly statusFault: unknown;
   offered(): Promise<readonly Offered[]>;
   policy(): Promise<Policy>;
   /** What is signed of a plugin's file; null: nothing. */
@@ -243,6 +245,7 @@ async function refreshed(
     name: session.name,
     approval: at,
     status: status.said && { at: status.said.at },
+    statusFault: status.fault,
     policy,
     lookup,
     async fetch(path, into) {
