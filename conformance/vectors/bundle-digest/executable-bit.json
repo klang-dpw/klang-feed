@@ -1,0 +1,26 @@
+{
+  "says": "The only mode that counts is whether any execute bit is set",
+  "tree": {
+    "Contents/Info.plist": {
+      "file": "<plist/>"
+    },
+    "Contents/MacOS/Example Gate": {
+      "file": "machine code",
+      "x": true
+    },
+    "Contents/Resources/en.lproj/Strings.txt": {
+      "file": "Hello",
+      "x": true
+    }
+  },
+  "lines": [
+    "D Contents",
+    "F Contents/Info.plist - 0269140040ae6b701ef751edba031273064d21fb7610528f930f391b6b2a2164",
+    "D Contents/MacOS",
+    "F Contents/MacOS/Example Gate x 5ace2a28c6f40875ef2baac027d8b91a2f65701271c7b43ecbd467664dca9ef0",
+    "D Contents/Resources",
+    "D Contents/Resources/en.lproj",
+    "F Contents/Resources/en.lproj/Strings.txt x 185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969"
+  ],
+  "digest": "aa9ebc8bd8ad9d8846322fef9cf451315167f70f44e39fb73a4c9bc3e2c079ad"
+}

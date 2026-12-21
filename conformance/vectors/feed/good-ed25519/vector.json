@@ -1,0 +1,17 @@
+{
+  "says": "Every role on Ed25519 keys",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/example-gate",
+      "revision": 1,
+      "expect": {
+        "ok": true,
+        "sha256": "430f0bc59f507f63dfa22263025ba9dd4271e949e827f3ea7fd6993d27ec90dd"
+      }
+    }
+  ]
+}

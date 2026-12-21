@@ -1,0 +1,18 @@
+{
+  "says": "A fresh reader at the floor; the online snapshot names an older bin still holding a withdrawn revision",
+  "floor": {
+    "version": 2,
+    "signed": "027334522d7234df45e2f2b55c1b45430179712b19cc0c68bab40b21f6e6dc6d"
+  },
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "lookup",
+      "path": "packages/example-audio/example-eq/3.klang-package",
+      "expect": {
+        "refused": "bins"
+      }
+    }
+  ]
+}

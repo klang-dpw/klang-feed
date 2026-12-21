@@ -1,0 +1,14 @@
+{
+  "says": "A root that names klang-feed/2",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "refresh",
+      "expect": {
+        "refused": "newer"
+      }
+    }
+  ]
+}

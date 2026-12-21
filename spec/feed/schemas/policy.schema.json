@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "klang-feed/1: the policy",
+  "type": "object",
+  "required": [
+    "format",
+    "packages",
+    "withdrawn"
+  ],
+  "properties": {
+    "format": {
+      "const": "klang-policy/1"
+    },
+    "packages": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?/[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "offered",
+          "earlier",
+          "floor",
+          "since",
+          "byItself"
+        ],
+        "properties": {
+          "offered": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000,
+            "description": "The revision offered now; its manifest is in the catalog"
+          },
+          "earlier": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000000
+            },
+            "description": "Earlier revisions still good: for repair, going back and another Mac"
+          },
+          "floor": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000,
+            "description": "No revision below it is ever offered again"
+          },
+          "since": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$",
+            "description": "When the offered release was first offered"
+          },
+          "byItself": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "revision",
+                "from",
+                "for"
+              ],
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000000
+                },
+                "from": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000000
+                  },
+                  "description": "The revisions it was tried from"
+                },
+                "for": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The processors it was tried on: arm64, x86_64"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "withdrawn": {
+      "type": "array",
+      "description": "Kept for ever",
+      "items": {
+        "type": "object",
+        "required": [
+          "sha256",
+          "id",
+          "revision",
+          "say",
+          "at"
+        ],
+        "properties": {
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "id": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?/[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000000000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "say": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 600,
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f<>\\u2028\\u2029]+$"
+          },
+          "at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+          }
+        }
+      }
+    }
+  }
+}

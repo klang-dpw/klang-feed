@@ -1,0 +1,34 @@
+{
+  "says": ".DS_Store anywhere and Contents/CodeResources are left out: the same digest as plain",
+  "tree": {
+    "Contents/Info.plist": {
+      "file": "<plist/>"
+    },
+    "Contents/MacOS/Example Gate": {
+      "file": "machine code",
+      "x": true
+    },
+    "Contents/Resources/en.lproj/Strings.txt": {
+      "file": "Hello"
+    },
+    ".DS_Store": {
+      "file": "finder"
+    },
+    "Contents/Resources/.DS_Store": {
+      "file": "finder"
+    },
+    "Contents/CodeResources": {
+      "file": "a stapled ticket"
+    }
+  },
+  "lines": [
+    "D Contents",
+    "F Contents/Info.plist - 0269140040ae6b701ef751edba031273064d21fb7610528f930f391b6b2a2164",
+    "D Contents/MacOS",
+    "F Contents/MacOS/Example Gate x 5ace2a28c6f40875ef2baac027d8b91a2f65701271c7b43ecbd467664dca9ef0",
+    "D Contents/Resources",
+    "D Contents/Resources/en.lproj",
+    "F Contents/Resources/en.lproj/Strings.txt - 185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969"
+  ],
+  "digest": "4152c31c34c6246117a9d14cc83abe1d2a219265f45ec187827d4338828d48db"
+}

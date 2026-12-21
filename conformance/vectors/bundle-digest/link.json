@@ -1,0 +1,30 @@
+{
+  "says": "A symbolic link counts by what it holds",
+  "tree": {
+    "Contents/Info.plist": {
+      "file": "<plist/>"
+    },
+    "Contents/MacOS/Example Gate": {
+      "file": "machine code",
+      "x": true
+    },
+    "Contents/Resources/en.lproj/Strings.txt": {
+      "file": "Hello"
+    },
+    "Contents/Frameworks/Current": {
+      "link": "../MacOS/Example Gate"
+    }
+  },
+  "lines": [
+    "D Contents",
+    "D Contents/Frameworks",
+    "L Contents/Frameworks/Current ../MacOS/Example Gate",
+    "F Contents/Info.plist - 0269140040ae6b701ef751edba031273064d21fb7610528f930f391b6b2a2164",
+    "D Contents/MacOS",
+    "F Contents/MacOS/Example Gate x 5ace2a28c6f40875ef2baac027d8b91a2f65701271c7b43ecbd467664dca9ef0",
+    "D Contents/Resources",
+    "D Contents/Resources/en.lproj",
+    "F Contents/Resources/en.lproj/Strings.txt - 185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969"
+  ],
+  "digest": "c3918a19de6747a6bcfb015aedd6910517c8a9142fdf39608742a871bbe90c0e"
+}

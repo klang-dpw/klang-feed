@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "klang-feed/1: the bin index",
+  "type": "object",
+  "required": [
+    "format",
+    "plugins",
+    "bins"
+  ],
+  "properties": {
+    "format": {
+      "const": "klang-bins/1"
+    },
+    "plugins": {
+      "type": "object",
+      "required": [
+        "version",
+        "signed"
+      ],
+      "properties": {
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "signed": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "bins": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^bin-[0-9a-f]{1,4}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "version",
+          "signed"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "signed": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      },
+      "description": "Every bin: its version, and the SHA-256 of its signed body in canonical JSON"
+    }
+  }
+}

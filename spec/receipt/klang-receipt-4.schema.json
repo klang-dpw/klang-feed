@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "klang-receipt/4",
+  "type": "object",
+  "required": [
+    "format",
+    "from",
+    "name",
+    "maker",
+    "version",
+    "of",
+    "components",
+    "plugins",
+    "signing",
+    "installedAt",
+    "items"
+  ],
+  "properties": {
+    "format": {
+      "const": "klang-receipt/4"
+    },
+    "from": {
+      "type": "object",
+      "required": [
+        "feed",
+        "id",
+        "revision",
+        "digest",
+        "signedBy"
+      ],
+      "properties": {
+        "feed": {
+          "oneOf": [
+            {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                {
+                  "const": "klang"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "signedBy": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Z0-9]{10}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "name": {
+      "type": "string"
+    },
+    "maker": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "of": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      }
+    },
+    "components": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "format",
+          "nativeId"
+        ],
+        "properties": {
+          "format": {
+            "type": "string"
+          },
+          "nativeId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "plugins": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "signing": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "bundle",
+          "level",
+          "sealed",
+          "team",
+          "name"
+        ],
+        "properties": {
+          "bundle": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "sealed": {
+            "type": "boolean"
+          },
+          "team": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "installedAt": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "root",
+          "place",
+          "sha256"
+        ],
+        "properties": {
+          "root": {
+            "enum": [
+              "plugins",
+              "library"
+            ]
+          },
+          "place": {
+            "type": "string",
+            "minLength": 1,
+            "not": {
+              "pattern": "(^|/)(\\.{0,2})(/|$)"
+            }
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "wasHere": {
+            "const": true
+          }
+        }
+      }
+    },
+    "x-local": {
+      "type": "object"
+    }
+  }
+}

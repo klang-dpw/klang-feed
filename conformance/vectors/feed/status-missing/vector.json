@@ -1,0 +1,24 @@
+{
+  "says": "The status role signs no status/now.json: installing is refused, browsing is not",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "refresh",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/example-gate",
+      "revision": 1,
+      "expect": {
+        "refused": "status"
+      }
+    }
+  ]
+}

@@ -1,0 +1,152 @@
+[
+  {
+    "file": "describes.klang-package",
+    "says": "A package that only describes: no install, no media",
+    "digest": "acc852f21aa1dc44367d421cc3d37a66098560978c0b97b6725526a95585ab87",
+    "left": []
+  },
+  {
+    "file": "picture.klang-package",
+    "says": "One picture",
+    "digest": "1e78f35afc23d48589d0fec02aee530a08868c70e697d5455b3d96e230c8950f",
+    "left": []
+  },
+  {
+    "file": "ready-made.klang-package",
+    "says": "A ready-made way at its maker's address",
+    "digest": "1ffbb710e8d68ae329e8731dfffd650bdefcf6f867963cc2979990a5dc5c0467",
+    "left": []
+  },
+  {
+    "file": "carried.klang-package",
+    "says": "A ready-made file carried inside, with a permission",
+    "digest": "b8690687a946269f6653a912da82b22de1fb06aaea9190b34d7e55dd1ea6ef3c",
+    "left": []
+  },
+  {
+    "file": "source.klang-package",
+    "says": "A way to build from source",
+    "digest": "a82c9e2a09e1c83d18d1e4eb241bb6ebfb5fb2907a36b7bed65694728bdcf163",
+    "left": []
+  },
+  {
+    "file": "later-words.klang-package",
+    "says": "Words of a later writer: a field, a bundle format, a way, a media type, all left out and named",
+    "digest": "4bc5452fc5d17fdf5da048815a3b4f41460d5723a5caa22c39a507c4e0908839",
+    "left": [
+      "bundle:LV2",
+      "way:registry",
+      "media:audio/ogg"
+    ]
+  },
+  {
+    "file": "not-a-zip.klang-package",
+    "says": "Not a ZIP",
+    "refused": "not-a-package"
+  },
+  {
+    "file": "no-manifest-first.klang-package",
+    "says": "The first entry isn't manifest.json",
+    "refused": "not-a-package"
+  },
+  {
+    "file": "newer.klang-package",
+    "says": "klang-package/2",
+    "refused": "newer"
+  },
+  {
+    "file": "no-format.klang-package",
+    "says": "No format",
+    "refused": "not-a-package"
+  },
+  {
+    "file": "compressed.klang-package",
+    "says": "An entry marked compressed",
+    "refused": "layout"
+  },
+  {
+    "file": "dated.klang-package",
+    "says": "An entry with a time",
+    "refused": "layout"
+  },
+  {
+    "file": "trailing.klang-package",
+    "says": "Bytes after the end record",
+    "refused": "layout"
+  },
+  {
+    "file": "out-of-order.klang-package",
+    "says": "Entries not in order",
+    "refused": "layout"
+  },
+  {
+    "file": "not-canonical.klang-package",
+    "says": "A manifest not written canonically",
+    "refused": "manifest"
+  },
+  {
+    "file": "missing-field.klang-package",
+    "says": "A required field missing",
+    "refused": "manifest"
+  },
+  {
+    "file": "markup.klang-package",
+    "says": "Markup in text",
+    "refused": "manifest"
+  },
+  {
+    "file": "port.klang-package",
+    "says": "An address with a port",
+    "refused": "manifest"
+  },
+  {
+    "file": "install-no-release.klang-package",
+    "says": "A way to install without a release",
+    "refused": "manifest"
+  },
+  {
+    "file": "native-id-twice.klang-package",
+    "says": "A native ID named twice",
+    "refused": "manifest"
+  },
+  {
+    "file": "team-ad-hoc.klang-package",
+    "says": "A team on an ad hoc signature",
+    "refused": "manifest"
+  },
+  {
+    "file": "path-escapes.klang-package",
+    "says": "A path that leads out of its folder",
+    "refused": "manifest"
+  },
+  {
+    "file": "unnamed-entry.klang-package",
+    "says": "An entry the manifest doesn't name",
+    "refused": "unnamed"
+  },
+  {
+    "file": "missing-picture.klang-package",
+    "says": "A picture the manifest names isn't there",
+    "refused": "missing"
+  },
+  {
+    "file": "picture-changed.klang-package",
+    "says": "A picture whose bytes aren't its digest",
+    "refused": "digest"
+  },
+  {
+    "file": "picture-size.klang-package",
+    "says": "A picture other than the size its manifest states",
+    "refused": "digest"
+  },
+  {
+    "file": "carried-no-permission.klang-package",
+    "says": "A ready-made file carried by a way with no permission",
+    "refused": "permission"
+  },
+  {
+    "file": "manifest-too-large.klang-package",
+    "says": "A manifest over 64 KiB",
+    "refused": "too-large"
+  }
+]

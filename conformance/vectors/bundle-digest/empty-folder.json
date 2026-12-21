@@ -1,0 +1,29 @@
+{
+  "says": "An empty folder counts",
+  "tree": {
+    "Contents/Info.plist": {
+      "file": "<plist/>"
+    },
+    "Contents/MacOS/Example Gate": {
+      "file": "machine code",
+      "x": true
+    },
+    "Contents/Resources/en.lproj/Strings.txt": {
+      "file": "Hello"
+    },
+    "Contents/PlugIns": {
+      "folder": true
+    }
+  },
+  "lines": [
+    "D Contents",
+    "F Contents/Info.plist - 0269140040ae6b701ef751edba031273064d21fb7610528f930f391b6b2a2164",
+    "D Contents/MacOS",
+    "F Contents/MacOS/Example Gate x 5ace2a28c6f40875ef2baac027d8b91a2f65701271c7b43ecbd467664dca9ef0",
+    "D Contents/PlugIns",
+    "D Contents/Resources",
+    "D Contents/Resources/en.lproj",
+    "F Contents/Resources/en.lproj/Strings.txt - 185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969"
+  ],
+  "digest": "0775def6c453e4a9a8a32a5466879dde4f78a7b94e83145c1ba5eb373eebc87e"
+}

@@ -1,0 +1,33 @@
+{
+  "says": "Root and a new approval replace the online key; a timestamp by the old one is refused",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "refresh",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "serve": "s2",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/example-gate",
+      "revision": 1,
+      "expect": {
+        "ok": true,
+        "sha256": "430f0bc59f507f63dfa22263025ba9dd4271e949e827f3ea7fd6993d27ec90dd"
+      }
+    },
+    {
+      "serve": "s3",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "refresh",
+      "expect": {
+        "refused": "signature"
+      }
+    }
+  ]
+}

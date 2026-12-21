@@ -1,0 +1,25 @@
+{
+  "says": "A reader holds a bin; the approval withdraws a revision from it; the online snapshot keeps naming the old bin",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "lookup",
+      "path": "packages/example-audio/example-eq/3.klang-package",
+      "expect": {
+        "found": true,
+        "sha256": "d6bc9f19b237e4a904aac19c783fd12728fe802100317d5df67b322dd36f67ba"
+      }
+    },
+    {
+      "serve": "s2",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "lookup",
+      "path": "packages/example-audio/example-eq/3.klang-package",
+      "expect": {
+        "refused": "bins"
+      }
+    }
+  ]
+}

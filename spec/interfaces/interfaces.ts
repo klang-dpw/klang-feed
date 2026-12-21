@@ -1,0 +1,81 @@
+/**
+ * The seams of klang-feed/1, as TypeScript declarations (README.md says what each promises). Implementations in other
+ * languages keep the same operations and promises. Nothing here names a host, a product or a place on disk.
+ */
+
+/** A feed's identity: the SHA-256 of its 1.root.json, in hex, or a word a reader ships with (Klang's: `klang`). */
+export type FeedId = string;
+
+/** Where a feed's files are read from. Every source is equally untrusted: the signatures decide. */
+export interface FeedSource {
+  /**
+   * A small file, whole, by its path below the feed's address (`metadata/timestamp.json`, `targets/catalog/<d>.1.json`).
+   * `etag`: what the reader has; answers `unchanged` when that is current. `most`: refuse past this many bytes, before
+   * holding them. `missing` only for a file that isn't there; any other failure throws.
+   */
+  get(
+    path: string,
+    o: { etag?: string; most: number; signal: AbortSignal },
+  ): Promise<{ bytes: Uint8Array; etag: string | null } | 'unchanged' | 'missing'>;
+  /** A large file as a stream, from byte `from` on, so a download resumes and is never held whole. */
+  stream(
+    path: string,
+    o: { from?: number; signal: AbortSignal },
+  ): Promise<ReadableStream<Uint8Array> | 'missing'>;
+}
+
+/** Where a feed's files are written, by whoever publishes it. */
+export interface FeedStore {
+  /** A target under its digest (`targets/<folder>/<digest>.<name>`); storing it twice changes nothing. */
+  put(path: string, bytes: Uint8Array | ReadableStream<Uint8Array>, sha256: string): Promise<void>;
+  /** The new metadata files, made visible together and after every target they name: never a mix of two feeds. */
+  commit(metadata: ReadonlyMap<string, Uint8Array>): Promise<void>;
+  /** What is stored, to check it and to clear what no kept metadata names. */
+  list(): AsyncIterable<{ path: string; sha256: string | null }>;
+}
+
+/** A role's file as it was accepted: its name (`timestamp`, `bin-3a`) and exact bytes. */
+export interface TrustedFile {
+  readonly role: string;
+  readonly bytes: Uint8Array;
+}
+
+/**
+ * What a reader keeps per feed: the root it trusts and the newest metadata it accepted, so nothing older is believed
+ * again. One refresh at a time holds a feed's store.
+ */
+export interface TrustStore {
+  /** The accepted files of a feed, or null for a feed never read. */
+  load(feed: FeedId): Promise<ReadonlyMap<string, TrustedFile> | null>;
+  /** Replaces what is kept of a feed with these files, all at once. */
+  save(feed: FeedId, files: ReadonlyMap<string, TrustedFile>): Promise<void>;
+  /** Holds the feed's store for one refresh; the returned function lets go. */
+  hold(feed: FeedId, signal: AbortSignal): Promise<() => void>;
+}
+
+/** One finding of a check, as klang-report/1 writes it. */
+export interface Finding {
+  readonly check: string;
+  readonly about: string | null;
+  readonly outcome: 'passes' | 'notes' | 'warns' | 'stops' | 'not-run';
+  readonly expected: string | null;
+  readonly found: string | null;
+}
+
+/** What a check may use: the package, the last report's findings, and ways to look outside that a feed provides. */
+export interface CheckContext {
+  readonly manifest: unknown;
+  readonly digest: string;
+  readonly before: readonly Finding[];
+  readonly fetch: (url: string, o: { method: 'HEAD' | 'GET'; signal: AbortSignal }) => Promise<Response>;
+  readonly signal: AbortSignal;
+}
+
+/** A validation check: reads what a package states, and answers findings. It runs nothing from the package. */
+export interface Check {
+  /** `<family>.<name>`. */
+  readonly name: string;
+  /** 1 form, 2 links, 3 files, 4 contents, 5 it works, 6 rights. */
+  readonly level: 1 | 2 | 3 | 4 | 5 | 6;
+  run(context: CheckContext): Promise<readonly Finding[]>;
+}

@@ -1,0 +1,40 @@
+{
+  "says": "Names sort by UTF-16 code units: capitals before small letters, digits before both",
+  "tree": {
+    "Contents/Info.plist": {
+      "file": "<plist/>"
+    },
+    "Contents/MacOS/Example Gate": {
+      "file": "machine code",
+      "x": true
+    },
+    "Contents/Resources/en.lproj/Strings.txt": {
+      "file": "Hello"
+    },
+    "Contents/Resources/b": {
+      "file": "1"
+    },
+    "Contents/Resources/B": {
+      "file": "2"
+    },
+    "Contents/Resources/9": {
+      "file": "3"
+    },
+    "Contents/Resources/é": {
+      "file": "4"
+    }
+  },
+  "lines": [
+    "D Contents",
+    "F Contents/Info.plist - 0269140040ae6b701ef751edba031273064d21fb7610528f930f391b6b2a2164",
+    "D Contents/MacOS",
+    "F Contents/MacOS/Example Gate x 5ace2a28c6f40875ef2baac027d8b91a2f65701271c7b43ecbd467664dca9ef0",
+    "D Contents/Resources",
+    "F Contents/Resources/9 - 4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+    "F Contents/Resources/b - d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+    "D Contents/Resources/en.lproj",
+    "F Contents/Resources/en.lproj/Strings.txt - 185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969",
+    "F Contents/Resources/é - 4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a"
+  ],
+  "digest": "a10ae40ee2299434b0e77c799ed612b5f199dca223961b196bca8b7da4055bd1"
+}

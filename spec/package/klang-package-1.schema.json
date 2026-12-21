@@ -1,0 +1,1054 @@
+{
+  "title": "The manifest of a .klang-package, version 1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "klang-package/1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?\\/[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000000
+    },
+    "product": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 180,
+          "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+        },
+        "maker": {
+          "type": "string",
+          "maxLength": 180,
+          "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+        },
+        "tagline": {
+          "type": "string",
+          "maxLength": 140,
+          "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 600,
+          "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 8000,
+          "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d]|\\n)+$"
+        },
+        "features": {
+          "minItems": 0,
+          "maxItems": 16,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 320,
+            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+          }
+        },
+        "categories": {
+          "minItems": 0,
+          "maxItems": 16,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 100,
+            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+          }
+        },
+        "notes": {
+          "minItems": 0,
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 320,
+            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "maker",
+        "tagline",
+        "summary",
+        "description",
+        "features",
+        "categories",
+        "notes"
+      ],
+      "additionalProperties": false
+    },
+    "links": {
+      "type": "object",
+      "properties": {
+        "website": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "manual": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "website",
+        "manual",
+        "source"
+      ],
+      "additionalProperties": false
+    },
+    "licence": {
+      "type": "object",
+      "properties": {
+        "plugin": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 180,
+              "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 180,
+              "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "texts": {
+          "minItems": 0,
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+          }
+        },
+        "mustAccept": {
+          "type": "boolean"
+        },
+        "copyright": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 320,
+              "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "thirdParty": {
+          "minItems": 0,
+          "maxItems": 16,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 320,
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              },
+              "licence": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 180,
+                    "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "licence"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "plugin",
+        "source",
+        "texts",
+        "mustAccept",
+        "copyright",
+        "thirdParty"
+      ],
+      "additionalProperties": false
+    },
+    "media": {
+      "minItems": 0,
+      "maxItems": 12,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4194304
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "image/webp"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "interface",
+              "artwork"
+            ]
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8192
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8192
+          },
+          "alt": {
+            "type": "string",
+            "maxLength": 320,
+            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+          },
+          "credit": {
+            "type": "string",
+            "maxLength": 180,
+            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+          }
+        },
+        "required": [
+          "sha256",
+          "bytes",
+          "type",
+          "role",
+          "width",
+          "height",
+          "alt",
+          "credit"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "release": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "version": {
+              "type": "string",
+              "maxLength": 40,
+              "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+            },
+            "tag": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 180,
+                  "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "publishedAt": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "notes": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 8000,
+                  "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d]|\\n)+$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "askFirst": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 320,
+                  "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "alsoOffers": {
+              "minItems": 0,
+              "maxItems": 16,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              }
+            }
+          },
+          "required": [
+            "version",
+            "tag",
+            "publishedAt",
+            "notes",
+            "askFirst",
+            "alsoOffers"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "contents": {
+      "type": "object",
+      "properties": {
+        "plugins": {
+          "minItems": 1,
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 180,
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              },
+              "kind": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "effect",
+                      "instrument",
+                      "midi"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "kind"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "bundles": {
+          "minItems": 0,
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[\\p{L}\\p{N}][^/\\\\:<>\\u2028\\u2029\\p{C}]{0,120}\\.(?:component|vst3|clap)$"
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "AU",
+                  "VST3",
+                  "CLAP"
+                ]
+              },
+              "minimumMacos": {
+                "type": "string",
+                "pattern": "^\\d{1,6}(\\.\\d{1,6}){0,2}$"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4000000000
+              },
+              "reportedVersion": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 180,
+                    "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "components": {
+                "minItems": 1,
+                "maxItems": 128,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "nativeId": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 180,
+                      "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                    },
+                    "plugin": {
+                      "type": "string",
+                      "maxLength": 180,
+                      "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                    }
+                  },
+                  "required": [
+                    "nativeId",
+                    "name",
+                    "plugin"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "name",
+              "format",
+              "minimumMacos",
+              "bytes",
+              "reportedVersion",
+              "components"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "data": {
+          "minItems": 0,
+          "maxItems": 16,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "to": {
+                "type": "string",
+                "maxLength": 512,
+                "allOf": [
+                  {
+                    "pattern": "^(?!.*(?:^|\\/)\\.{0,2}(?:\\/|$))[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]+$"
+                  },
+                  {
+                    "pattern": "^(?:Application Support|Audio\\/Presets)\\/"
+                  }
+                ]
+              },
+              "purpose": {
+                "type": "string",
+                "maxLength": 320,
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              }
+            },
+            "required": [
+              "to",
+              "purpose"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "plugins",
+        "bundles",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "install": {
+      "minItems": 0,
+      "maxItems": 8,
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "how": {
+                "type": "string",
+                "const": "ready-made"
+              },
+              "requires": {
+                "minItems": 0,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 40,
+                  "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                }
+              },
+              "gives": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "AU",
+                    "VST3",
+                    "CLAP"
+                  ]
+                }
+              },
+              "data": {
+                "minItems": 0,
+                "maxItems": 16,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^(?!.*(?:^|\\/)\\.{0,2}(?:\\/|$))[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]+$"
+                    },
+                    "to": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "allOf": [
+                        {
+                          "pattern": "^(?!.*(?:^|\\/)\\.{0,2}(?:\\/|$))[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]+$"
+                        },
+                        {
+                          "pattern": "^(?:Application Support|Audio\\/Presets)\\/"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "files": {
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "for": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "arm64",
+                          "x86_64"
+                        ]
+                      }
+                    },
+                    "archive": {
+                      "type": "string",
+                      "enum": [
+                        "zip",
+                        "dmg",
+                        "pkg"
+                      ]
+                    },
+                    "bytes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2000000000
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "url": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 2048,
+                          "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "for",
+                    "archive",
+                    "bytes",
+                    "sha256",
+                    "url"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "signing": {
+                "minItems": 0,
+                "maxItems": 64,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "bundle": {
+                      "type": "string"
+                    },
+                    "for": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "arm64",
+                          "x86_64"
+                        ]
+                      }
+                    },
+                    "level": {
+                      "type": "string",
+                      "enum": [
+                        "notarized",
+                        "developer-id",
+                        "ad-hoc",
+                        "none"
+                      ]
+                    },
+                    "sealed": {
+                      "type": "boolean"
+                    },
+                    "team": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[A-Z0-9]{10}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "bundle",
+                    "for",
+                    "level",
+                    "sealed",
+                    "team"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "permission": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "basis": {
+                        "type": "string",
+                        "enum": [
+                          "licence",
+                          "agreement",
+                          "own"
+                        ]
+                      },
+                      "reference": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 320,
+                            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "source": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "sha256": {
+                                "type": "string",
+                                "pattern": "^[a-f0-9]{64}$"
+                              },
+                              "bytes": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2000000000
+                              },
+                              "archive": {
+                                "type": "string",
+                                "const": "zip"
+                              }
+                            },
+                            "required": [
+                              "sha256",
+                              "bytes",
+                              "archive"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "basis",
+                      "reference",
+                      "source"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "how",
+              "data",
+              "files",
+              "signing",
+              "permission"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "how": {
+                "type": "string",
+                "const": "source"
+              },
+              "requires": {
+                "minItems": 0,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 40,
+                  "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                }
+              },
+              "gives": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "AU",
+                    "VST3",
+                    "CLAP"
+                  ]
+                }
+              },
+              "data": {
+                "minItems": 0,
+                "maxItems": 16,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^(?!.*(?:^|\\/)\\.{0,2}(?:\\/|$))[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]+$"
+                    },
+                    "to": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "allOf": [
+                        {
+                          "pattern": "^(?!.*(?:^|\\/)\\.{0,2}(?:\\/|$))[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]+$"
+                        },
+                        {
+                          "pattern": "^(?:Application Support|Audio\\/Presets)\\/"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "repository": {
+                "type": "string",
+                "maxLength": 2048,
+                "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+              },
+              "commit": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{40}([a-f0-9]{24})?$"
+              },
+              "recipe": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "system": {
+                        "type": "string",
+                        "const": "klang"
+                      },
+                      "buildKit": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:+-]{0,79}$"
+                      }
+                    },
+                    "required": [
+                      "system",
+                      "buildKit"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "system": {
+                        "type": "string",
+                        "const": "cmake"
+                      },
+                      "minimum": {
+                        "type": "string",
+                        "pattern": "^\\d{1,6}(\\.\\d{1,6}){0,2}$"
+                      },
+                      "options": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:+-]{0,79}$"
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "maxLength": 200,
+                          "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                        }
+                      },
+                      "targets": {
+                        "minItems": 1,
+                        "maxItems": 16,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:+-]{0,79}$"
+                        }
+                      }
+                    },
+                    "required": [
+                      "system",
+                      "minimum",
+                      "options",
+                      "targets"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "how",
+              "data",
+              "repository",
+              "commit",
+              "recipe"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "updates": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "repository": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+            },
+            "tagPrefix": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 180,
+                  "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rolling": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "repository",
+            "tagPrefix",
+            "rolling"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "provenance": {
+      "type": "object",
+      "properties": {
+        "origin": {
+          "type": "string",
+          "enum": [
+            "human",
+            "ai-assisted",
+            "unknown"
+          ]
+        },
+        "madeWith": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 180,
+              "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+            },
+            "version": {
+              "type": "string",
+              "maxLength": 180,
+              "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+            }
+          },
+          "required": [
+            "name",
+            "version"
+          ],
+          "additionalProperties": false
+        },
+        "sources": {
+          "minItems": 0,
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 320,
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 2048,
+                "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+              }
+            },
+            "required": [
+              "title",
+              "url"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "origin",
+        "madeWith",
+        "sources"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "format",
+    "id",
+    "revision",
+    "product",
+    "links",
+    "licence",
+    "media",
+    "release",
+    "contents",
+    "install",
+    "updates",
+    "provenance"
+  ],
+  "additionalProperties": false
+}

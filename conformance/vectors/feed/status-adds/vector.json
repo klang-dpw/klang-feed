@@ -1,0 +1,24 @@
+{
+  "says": "The status role signs a package, a picture and status/other.json: none is found",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "lookup",
+      "path": "packages/evil/x/1.klang-package",
+      "expect": {
+        "found": false
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "lookup",
+      "path": "media/example-audio/example-gate/evil.webp",
+      "expect": {
+        "found": false
+      }
+    }
+  ]
+}

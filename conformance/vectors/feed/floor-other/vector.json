@@ -1,0 +1,17 @@
+{
+  "says": "A fresh reader served another approval at the floor's version",
+  "floor": {
+    "version": 1,
+    "signed": "5d88afc883dc9bcdbc6fcf4af7cc9fac3dee2237c28011ef987628618a1c1602"
+  },
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "refresh",
+      "expect": {
+        "refused": "floor"
+      }
+    }
+  ]
+}

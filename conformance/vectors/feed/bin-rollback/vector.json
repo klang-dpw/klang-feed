@@ -1,0 +1,25 @@
+{
+  "says": "The online snapshot names an older bin than the reader trusts",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/example-eq",
+      "revision": 4,
+      "expect": {
+        "ok": true,
+        "sha256": "cc51da18972523d16ea4922f015f364b31ba10f0b3650a53381cf380f65f4b4b"
+      }
+    },
+    {
+      "serve": "s2",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "refresh",
+      "expect": {
+        "refused": "version"
+      }
+    }
+  ]
+}

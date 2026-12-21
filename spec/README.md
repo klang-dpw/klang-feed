@@ -1,0 +1,43 @@
+# The specifications
+
+| Specification | Says | Version |
+| --- | --- | --- |
+| [The package](package/klang-package-1.md) | What a `.klang-package` file is: one plugin, what it places on a Mac, and the ways to install it | `klang-package/1` |
+| [The feed](feed/klang-feed-1.md) | Signed metadata and files at an address that offer packages, on The Update Framework | `klang-feed/1` |
+| [The report](report/klang-report-1.md) | What a validation of a package found, and the interface a check implements | `klang-report/1` |
+| [The receipt](receipt/klang-receipt-4.md) | What a Mac records of what it placed, the bundle digest, and what may be taken from an archive | `klang-receipt/4` |
+| [The interfaces](interfaces/README.md) | `FeedSource`, `FeedStore`, `TrustStore`, `Check`: the seams between a feed and its transport, storage and trust | with the feed |
+| [The policy](policy.md) | How a specification gets a version, how one is deprecated and ended | — |
+
+## Conventions
+
+- **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT** and **MAY** are used as [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119)
+  and [RFC 8174](https://www.rfc-editor.org/rfc/rfc8174) say, when in capitals.
+- A **reader** reads a file or feed; a **writer** makes one. A **conforming reader** gives the answer every
+  [conformance vector](../conformance/README.md) states.
+- **Canonical JSON** is [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) (JCS), UTF-8, with these further limits:
+  values nest at most 32 deep, no string holds an unpaired surrogate, and no object has a member named `__proto__`.
+  Members are ordered by UTF-16 code units, as RFC 8785 says.
+- A **digest** is SHA-256, written as 64 lowercase hexadecimal characters.
+- A **day** is `YYYY-MM-DD`; a **time** is RFC 3339 in UTC with a `Z` and no fractions (`2026-12-21T09:30:00Z`).
+- An **id** is `<publisher>/<plugin>`, each part 1 to 64 of `a-z`, `0-9` and `-`, beginning and ending with a letter or
+  digit.
+- **Plain text** has no control characters (Unicode `Cc`), no format characters (`Cf`) except the zero-width joiner
+  and non-joiner, no unpaired surrogates, no line or paragraph separators, and no `<` or `>`. **Prose** is plain text
+  that may also hold line feeds.
+- Examples use made-up makers and plugins, and the domain `example.org`.
+
+## The layers
+
+```
+  what a plugin is          klang-package/1     a file, with its schema
+  what a feed offers        klang-feed/1        signed metadata and files at an address
+  what was found of it      klang-report/1      a validation report: evidence, never trust
+  where bytes come from     FeedSource          https, a folder
+  where bytes are put       FeedStore           a folder, a static site's branch, object storage
+  what a Mac believes       TrustStore          per feed: its root and the newest metadata it saw
+  what was placed           klang-receipt/4     one per plugin, naming its feed and package
+```
+
+**Each layer has a version of its own and changes alone.** A new feed version needs no new package format, a new
+source needs neither, and a reader keeps reading what it knows of a newer minor change ([policy](policy.md)).

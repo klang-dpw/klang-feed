@@ -1,0 +1,99 @@
+# `klang-receipt/4`: what was placed, and the bundle digest
+
+**Draft of 21 December 2026.** Schema: [klang-receipt-4.schema.json](klang-receipt-4.schema.json). Conformance:
+[../../conformance/bundle-digest/](../../conformance/README.md#bundle-digests).
+
+When an installer places a plugin from a package, it writes one receipt for it. The receipt is the only ground for
+taking anything away again, and **what `klang-verify` reads to check a Mac**: every placed item, by digest, against the
+package and the feed it came from. So its form, the bundle digest, and what may be taken from an archive are public.
+
+Version 4 follows Klang's version 3: the bundle digest now leaves out a stapled ticket, and `from` names a feed by its
+identity.
+
+## 1 · The receipt
+
+```json
+{ "format": "klang-receipt/4",
+  "from": { "feed": "<feed identity, or klang, or null>", "id": "example-audio/example-gate", "revision": 4,
+            "digest": "<package digest>", "signedBy": null },
+  "name": "Example Gate", "maker": "Example Audio", "version": "1.2.0",
+  "of": ["<digest of each file it was placed from>"],
+  "components": [{ "format": "VST3", "nativeId": "abcdef019182faeb54696c7267743132" }],
+  "plugins": { "VST3:abcdef019182faeb54696c7267743132": "Example Gate" },
+  "signing": [{ "bundle": "Example Gate.vst3", "level": "notarized", "sealed": true, "team": "ABCDE12345", "name": null }],
+  "installedAt": "2026-12-21T09:30:00Z",
+  "items": [
+    { "root": "plugins", "place": "VST3/Example Gate.vst3", "sha256": "<bundle digest>" },
+    { "root": "library", "place": "Audio/Presets/Example Audio/Gate/Warm.vstpreset", "sha256": "<file digest>" }
+  ],
+  "x-local": {} }
+```
+
+| Field | Says |
+| --- | --- |
+| `from.feed` | The feed's identity ([klang-feed/1 §1.3](../feed/klang-feed-1.md#13--the-feeds-name-and-identity)); `klang` for Klang's public feed; null for a file a person sent |
+| `from.id`, `from.revision`, `from.digest` | The package, by id, revision and manifest digest. In a sent file the id is the sender's claim |
+| `from.signedBy` | The team of the maker's signature on the package (`klang-signature/1`), or null |
+| `name`, `maker`, `version` | As the package said, to show |
+| `of` | The digests of the files the items were taken from |
+| `components` | What a host knows the plugin by: `{ format, nativeId }`, the native ID written as the package writes it |
+| `plugins` | Which of the package's plugins each component is, by `<format>:<nativeId>` |
+| `signing` | How each bundle's code was found signed on this Mac; `name` is whose Developer ID it is, where the installer looked |
+| `installedAt` | A time |
+| `items` | Everything placed: `root` is `plugins` (the person's `Library/Audio/Plug-Ins`) or `library` (the person's `Library`); `place` a path below it with no empty, `.` or `..` part; `sha256` the bundle digest of a bundle (§2), the SHA-256 of a file; `wasHere: true` where the same item lay there before the installer came |
+| `x-local` | The installer's own record (kept versions, the person's choices); no part of this specification, ignored by verifiers |
+
+## 2 · The bundle digest, version 1
+
+A bundle is a folder. Its digest is the SHA-256 of a text built by walking the folder:
+
+1. List each folder's entries, leave out every entry named `.DS_Store`, and leave out `Contents/CodeResources` at
+   the bundle's top (where a stapled notarization ticket is written: stapling changes no code). Sort the names by
+   UTF-16 code units.
+2. For each entry in that order, with `path` the path from the bundle's top joined by `/`, written in UTF-8 exactly as
+   the disk gives the name:
+   - a symbolic link: the line `L <path> <target>`, `target` as the link holds it;
+   - a folder: the line `D <path>`, then its entries, recursively;
+   - a file: the line `F <path> <x> <sha256>`, `x` is `x` if any execute bit is set and `-` otherwise, `sha256` the
+     file's digest.
+   Each line ends with a line feed (`0x0A`).
+3. The digest is the SHA-256 of the lines in order.
+
+Nothing else counts: not times, owners, other permission bits, extended attributes (the quarantine mark among them),
+or resource forks. So the same bundle has the same digest on every Mac, before and after macOS has looked at it.
+
+## 3 · What may be taken from an archive
+
+An installer, and `klang-verify` making the same digests, takes the bundles and data folders a way names from its
+files like this:
+
+- **ZIP**: extracted with the platform's archive tool (`ditto -x -k`). **Disk image**: attached read-only, unbrowsed,
+  with nothing opened by itself, and its top-level entries copied except those beginning with `.` and links; one that
+  asks for a licence is opened only where the package says `mustAccept` and the person said yes. **Installer package**:
+  expanded (`pkgutil --expand-full`), **never installed**: no script in it runs. An archive found inside is opened the
+  same way, at most two levels deep.
+- **A bundle is found by its name**: a folder of that name anywhere in the opened files, not inside another bundle.
+  Found more than once, all copies must have the same bundle digest, else the way fails.
+- **A link inside a bundle must be relative and end inside the bundle**; one that leads out of it, or nowhere, fails
+  the way.
+- **A data folder** is the folder whose path ends with the way's `from`, found once (or as equal copies); its regular
+  files are placed below `to`, each by its own digest, leaving out `.DS_Store`.
+- Nothing else is taken. Nothing an archive says about where it wants to go is followed.
+
+## 4 · Checking a Mac
+
+`klang-verify` reads the receipts, and for each:
+
+1. computes again the digest of every item where it lies, and reports any that differ or are gone;
+2. reads the feed named in `from.feed` (as a conforming reader of [klang-feed/1](../feed/klang-feed-1.md)) and finds
+   the package `from.id` at `from.revision` with digest `from.digest`, among the offered or earlier revisions, and
+   whether it or any file in `of` is withdrawn;
+3. fetches the files the package names (checked by digest), takes their contents as §3 says, and checks that each
+   item's digest is one the package's files give for that place.
+
+A receipt from a sent file (`from.feed` null) is checked by steps 1 and 3 against the package, if the person still has
+it.
+
+## History
+
+- 2026-12-21: first draft, from Klang's receipt version 3.

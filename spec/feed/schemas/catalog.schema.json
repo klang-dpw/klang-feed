@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "klang-feed/1: a part of the catalog",
+  "type": "object",
+  "required": [
+    "format",
+    "part",
+    "packages"
+  ],
+  "properties": {
+    "format": {
+      "const": "klang-catalog/1"
+    },
+    "part": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "packages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "digest",
+          "manifest"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "The SHA-256 of the manifest written as canonical JSON: the package's digest"
+          },
+          "manifest": {
+            "type": "object",
+            "description": "A klang-package manifest (../../package/klang-package-1.schema.json), the revision offered"
+          }
+        }
+      }
+    }
+  }
+}

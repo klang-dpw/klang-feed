@@ -1,0 +1,61 @@
+// Runs readers against the conformance vectors and prints PASS or FAIL per vector.
+//   node conformance/run.mjs [feed|package|bundle] [--package-reader <module>]
+// A reader is a module: feed readers export open({ trust, root, floor }) -> { step(...) }; package readers export
+// read(bytes) -> { ok, digest, left } | { refused }; bundle readers export digest(folder) -> hex.
+import { deepStrictEqual } from 'node:assert/strict';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const VECTORS = join(import.meta.dirname, 'vectors');
+const args = process.argv.slice(2);
+const only = args.find((a) => !a.startsWith('--') && !args[args.indexOf(a) - 1]?.startsWith('--'));
+const option = (name, fallback) => { const i = args.indexOf(name); return i >= 0 ? resolve(args[i + 1]) : fallback; };
+let failed = 0, passed = 0;
+const report = (name, problem) => { if (problem) { failed++; console.log(`FAIL  ${name}  — ${problem}`); } else { passed++; console.log(`PASS  ${name}`); } };
+
+if (!only || only === 'feed') {
+  const reader = await import(pathToFileURL(option('--feed-reader', join(import.meta.dirname, 'readers', 'feed.mjs'))).href);
+  for (const name of readdirSync(join(VECTORS, 'feed')).sort()) {
+    const dir = join(VECTORS, 'feed', name);
+    const vector = JSON.parse(readFileSync(join(dir, 'vector.json'), 'utf8'));
+    const trust = mkdtempSync(join(tmpdir(), 'klang-feed-trust-'));
+    const r = reader.open({ trust, root: readFileSync(join(dir, 'root.json')), floor: vector.floor });
+    let problem = null;
+    for (const [i, s] of vector.steps.entries()) {
+      const got = await r.step({ served: join(dir, s.serve), now: Date.parse(s.at), action: s.action, path: s.path, id: s.id, revision: s.revision });
+      try { deepStrictEqual(got, s.expect); } catch { problem = `step ${i + 1} (${s.action} on ${s.serve}): expected ${JSON.stringify(s.expect)}, got ${JSON.stringify(got)}`; break; }
+    }
+    rmSync(trust, { recursive: true, force: true });
+    report(`feed/${name}: ${vector.says}`, problem);
+  }
+}
+
+if ((!only || only === 'package') && existsSync(join(VECTORS, 'package'))) {
+  const reader = await import(pathToFileURL(option('--package-reader', join(import.meta.dirname, 'readers', 'package-klang.mjs'))).href);
+  const answers = JSON.parse(readFileSync(join(VECTORS, 'package', 'answers.json'), 'utf8'));
+  for (const a of answers) {
+    const got = await reader.read(readFileSync(join(VECTORS, 'package', a.file)));
+    const want = a.refused ? { refused: a.refused } : { ok: true, digest: a.digest, left: a.left ?? [] };
+    let problem = null;
+    try { deepStrictEqual(got, want); } catch { problem = `expected ${JSON.stringify(want)}, got ${JSON.stringify(got)}`; }
+    report(`package/${a.file}: ${a.says}`, problem);
+  }
+}
+
+if ((!only || only === 'bundle') && existsSync(join(VECTORS, 'bundle-digest'))) {
+  const reader = await import(pathToFileURL(option('--bundle-reader', join(import.meta.dirname, 'readers', 'bundle-digest.mjs'))).href);
+  const make = await import(pathToFileURL(join(import.meta.dirname, 'make', 'trees.mjs')).href);
+  for (const name of readdirSync(join(VECTORS, 'bundle-digest')).sort()) {
+    const vector = JSON.parse(readFileSync(join(VECTORS, 'bundle-digest', name), 'utf8'));
+    const at = mkdtempSync(join(tmpdir(), 'klang-bundle-'));
+    const folder = make.plant(at, vector.tree);
+    const got = await reader.digest(folder);
+    rmSync(at, { recursive: true, force: true });
+    report(`bundle-digest/${name}: ${vector.says}`, got === vector.digest ? null : `expected ${vector.digest}, got ${got}`);
+  }
+}
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exitCode = failed ? 1 : 0;
