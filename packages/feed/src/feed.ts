@@ -129,12 +129,18 @@ export interface Feed {
   read<T>(work: (view: View) => Promise<T>, signal?: AbortSignal): Promise<T>;
 }
 
+type Known = Map<string, { readonly sha256: string; readonly bytes: Uint8Array }>;
 type Remembered = Trusted['remembered'];
 const nothing = (approval: number): Remembered => ({ approval, withdrawn: [], unfit: [] });
 
 export function openFeed(o: FeedOptions): Feed {
   const id = feedId(o.root);
   const clock = o.clock ?? Date.now;
+  /**
+   * The approval's documents and the status as last read, by path: named by their digest, so what is the same is not
+   * fetched again. An hourly look at a feed that says nothing new takes its timestamp alone.
+   */
+  const known: Known = new Map();
   return {
     id,
     async read(work, signal = new AbortController().signal) {
@@ -161,7 +167,7 @@ export function openFeed(o: FeedOptions): Feed {
         };
         const held = { open: true };
         try {
-          const view = await refreshed(session, memory, id, { ...o, clock }, signal);
+          const view = await refreshed(session, memory, id, { ...o, clock, known }, signal);
           // Before a long install begins, which may be stopped halfway: what the status took away is known by then.
           await keep();
           const open = whileOpen(view, held);
@@ -202,7 +208,7 @@ async function refreshed(
   session: Session,
   memory: { remembered: Remembered },
   id: FeedId,
-  o: FeedOptions & { clock: () => number },
+  o: FeedOptions & { clock: () => number; known: Known },
   signal: AbortSignal,
 ): Promise<View> {
   const approval = await session.refresh();
@@ -215,17 +221,22 @@ async function refreshed(
     throw new FeedProblem('floor', 'It is older than what this was made with.');
   checkApproval(approval);
   const signs = Object.keys(approval.targets as object);
+  for (const path of o.known.keys())
+    if (path !== STATUS_PATH && !signs.includes(path)) o.known.delete(path);
   for (const path of [catalogPath(1), POLICY, INDEX])
     if (!signs.includes(path)) throw new FeedProblem('missing', `Its approval signs no ${path}.`);
 
   /** A small target, whole and checked. */
   const small = async (info: TargetInfo): Promise<Uint8Array> => {
+    const had = o.known.get(info.path);
+    if (had?.sha256 === info.sha256 && had.bytes.length === info.length) return had.bytes;
     const got = await o.source.get(storedAt(info.path, info.sha256), {
       ...{ most: mostOfTarget(info.path), signal },
     });
     if (typeof got === 'string') throw new FeedProblem('missing', `It has no ${info.path}.`);
     if (got.bytes.length !== info.length || sha256(got.bytes) !== info.sha256)
       throw new FeedProblem('digest', `${info.path} is not the file its signer names.`);
+    o.known.set(info.path, { sha256: info.sha256, bytes: got.bytes });
     return got.bytes;
   };
   const top = async (path: string) => {

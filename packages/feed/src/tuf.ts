@@ -86,6 +86,8 @@ class Checked implements Fetcher {
   index: BinIndex | null = null;
   /** Whether a root holds by the one trusted now. */
   holds: (root: Uint8Array) => boolean = () => false;
+  /** The root that wasn't there: the client looks twice in one refresh, and once is enough. */
+  #noRoot: string | null = null;
   /** What this threw, which tuf-js would hand on as text: a failure of the network too. */
   fault: unknown = null;
 
@@ -98,6 +100,8 @@ class Checked implements Fetcher {
   async downloadBytes(url: string, stated: number): Promise<Buffer> {
     const name = decodeURIComponent(url.slice(BASE.length + 1));
     const role = name.replace(/^\d+\./, '').replace(/\.json$/, '');
+    const ended = () => new DownloadHTTPError('no further root', 404);
+    if (name === this.#noRoot) throw ended();
     try {
       const got = await this.#source.get(`metadata/${name}`, {
         most: mostOfRole(role),
@@ -105,7 +109,10 @@ class Checked implements Fetcher {
       });
       if (got === 'missing' || got === 'unchanged') {
         // The end of the roots is no fault.
-        if (role === 'root') throw new DownloadHTTPError('no further root', 404);
+        if (role === 'root') {
+          this.#noRoot = name;
+          throw ended();
+        }
         throw new FeedProblem(
           'missing',
           name === 'timestamp.json'

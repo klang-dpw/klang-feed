@@ -71,6 +71,36 @@ describe('a feed', () => {
     assert.deepStrictEqual(await offered(mac), ['acme/echo 1', 'acme/gate 2']);
   });
 
+  test('that says nothing new is asked for its timestamp alone, and then only for what changed', async () => {
+    using feed = await outWith(await made('acme/gate'));
+    const asked: string[] = [];
+    const { source } = feed;
+    const mac = openFeed({
+      ...{ root: feed.roots[0] as Uint8Array, trust: memoryTrust(), clock: () => feed.at },
+      ...{ floor: null, built: null },
+      source: {
+        ...source,
+        get: (path, o) => {
+          asked.push(path.replace(/[0-9a-f]{64}/, '#'));
+          return source.get(path, o);
+        },
+      },
+    });
+    await offered(mac);
+    assert.ok(asked.includes('targets/catalog/#.1.json'));
+    asked.length = 0;
+    assert.deepStrictEqual(await offered(mac), ['acme/gate 1']);
+    assert.deepStrictEqual(asked, ['metadata/2.root.json', 'metadata/timestamp.json']);
+
+    feed.at += DAY;
+    feed.files.push(await made('acme/gate', 2));
+    await feed.approve();
+    await feed.publish();
+    asked.length = 0;
+    assert.deepStrictEqual(await offered(mac), ['acme/gate 2']);
+    assert.ok(asked.includes('targets/catalog/#.1.json'));
+  });
+
   test('is read again by what began while it was read, and not before', async () => {
     using feed = await outWith(await made('acme/gate'));
     const mac = reader(feed);
