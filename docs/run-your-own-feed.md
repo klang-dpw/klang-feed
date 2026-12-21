@@ -153,7 +153,8 @@ installed stays. If it had a `floor`, keep that in `feed/decisions.json`: its re
 feed go on from what they had. The folder you publish to may be empty: nothing in the old place is needed.
 
 **What is published was damaged**, or somebody wrote into it: `publish` refuses, and says what isn't as this feed signed
-it. Find out how that came; then `klang-feed publish --to … --repair` puts everything there anew. Another feed's place is
+it. Find out how that came; then `klang-feed publish --to … --repair` puts everything there anew. What was
+paused or withdrawn there stays so. Where too little is left to tell, it asks whether this folder says all of it. Another feed's place is
 never published over, not with `--repair` either: empty it first, if that is what you want.
 
 **Two copies of the folder** drift apart, so keep one, or keep it in git and pull before you approve. `publish` refuses
@@ -201,7 +202,7 @@ problem is told.
 
 | | |
 | --- | --- |
-| `feed/feed.json` | What the feed is: its bins, repository, the `licences` you have read, and whether others send packages (`open`) |
+| `feed/feed.json` | What the feed is: its bins, repository, the `licences` you have read, and whether others send packages (`open`). The commands add its `identity`, and which approval is its last (`approved`): a folder that lacks either is damaged, and says so |
 | `feed/decisions.json` | What you decided: paused, withdrawn, floors, warnings accepted. The commands write it; you may too |
 | `feed/root/`, `feed/approvals/` | Everything that was ever signed. Keep it all: an approval is made on the one before |
 | `publishers/<publisher>/<plugin>/<revision>/` | A package: `manifest.json`, `media/`, and `hosted.json` for files the feed serves |

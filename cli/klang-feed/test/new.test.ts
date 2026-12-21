@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
 import type { KlangPackage } from '@klang-feed/package';
@@ -64,9 +64,14 @@ test('a plugin’s file becomes a draft, and what a person writes into it a pack
       .replaceAll('TO WRITE: ', '')
       .replace('its licence, as SPDX names it, or LicenseRef- and a name', 'MIT'),
   );
-  await assert.rejects(make(), /a draft at .* not added/);
+  await assert.rejects(make(), /a draft at .* not what the feed has/);
   assert.strictEqual((await add(folder, one.folder, { files: [zip] })).how, 'new');
   assert.strictEqual((await folder.revisions()).length, 1);
+
+  // Whatever else lies in a draft is somebody's, and stays.
+  writeFileSync(join(one.folder, 'notes.txt'), 'Ask its maker about the demo.');
+  await assert.rejects(make(), /not what the feed has/);
+  rmSync(join(one.folder, 'notes.txt'));
 
   // The next release keeps its words, and names by what never changes.
   const said = JSON.parse(readFileSync(path, 'utf8')) as KlangPackage;

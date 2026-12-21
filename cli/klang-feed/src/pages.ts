@@ -43,7 +43,9 @@ const KIND = { effect: 'Effect', instrument: 'Instrument', midi: 'MIDI' } as con
 /** Their words, as text: what would be Markdown, HTML, a formula or an address to click in them is none here. */
 const text = (said: string) =>
   said
-    .replace(/[\\`*_[\]|~$]|&(?=#?\w+;)|:(?=\/\/)|(?<=\bwww)\./gi, '\\$&')
+    .replace(/[\\`*_[\]|~$]|&(?=#?\w+;)|:(?=\/\/)|(?<=www)\./gi, '\\$&')
+    // GitHub looks for these in the finished text, where no escape is left: a space without width parts them.
+    .replace(/@(?=\w)/g, '@\u200b')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/^(\s*)([-+=#]|\d+(?=[.)](?:\s|$)))/gm, (_, space, mark) =>

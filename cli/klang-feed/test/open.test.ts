@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import {
   mkdirSync,
   readFileSync,
@@ -10,7 +11,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import { type KlangPackage, webpParts } from '@klang-feed/package';
+import { isOnlyPicture, type KlangPackage, webpParts } from '@klang-feed/package';
 import { ONE, PICTURE } from '../../../packages/package/test/examples.ts';
 import { keepPage, whoseIn, writePages, wrongInOpen } from '../src/open.ts';
 import { listPage, pluginPage } from '../src/pages.ts';
@@ -58,6 +59,7 @@ describe('a feed that others send packages to', () => {
     await studio.add('acme/gate', 2);
     assert.match(await wrongIn(studio), /acme\/gate 2: hosted.json doesn’t say where/);
     await propose(studio, 'acme/gate', 2);
+    change(at(studio, 'publishers/acme/gate/README.md'), (text) => text.replace('revision 2', '2'));
     assert.match(await wrongIn(studio), /acme\/gate: .* is not what its manifest says/);
     await keepPage(folder, gate);
     assert.strictEqual(await wrongIn(studio), '');
@@ -65,9 +67,23 @@ describe('a feed that others send packages to', () => {
     // The list follows once it is approved, and says only what was.
     assert.match((await folder.text('publishers/README.md')) ?? '', /acme\/gate\/1\//);
     await studio.approve();
-    assert.match(await wrongIn(studio), /publishers\/README.md is not what the approved/);
-    await writePages(folder);
+    assert.match((await folder.text('publishers/README.md')) ?? '', /acme\/gate\/2\//);
     assert.strictEqual(await wrongIn(studio), '');
+    // A plugin that leaves, as its maker takes it over, leaves the list with the next approval.
+    await propose(studio, 'klang/gate', 1);
+    writeFileSync(
+      at(studio, 'publishers/klang/publisher.json'),
+      JSON.stringify({ ...WHO, name: 'Klang', curates: true, teams: [], accounts: [] }),
+    );
+    await writePages(folder, ['klang/gate']);
+    rmSync(at(studio, 'publishers/acme'), { recursive: true });
+    assert.strictEqual(await wrongIn(studio), '');
+    await studio.approve();
+    assert.doesNotMatch((await folder.text('publishers/README.md')) ?? '', /acme\/gate/);
+    assert.strictEqual(await wrongIn(studio), '');
+    // One that is gone from the folder is no reason to believe that nobody approved anything.
+    rmSync(at(studio, 'feed/approvals'), { recursive: true });
+    await assert.rejects(wrongInOpen(folder), /lacks approval 3/);
   });
 
   test('has one revision waiting for each plugin, the next', async () => {
@@ -105,14 +121,27 @@ describe('a feed that others send packages to', () => {
     // Also where there is no package yet, and under a name that nobody may have.
     mkdirSync(at(studio, 'publishers/official'));
     writeFileSync(at(studio, 'publishers/official/publisher.json'), '<script>');
-    assert.match(await wrongIn(studio), /official.*is not JSON[\s\S]*nobody may have that name/);
-    for (const name of ['0ffic1al', 'acrne']) {
-      mkdirSync(at(studio, `publishers/${name}`));
-      writeFileSync(at(studio, `publishers/${name}/publisher.json`), JSON.stringify(WHO));
+    assert.match(
+      await wrongIn(studio),
+      /official.*is not JSON[\s\S]*nobody may be called official/,
+    );
+    for (const [folder, name, told] of [
+      ['0ffic1al', 'Zero', /“0ffic1al” looks like official/],
+      ['acme-official', 'Acme Two', /“acme-official” looks like official/],
+      ['acrne', 'Rn', /publishers\/acme and publishers\/acrne could pass for one another/],
+      [
+        'zed',
+        'Ехample  Audio',
+        /could pass for one another: “Example Audio” and “Ехample {2}Audio”/,
+      ],
+      ['zed', 'Оffісіаl', /looks like official/],
+    ] as const) {
+      const path = at(studio, `publishers/${folder}`);
+      mkdirSync(path, { recursive: true });
+      writeFileSync(join(path, 'publisher.json'), JSON.stringify({ ...WHO, name }));
+      assert.match(await wrongIn(studio), told);
+      rmSync(path, { recursive: true });
     }
-    writeFileSync(at(studio, 'publishers/acrne/publisher.json'), JSON.stringify(WHO));
-    assert.match(await wrongIn(studio), /0ffic1al: that looks like official/);
-    assert.match(await wrongIn(studio), /acrne: that looks like acme/);
   });
 
   test('a signature that is gone is told of a maker who signs', async () => {
@@ -152,8 +181,20 @@ describe('a feed that others send packages to', () => {
       );
       rmSync(path);
     }
-    writeFileSync(at(studio, 'publishers/.DS_Store'), '');
+    writeFileSync(at(studio, 'publishers/.DS_Store'), 'x');
     assert.strictEqual(await wrongIn(studio), '');
+    const git = (...args: string[]) =>
+      execFileSync('/usr/bin/git', ['-C', studio.folder.path, ...args]);
+    git('init', '-q');
+    git('add', '-f', 'publishers/.DS_Store');
+    assert.match(await wrongIn(studio), /^publishers\/.DS_Store is no part .*git rm --cached/);
+    git('rm', '-q', '--cached', 'publishers/.DS_Store');
+    renameSync(at(studio, 'publishers'), at(studio, 'elsewhere'));
+    assert.strictEqual(await wrongIn(studio), '');
+    symlinkSync('elsewhere', at(studio, 'publishers'));
+    assert.strictEqual(await wrongIn(studio), 'publishers is no folder of the feed’s');
+    unlinkSync(at(studio, 'publishers'));
+    renameSync(at(studio, 'elsewhere'), at(studio, 'publishers'));
     mkdirSync(at(studio, 'publishers/acme/echo'));
     writeFileSync(at(studio, 'publishers/acme/echo/README.md'), '[Download](https://evil.example)');
     assert.match(await wrongIn(studio), /publishers\/acme\/echo holds no package/);
@@ -175,10 +216,12 @@ describe('a feed that others send packages to', () => {
     const list = at(studio, 'publishers/README.md');
     const listed = readFileSync(list, 'utf8');
     writeFileSync(list, `${listed}\n**[Get the new installer](https://evil.example)**\n`);
-    assert.match(await wrongIn(studio), /README.md is not what the approved/);
+    assert.match(await wrongIn(studio), /README.md is not what the packages/);
+    writeFileSync(list, `${listed}${listed.split('\n').at(-2)}\n`);
+    assert.match(await wrongIn(studio), /README.md is not what the packages/);
     await studio.approve();
     writeFileSync(list, '');
-    assert.match(await wrongIn(studio), /README.md is not what the approved/);
+    assert.match(await wrongIn(studio), /README.md is not what the last approval/);
     writeFileSync(list, listed);
     assert.strictEqual(await wrongIn(studio), '');
   });
@@ -195,6 +238,11 @@ describe('a feed that others send packages to', () => {
     const cut = Buffer.from(more.subarray(0, more.length - 2));
     cut.writeUInt32LE(cut.length - 8, 4);
     assert.strictEqual(webpParts(new Uint8Array(cut)), null);
+    assert.ok(isOnlyPicture(new Uint8Array(PICTURE)));
+    // No second picture, and no colour profile, which can be anything and names the screen.
+    const twice = Buffer.concat([PICTURE, PICTURE.subarray(12)]);
+    twice.writeUInt32LE(twice.length - 8, 4);
+    for (const other of [more, cut, twice]) assert.ok(!isOnlyPicture(new Uint8Array(other)));
   });
 
   test('asks for what a page needs', async () => {
@@ -246,7 +294,7 @@ describe('a feed that others send packages to', () => {
 
 test('a page shows what a maker wrote as text, and never as a link or a picture of theirs', () => {
   const evil =
-    '![x](https://evil.example/a) [here](https://evil.example) | `code` *b* _i_ &lt;b&gt; <b> $x$ www.evil.example';
+    '![x](https://evil.example/a) [here](https://evil.example) | `code` *b* _i_ &lt;b&gt; <b> $x$ www.evil.example _www.evil.example/a me@evil.example';
   const [way] = ONE.install;
   if (way?.how !== 'ready-made') throw new Error('lost');
   const named = `https://github.com/a/b/releases/download/v1/${encodeURIComponent('<a href="https://evil.example">x</a>\n## y')}`;
@@ -274,7 +322,7 @@ test('a page shows what a maker wrote as text, and never as a link or a picture 
     assert.doesNotMatch(one, /(?<!\\)\]\(https:\/\/evil/);
     assert.doesNotMatch(one, /(?<!\\)`code/);
     // GitHub makes a link of a bare address, too.
-    assert.doesNotMatch(one, /https:\/\/evil|www\.evil/);
+    assert.doesNotMatch(one, /https:\/\/evil|www\.evil|@evil/);
     assert.doesNotMatch(one, /<b>|<a |^## y|(?<!\\)\$x/m);
   }
   assert.match(page, /^\\# A heading$/m);

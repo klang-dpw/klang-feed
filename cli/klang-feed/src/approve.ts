@@ -3,11 +3,9 @@
  * only `sign` needs the key. The same steps, run again from the commit an approval names, are how publishing makes sure
  * that what was signed is what lies in the open.
  */
-import { execFile } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import {
   APPROVAL_DAYS,
   type Body,
@@ -23,11 +21,12 @@ import {
 } from '@klang-feed/feed/write';
 import { type Changes, changesOf } from './changes.ts';
 import { type Approval, FeedFolder, Wrong } from './folder.ts';
+import { gitIn } from './git.ts';
 import { type Made, make } from './made.ts';
 import { type Offer, offerOf, planOf, policyOf, signedSoFar } from './offer.ts';
+import { writePages } from './open.ts';
 import { TOOL } from './validate/report.ts';
 
-const exec = promisify(execFile);
 const DAY = 86_400_000;
 const timeOf = (at: number) => `${new Date(at).toISOString().slice(0, 19)}Z`;
 
@@ -106,16 +105,10 @@ export async function sign(
   const policy = composed.documents.get('policy.json') as Uint8Array;
   const approval = { number: composed.version, roles, policy };
   await folder.addApproval(approval);
+  // What people browse says what is offered from now on.
+  if ((await folder.settings()).open) await writePages(folder);
   return approval;
 }
-
-/** Git, as a clone elsewhere would see it: without what this one replaced. */
-const gitIn =
-  ({ path }: FeedFolder) =>
-  async (...args: string[]) =>
-    (
-      await exec('git', ['--no-replace-objects', '-C', path, ...args], { encoding: 'utf8' })
-    ).stdout.trim();
 
 /** The commit a folder is at; null: it is in no repository, or its feed names none. */
 export type Source = { readonly repository: string; readonly commit: string } | null;

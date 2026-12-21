@@ -18,7 +18,15 @@ export function webpSize(bytes: Uint8Array): { width: number; height: number } |
     return sized(view.getUint16(26, true) & 0x3fff, view.getUint16(28, true) & 0x3fff);
   return null;
 }
-/** The parts a WebP is made of, in order; null where they don't make one. A picture and nothing beside it has only these. */
+/** The parts of one still picture, in their order. */
+const STILL = /^(?:VP8 |VP8L|VP8X,(?:VP8L|(?:ALPH,)?VP8 ))$/;
+/**
+ * Whether a WebP is one picture and nothing beside it. Other parts tell of the Mac it was taken on, or carry what nobody
+ * sees; a colour profile does both.
+ */
+export const isOnlyPicture = (bytes: Uint8Array): boolean =>
+  STILL.test(webpParts(bytes)?.join() ?? '');
+/** The parts a WebP is made of, in order; null where they don't make one. */
 export function webpParts(bytes: Uint8Array): string[] | null {
   if (!webpSize(bytes)) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

@@ -83,6 +83,8 @@ const textAt = async (path: string) => new TextDecoder().decode(await bytesAt(pa
 const namesIn = async (folder: string) =>
   ((await orNull(readdir(folder))) ?? []).filter((name) => !name.startsWith('.')).sort();
 const isCount = (value: unknown) => Number.isSafeInteger(value) && (value as number) > 0;
+export const digestOf = (bytes: string | Uint8Array): string =>
+  createHash('sha256').update(bytes).digest('hex');
 export const written = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 /** Whole, or not at all. */
@@ -234,11 +236,18 @@ export class FeedFolder {
   /**
    * In order, from the first, as far as this feed's own keys signed them: what the next one is shown to change, and may
    * not take back, is told by these. So nothing in them is anybody's word who can only write in the folder.
+   *
+   * `lacking`: also where the last ones are gone, for whoever is bringing them back.
    */
-  async approvals(): Promise<Approval[]> {
+  async approvals({ lacking = false } = {}): Promise<Approval[]> {
     const numbers = (await namesIn(join(this.path, 'feed/approvals')))
       .filter((name) => /^[1-9]\d*$/.test(name))
       .map(Number);
+    const { approved } = await this.settings();
+    if (approved && !lacking && !numbers.includes(approved.number))
+      throw new Wrong(
+        `feed/approvals lacks approval ${approved.number}, which feed.json names as the last: get it back from the folder’s history, or with “klang-feed recover”.`,
+      );
     // Nobody could have signed any.
     if (!numbers.length && !(await this.hasRoot())) return [];
     const holders = (await this.roots()).map((root) => readRoot(root).keepers.approval);
@@ -267,9 +276,7 @@ export class FeedFolder {
         const { targets: named } = bodyOf(targets) as unknown as {
           targets: Record<string, { hashes: { sha256: string } }>;
         };
-        if (
-          createHash('sha256').update(policy).digest('hex') !== named['policy.json']?.hashes.sha256
-        )
+        if (digestOf(policy) !== named['policy.json']?.hashes.sha256)
           throw new Wrong(`feed/approvals/${number}/policy.json is not the one that was signed.`);
         return { number, roles, policy };
       }),
@@ -292,6 +299,20 @@ export class FeedFolder {
     } finally {
       await rm(part, { recursive: true, force: true });
     }
+    const { approved } = await this.settings();
+    if (number > (approved?.number ?? 0)) await this.#sayApproved({ number, list: null });
+  }
+  /** The list of what is offered, as the last approval makes it: it stays right until the next one. */
+  async keepList(path: string, text: string): Promise<void> {
+    await place(join(this.path, path), text);
+    const { approved } = await this.settings();
+    if (approved) await this.#sayApproved({ ...approved, list: digestOf(text) });
+  }
+  async #sayApproved(approved: Settings['approved']): Promise<void> {
+    await place(
+      join(this.path, 'feed/feed.json'),
+      written({ ...(await this.settings()), approved }),
+    );
   }
 
   // The packages.
@@ -326,7 +347,7 @@ export class FeedFolder {
   /** What each picture's file is called, by its digest. */
   async namesOfPictures(of: Revision): Promise<Map<string, string>> {
     const [names, all] = await Promise.all([namesIn(join(of.folder, 'media')), this.pictures(of)]);
-    const digests = all.map((bytes) => createHash('sha256').update(bytes).digest('hex'));
+    const digests = all.map(digestOf);
     return new Map(digests.map((digest, index) => [digest, names[index] as string]));
   }
   /** Who answers for a publisher's packages; null: nobody says. */

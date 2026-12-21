@@ -3,19 +3,19 @@
  * reviewer finds each plugin's page beside it, what is written is what is signed, and nothing lies among the packages
  * that no part of the feed is.
  */
-import { readdir, readFile } from 'node:fs/promises';
+import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type KlangPackage, webpParts } from '@klang-feed/package';
+import { isOnlyPicture, type KlangPackage, webpParts } from '@klang-feed/package';
 import type { Publisher } from './documents.ts';
-import { type FeedFolder, place, type Revision, Wrong, written } from './folder.ts';
+import { digestOf, type FeedFolder, place, type Revision, Wrong, written } from './folder.ts';
+import { gitIn } from './git.ts';
 import { type Made, make } from './made.ts';
+import { areAlike, comesCloseTo } from './names.ts';
 import { approvedOf, policyOf } from './offer.ts';
 import { listPage, pluginPage, type Shown } from './pages.ts';
 
 /** Of one revision's pictures together: they are kept for ever, and everyone who clones the feed gets them. */
 const MOST_PICTURES = 2_000_000;
-/** What a WebP needs to be drawn. Others tell of the Mac it was taken on, or carry what nobody sees. */
-const PARTS = new Set(['VP8 ', 'VP8L', 'VP8X', 'ALPH', 'ICCP']);
 const LIST = 'publishers/README.md';
 const pageOf = (id: string) => `publishers/${id}/README.md`;
 const words = (error: unknown) => {
@@ -55,7 +55,7 @@ export async function writePages(folder: FeedFolder, ids: readonly string[] = []
   const all = await Promise.all(its.map((of) => shown(folder, of)));
   for (const one of all) await place(join(folder.path, pageOf(one.manifest.id)), pluginPage(one));
   // Of some alone: whoever proposes one leaves the list as it is.
-  if (!ids.length) await place(join(folder.path, LIST), listPage(await listed(folder)));
+  if (!ids.length) await folder.keepList(LIST, listPage(await listed(folder)));
   return all.length;
 }
 /**
@@ -68,15 +68,6 @@ export async function keepPage(folder: FeedFolder, of: Revision): Promise<void> 
 }
 
 // What is asked.
-
-/** A name as somebody reads it who isn't looking closely. */
-const looks = (name: string) =>
-  name
-    .replace(/[01345789]/g, (digit) => 'oleastbg'['01345789'.indexOf(digit)] ?? digit)
-    .replace(/-/g, '')
-    .replace(/rn/g, 'm')
-    .replace(/vv/g, 'w')
-    .replace(/i/g, 'l');
 
 /** What is wrong in an open feed, beyond what validation says of each package; nothing in another. */
 export async function wrongInOpen(folder: FeedFolder): Promise<string[]> {
@@ -91,14 +82,13 @@ export async function wrongInOpen(folder: FeedFolder): Promise<string[]> {
     const who = await folder.publisher(name).catch(words);
     if (typeof who === 'string') wrong.push(who);
     else publishers.set(name, who);
-    const alike = [...reserved, ...lies.publishers.filter((each) => each < name)].find(
-      (each) => looks(each) === looks(name),
-    );
-    if (alike)
-      wrong.push(
-        `publishers/${name}: ${alike === name ? 'nobody may have that name' : `that looks like ${alike}`}`,
-      );
   }
+  wrong.push(
+    ...wrongNames(
+      lies.publishers.map((name) => [name, publishers.get(name)?.name ?? name]),
+      reserved,
+    ),
+  );
   const approvals = await folder.approvals();
   for (const [id, all] of Map.groupBy(await folder.revisions(), (each) => each.id)) {
     const [name = ''] = id.split('/');
@@ -132,17 +122,54 @@ export async function wrongInOpen(folder: FeedFolder): Promise<string[]> {
         `${id}: ${pageOf(id)} is not what its manifest says. “klang-feed pages ${id}” makes it`,
       );
   }
-  return [...wrong, ...(await wrongInList(folder, approvals.length > 0))];
+  return [...wrong, ...(await wrongInList(folder))];
+}
+/** Publishers that could pass for somebody else, by the name of their folder or by the one people read. */
+function wrongNames(
+  publishers: readonly (readonly [folder: string, name: string])[],
+  reserved: readonly string[],
+): string[] {
+  const wrong: string[] = [];
+  const all = publishers.map((names) => ({ folder: names[0], names }));
+  for (const [index, { folder, names }] of all.entries()) {
+    const close = names.map((name) => [name, comesCloseTo(name, reserved)] as const);
+    const [name, taken] = close.find(([, each]) => each) ?? [];
+    if (taken)
+      wrong.push(
+        `publishers/${folder}: ${name === taken ? `nobody may be called ${taken}` : `“${name}” looks like ${taken}, which nobody may be called`}`,
+      );
+    for (const other of all.slice(0, index)) {
+      const [one, two] =
+        names
+          .flatMap((mine) => other.names.map((theirs) => [mine, theirs] as const))
+          .find(([mine, theirs]) => areAlike(mine, theirs)) ?? [];
+      if (one)
+        wrong.push(
+          `publishers/${other.folder} and publishers/${folder} could pass for one another: “${two}” and “${one}”`,
+        );
+    }
+  }
+  return wrong;
 }
 /** A list that says anything but what the tool makes of the packages. */
-async function wrongInList(folder: FeedFolder, isApproved: boolean): Promise<string[]> {
+async function wrongInList(folder: FeedFolder): Promise<string[]> {
   const right = await listed(folder).then(listPage, (error: unknown) => void words(error));
   const list = await folder.text(LIST);
   if (right === undefined || list === right) return [];
-  // Before the first approval there is no telling which plugins it should have, but only what each line may be.
-  const lines = new Set(right.split('\n'));
-  if (!isApproved && (list ?? '').split('\n').every((line) => lines.has(line))) return [];
-  return [`${LIST} is not what the approved packages say. “klang-feed pages” makes it`];
+  const { approved } = await folder.settings();
+  if (approved) {
+    // As the last approval made it, also where a plugin left the folder since: only the next one changes it.
+    if (list !== null && digestOf(list) === approved.list) return [];
+    return [`${LIST} is not what the last approval made it. “klang-feed pages” makes it anew`];
+  }
+  // Before the first approval nobody makes it as packages come: it may lack some, and says nothing else.
+  const lines = right.split('\n');
+  let at = 0;
+  for (const line of list?.split('\n') ?? []) {
+    at = lines.indexOf(line, at) + 1;
+    if (!at) return [`${LIST} is not what the packages say. “klang-feed pages” makes it`];
+  }
+  return [];
 }
 async function wrongWith(folder: FeedFolder, made: Made, who: Publisher | null): Promise<string[]> {
   const { manifest, pictures } = made;
@@ -159,15 +186,11 @@ async function wrongWith(folder: FeedFolder, made: Made, who: Publisher | null):
   const size = pictures.reduce((sum, { length }) => sum + length, 0);
   if (size > MOST_PICTURES)
     wrong.push(`its pictures take ${size} bytes, and may take ${MOST_PICTURES}`);
-  for (const [index, bytes] of pictures.entries()) {
-    const parts = webpParts(bytes);
-    const more = parts?.filter((part) => !PARTS.has(part));
-    if (!more) wrong.push(`picture ${index + 1} is no whole WebP`);
-    else if (more.length)
+  for (const [index, bytes] of pictures.entries())
+    if (!isOnlyPicture(bytes))
       wrong.push(
-        `picture ${index + 1} holds more than a picture (${more.join(', ').trim()}). Export it without metadata`,
+        `picture ${index + 1} is more than one still picture (${webpParts(bytes)?.join(', ').trim() ?? 'no whole WebP'}). Export it without metadata and colour profile`,
       );
-  }
   const { install, licence, product, media } = manifest;
   if (install.length && !media.length) wrong.push('it has no picture of its window');
   if (!licence.texts.length) wrong.push('it links to no text of its licence');
@@ -215,6 +238,7 @@ export async function whoseIn(
 async function lyingIn(folder: FeedFolder) {
   const wrong: string[] = [];
   const publishers: string[] = [];
+  const left: string[] = [];
   const isRevision = (name: string) => /^[1-9]\d{0,9}$/.test(name);
   const isName = (name: string) => /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/.test(name);
   /** Looks into a folder: `file` and `into` say what may be in it. Answers with the folders it holds. */
@@ -227,13 +251,16 @@ async function lyingIn(folder: FeedFolder) {
     for (const each of await readdir(join(folder.path, path), { withFileTypes: true })) {
       const its = `${path}/${each.name}`;
       if (each.isDirectory() && into?.(each.name)) found.push(each.name);
-      // A Mac leaves these behind, and git ignores them.
-      else if (!(each.isFile() && (file(each.name) || each.name === '.DS_Store')))
+      else if (each.isFile() && each.name === '.DS_Store') left.push(its);
+      else if (!(each.isFile() && file(each.name)))
         wrong.push(`${its} is no part of a package. Delete it`);
     }
     return found.sort();
   };
   const top = 'publishers';
+  const is = await lstat(join(folder.path, top)).catch(() => null);
+  if (!is) return { wrong, publishers };
+  if (!is.isDirectory()) return { wrong: [`${top} is no folder of the feed’s`], publishers };
   for (const name of await walk(top, (file) => file === 'README.md', isName)) {
     publishers.push(name);
     for (const plugin of await walk(
@@ -255,5 +282,11 @@ async function lyingIn(folder: FeedFolder) {
       }
     }
   }
+  // A Mac leaves these behind. In the feed they are only where git has them.
+  const kept = left.length
+    ? await gitIn(folder)('ls-files', '-z', '--', ...left).catch(() => '')
+    : '';
+  for (const path of kept.split('\0').filter(Boolean))
+    wrong.push(`${path} is no part of a package. Take it out: git rm --cached ${path}`);
   return { wrong, publishers };
 }

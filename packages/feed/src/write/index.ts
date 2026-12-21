@@ -20,7 +20,7 @@ export {
   type Signer,
 } from './keys.ts';
 export { fileOf, type Roles } from './online.ts';
-export { NotWritten } from './problem.ts';
+export { Damaged, NotWritten } from './problem.ts';
 export {
   type ApprovedFeed,
   memoryTrust,
@@ -36,6 +36,7 @@ export {
   lyingIn,
   type PublishedNow,
   publishedIn,
+  statusLeftIn,
 } from './published.ts';
 export {
   type Body,

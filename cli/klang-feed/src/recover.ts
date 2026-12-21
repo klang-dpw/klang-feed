@@ -12,17 +12,20 @@ import {
   areRoots,
   bodyOf,
   filesSigned,
+  isBy,
   type PluginFile,
   type PublishedNow,
   publishedIn,
+  readRoot,
   standsFor,
   storedAt,
 } from '@klang-feed/feed/write';
 import { outOfPackage } from './add.ts';
-import { BY_VALIDATION, type Decisions } from './documents.ts';
+import type { Decisions } from './documents.ts';
 import { type Approval, type FeedFolder, Wrong } from './folder.ts';
 import { make, servable } from './made.ts';
 import { policyOf, signedSoFar } from './offer.ts';
+import { unknownIn } from './pauses.ts';
 
 const MOST = 16 * 1024 * 1024;
 
@@ -53,15 +56,17 @@ export async function recover(
   const roots = await folder.roots();
   const out = await publishedIn(source, { roots, signal });
   if (!out) throw new Wrong('Nothing is published there.');
-  const mine = await folder.approvals();
+  const mine = await folder.approvals({ lacking: true });
   const newest = bodyOf(out.roles.get('targets') as Uint8Array).version;
   const approvals = await approvalsSince(source, mine, { roots, newest, signal });
   const all = [...mine, ...approvals];
-  const last = all.at(-1) as Approval;
+  const last = all.at(-1);
+  if (!last)
+    throw new Wrong('What is published lacks parts of its approval, and this folder has none.');
+  const notes = signedByWhom(approvals, roots);
   const files = filesSigned(signedSoFar(all));
   // All of it is right, and nothing of the folder's own is in its way: now it is written.
   await notAnother(folder, files);
-  const notes: string[] = [];
   const was = await folder.decisions();
   const now = withTaken(was, { policy: policyOf(last), out, files, notes });
   await folder.decide(() => now);
@@ -145,6 +150,24 @@ async function notAnother(folder: FeedFolder, files: readonly PluginFile[]): Pro
   }
 }
 
+/**
+ * Refuses a newest approval by a key that the feed replaced, which is never published beside the root that replaced it:
+ * a thief who has the old key could have put it there. Of an earlier one a person is told.
+ */
+function signedByWhom(approvals: readonly Approval[], roots: readonly Uint8Array[]): string[] {
+  const { approval: holders } = readRoot(roots.at(-1) as Uint8Array).keepers;
+  const old = approvals.filter(({ roles }) => !isBy(roles.get('targets') as Uint8Array, holders));
+  const [last, newest] = [old.at(-1), approvals.at(-1)];
+  if (last && last === newest)
+    throw new Wrong(
+      `Approval ${last.number} that is published is signed by an approval key that root ${roots.length} replaced. The feed never publishes that, so somebody who has the old key may have. Nothing was taken from there: go on from what this folder has, and approve again.`,
+    );
+  return old.map(
+    ({ number }) =>
+      `Approval ${number} is signed by an approval key that was replaced since. If it was stolen, look at what that approval says.`,
+  );
+}
+
 type Named = { readonly id: string; readonly revision: number };
 /** The folder's decisions, with what the last approval and the last status take away beside them. */
 function withTaken(
@@ -186,24 +209,23 @@ function withTaken(
     }
     gone.set(sha256, { sha256, ...signedAs(sha256), say: reason, at: since });
   }
-  // What validation found it finds again, or doesn't.
-  const paused = (former ? [] : status.paused).filter(
-    ({ reason }) => !reason.startsWith(BY_VALIDATION),
-  );
   if (former && status.paused.length + status.unfit.length)
     notes.push(
       'What was paused there was signed by a key that was replaced since: pause again what should be.',
     );
-  const theirs = paused.flatMap(({ way, ...each }) => {
+  const theirs = (former ? [] : unknownIn(was, status)).flatMap(({ way, ...each }) => {
     const place = PLACES.find((one) => one === way);
-    const known = has(was.paused, each) || has(was.resumed, each);
-    return place && !known ? [{ ...each, way: place }] : [];
+    return place ? [{ ...each, way: place }] : [];
   });
-  if (!former)
-    for (const { id, revision } of was.paused.filter((each) => !has(paused, each)))
+  if (!former) {
+    const mine = was.paused.filter(
+      (each) => !status.paused.some((one) => has([one], each) && one.way === each.way),
+    );
+    for (const is of new Set(mine.map(({ id, revision }) => `${id} ${revision}`)))
       notes.push(
-        `${id} ${revision} is paused here and not where it is published. If that was ended since, “klang-feed resume ${id} ${revision}”.`,
+        `${is} is paused here and not where it is published. If that was ended since, “klang-feed resume ${is}”.`,
       );
+  }
   const byItself = Object.entries(policy.packages).flatMap(([id, its]) =>
     its.byItself
       .filter(({ revision }) => !has(was.byItself, { id, revision }))

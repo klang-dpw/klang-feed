@@ -47,8 +47,8 @@ Macs follow by themselves: the new root is signed by the old one. What the old a
 that publishing. So whoever holds the new one is shown everything in the feed at their first approval, and not only what
 changed: what the old key said yes to may have been a thief's.
 
-A key you made elsewhere, on hardware say, is named by its public half: `root next --approval <public key>` or `--online
-<public key>`. Put the key, or the JSON file above, at `~/.klang-feed/<identity>/approval.pem` yourself.
+A key you made elsewhere is named by its public half: `root next --approval <public key>` or `--online <public key>`. A JSON
+file as above is remembered, so `approve` finds the key by itself; of any other, say where it is with `--key` each time.
 
 ### The online key was stolen
 
@@ -79,7 +79,8 @@ klang-feed root next --key kim.pem --root kim.pub --root lee.pub --threshold 2
 klang-feed root sign --key sam.pem
 ```
 
-A new root needs as many signatures of the old keys as it took so far, and as many of the new ones as it takes from now on. So
+A new root needs as many signatures of the old keys as it took so far, and as many of the new ones as it takes from now on,
+which stays as it was unless `--threshold` says otherwise. So
 a lost key is replaced by the others, and the last one that is lost can't be.
 
 `klang-feed root show` says the feed's identity, and who signs what now.

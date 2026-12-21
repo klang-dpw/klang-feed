@@ -8,11 +8,14 @@ import { type FeedSource, type FeedStore, folderSource, type Status } from '@kla
 import {
   type ApprovedFeed,
   bodyOf,
+  Damaged,
   folderStore,
   type Published,
+  type PublishedNow,
   publish,
   publishedIn,
   type Signer,
+  statusLeftIn,
   storedAt,
 } from '@klang-feed/feed/write';
 import { again } from './approve.ts';
@@ -20,31 +23,34 @@ import { BY_VALIDATION } from './documents.ts';
 import { type Approval, type FeedFolder, Wrong } from './folder.ts';
 import { type Made, picturesOf } from './made.ts';
 import { policyOf, signedSoFar } from './offer.ts';
+import { begunBy, unknownIn } from './pauses.ts';
 import type { Reports } from './validate/index.ts';
 import { pausesOf } from './validate/report.ts';
 import { reason, type Web } from './validate/web.ts';
 
 const streamOf = (bytes: Uint8Array<ArrayBuffer>) => async () => new Blob([bytes]).stream();
 
-/**
- * Pauses that are out and that this folder knows nothing of. Somebody paused that elsewhere, and what they wrote isn't
- * here yet: a daily run from here goes on with it, as it would let everybody have the plugin again.
- */
-async function carriedOn(folder: FeedFolder, approval: Approval, out: Status['paused']) {
-  const { paused, resumed } = await folder.decisions();
-  const { packages } = policyOf(approval);
-  return out.filter((each) => {
-    const { id, revision, way, reason, since } = each;
-    const isIn = packages[id]?.offered === revision || packages[id]?.earlier.includes(revision);
-    const its = (one: { id: string; revision: number }) =>
-      one.id === id && one.revision === revision;
-    return (
-      isIn &&
-      !reason.startsWith(BY_VALIDATION) &&
-      !paused.some((one) => its(one) && one.way === way) &&
-      !resumed.some((one) => its(one) && one.at >= since)
-    );
-  });
+/** What is out, as far as it still says: a place that is damaged may say less than was ever said there. */
+interface Out {
+  /** Null: nothing that a key which still counts has said. */
+  readonly status: Status | null;
+  /** All of it, where it is whole. */
+  readonly whole: PublishedNow | null;
+}
+async function outAt(
+  o: Pick<Parameters<typeof publishTo>[1], 'store' | 'source' | 'repair' | 'sure'>,
+  of: { readonly roots: readonly Uint8Array[]; readonly signal: AbortSignal },
+): Promise<Out | null> {
+  try {
+    const whole = await publishedIn(o.source, of);
+    // What a key said that was replaced may be a thief's.
+    return whole && { status: whole.former ? null : whole.status, whole };
+  } catch (error) {
+    if (!o.repair || !(error instanceof Damaged)) throw error;
+  }
+  const status = await statusLeftIn(o, of);
+  if (!(await o.sure?.(status?.at ?? null))) throw new Wrong('Nothing was published.');
+  return { status, whole: null };
 }
 
 /** What the status takes away: by the owner's word, and by what validation found. Only ever less is offered for it. */
@@ -81,6 +87,11 @@ export async function publishTo(
     readonly web: Web | null;
     /** Compares every file that is out by its digest, and begins again where what lies there isn't this feed. */
     readonly repair?: boolean | undefined;
+    /**
+     * Asked where what lies there is so damaged that nobody can tell the last word on what is paused and withdrawn:
+     * from when the last is that is left, or null. A yes goes on with that, and with what the folder says.
+     */
+    readonly sure?: (left: string | null) => Promise<boolean>;
     readonly at?: number;
     readonly signal?: AbortSignal;
   },
@@ -90,13 +101,19 @@ export async function publishTo(
   if (!approval) throw new Wrong('Nobody has approved this feed yet: “klang-feed approve”.');
   const signal = o.signal ?? new AbortController().signal;
   const roles = signedSoFar(approvals);
-  const out = o.repair ? null : await publishedIn(o.source, { roots, signal });
-  const carried = out && !out.former ? await carriedOn(folder, approval, out.status.paused) : [];
+  const out = await outAt(o, { roots, signal });
+  const { packages } = policyOf(approval);
+  const carried = (out?.status ? unknownIn(await folder.decisions(), out.status) : []).filter(
+    ({ id, revision }) =>
+      packages[id]?.offered === revision || packages[id]?.earlier.includes(revision),
+  );
   const status = await statusOf(folder, approval, o.reports);
   const same =
-    out !== null &&
-    bodyOf(out.roles.get('targets') as Uint8Array).version === approval.number &&
+    !o.repair &&
+    !!out?.whole &&
+    bodyOf(out.whole.roles.get('targets') as Uint8Array).version === approval.number &&
     (await isWhole(o.store, roles));
+  const now = `${new Date(o.at ?? Date.now()).toISOString().slice(0, 19)}Z`;
   const work = await mkdtemp(join(tmpdir(), 'klang-feed-publish-'));
   try {
     const published = await publish({
@@ -109,7 +126,10 @@ export async function publishTo(
           : await remade(folder, approval, (each) => fileOf(folder, each, { web: o.web, work }))),
       },
       ...{ store: o.store, source: o.source, online: o.online, signal },
-      status: { ...status, paused: [...status.paused, ...carried] },
+      status: {
+        ...{ paused: [...status.paused, ...carried].map((each) => begunBy(each, now)) },
+        ...withLeft(status, out && !out.whole ? out.status : null, approval),
+      },
       anew: o.repair ?? false,
       ...(o.at === undefined ? {} : { at: o.at }),
     });
@@ -117,6 +137,29 @@ export async function publishTo(
   } finally {
     await rm(work, { recursive: true, force: true });
   }
+}
+/**
+ * With what the last status left in a damaged place took away and this one doesn't: publishing over a whole one sees to
+ * that itself. What an approval says of a digest, for ever or by whose word not, stands.
+ */
+function withLeft(
+  { withdrawn, unfit }: Pick<Status, 'withdrawn' | 'unfit'>,
+  left: Status | null,
+  approval: Approval,
+): Pick<Status, 'withdrawn' | 'unfit'> {
+  if (!left) return { withdrawn, unfit };
+  const { 'x-klang': says } = bodyOf(approval.roles.get('targets') as Uint8Array);
+  const { notWithdrawn = [] } = says as { readonly notWithdrawn?: readonly string[] };
+  const settled = new Set([
+    ...[...withdrawn, ...policyOf(approval).withdrawn].map(({ sha256 }) => sha256),
+    ...notWithdrawn,
+  ]);
+  const known = (one: Status['unfit'][number]) =>
+    unfit.some(({ id, revision }) => id === one.id && revision === one.revision);
+  return {
+    withdrawn: [...withdrawn, ...left.withdrawn.filter(({ sha256 }) => !settled.has(sha256))],
+    unfit: [...unfit, ...left.unfit.filter((each) => !known(each))],
+  };
 }
 type Contents = Pick<ApprovedFeed, 'documents' | 'files'>;
 type Targets = Record<string, { length: number; hashes: { sha256: string } }>;

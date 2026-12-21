@@ -39,12 +39,12 @@ export function composeRoot(o: {
       keys.length < threshold ||
       new Set(keys.map(({ id }) => id)).size < keys.length
     )
-      throw new Error(
+      throw new NotWritten(
         'A role takes as many signatures as it has keys, or fewer, and names each once.',
       );
   // Whoever takes the machine that publishes daily must not be able to approve anything.
   if ([...root.keys, ...approval.keys].some(({ id }) => id === online.id))
-    throw new Error('The online key signs nothing but status, snapshot and timestamp.');
+    throw new NotWritten('The online key signs nothing but status, snapshot and timestamp.');
   if (o.name.length > 80 || !PLAIN.test(o.name))
     throw new NotWritten('A feed’s name is plain text on one line, of 1 to 80 characters.');
   const daily = { keys: [online], threshold: 1 };

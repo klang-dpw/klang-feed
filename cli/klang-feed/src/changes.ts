@@ -146,9 +146,16 @@ export function rootChanges(before: Uint8Array | null, next: Uint8Array): string
     ]);
   };
   const was = before && says(before);
-  return [...says(next)].map(([what, now]) => {
-    const old = was?.get(what);
-    if (old === undefined || old === now) return `  ${what}: ${now}`;
-    return `${what === 'until' ? ' ' : '!'} ${what}: ${old} → ${now}`;
-  });
+  const { root, approval } = readRoot(next).keepers;
+  const both = root.keys.filter(({ id }) => approval.keys.some((each) => each.id === id));
+  return [
+    ...[...says(next)].map(([what, now]) => {
+      const old = was?.get(what);
+      if (old === undefined || old === now) return `  ${what}: ${now}`;
+      return `${what === 'until' ? ' ' : '!'} ${what}: ${old} → ${now}`;
+    }),
+    ...both.map(
+      ({ id }) => `! ${id.slice(0, 16)} is a root’s key and an approval’s: who has it has the feed`,
+    ),
+  ];
 }

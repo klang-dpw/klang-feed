@@ -63,23 +63,62 @@ export async function publishedIn(
   const snapshot = await role('snapshot', daily, versionIn(timestamp, 'snapshot'));
   const targets = await role('targets', approvers, versionIn(snapshot, 'targets'));
   const status = await role('status', daily, versionIn(snapshot, 'status'));
-  const digest = told('status', () => {
-    const { targets: all } = bodyOf(status) as unknown as {
-      targets: Record<string, { hashes: { sha256: string } }>;
-    };
-    return all[STATUS_PATH]?.hashes.sha256 ?? '';
-  });
-  const said = await get(storedAt(STATUS_PATH, digest), mostOfTarget(STATUS_PATH));
-  if (!said || sha256(said) !== digest) throw damaged('status');
   const newest = daily.at(-1) as Holders;
   return {
     roles: new Map([
       ...[['timestamp', timestamp] as const, ['snapshot', snapshot] as const],
       ...[['targets', targets] as const, ['status', status] as const],
     ]),
-    status: told('status', () => read('status', said)),
+    status: await statusBy(status, get),
     former: ![timestamp, snapshot, status].every((file) => isBy(file, newest)),
   };
+}
+/** The document a signed status names. */
+async function statusBy(
+  role: Uint8Array,
+  get: (path: string, most: number) => Promise<Uint8Array | null>,
+): Promise<Status> {
+  const digest = told('status', () => {
+    const { targets: all } = bodyOf(role) as Body & {
+      readonly targets: Record<string, { hashes: { sha256: string } }>;
+    };
+    return all[STATUS_PATH]?.hashes.sha256 ?? '';
+  });
+  const said = await get(storedAt(STATUS_PATH, digest), mostOfTarget(STATUS_PATH));
+  if (!said || sha256(said) !== digest) throw damaged('status');
+  return told('status', () => read('status', said));
+}
+/**
+ * The newest status that is left where the place itself is damaged, by the online key that counts now; null: none is.
+ * There may have been a newer one: whoever could change the place could take that away.
+ */
+export async function statusLeftIn(
+  { store, source }: { readonly store: FeedStore; readonly source: FeedSource },
+  o: { readonly roots: readonly Uint8Array[]; readonly signal: AbortSignal },
+): Promise<Status | null> {
+  const { online } = readRoot(o.roots.at(-1) as Uint8Array).keepers;
+  const get = async (path: string, most: number) => {
+    const got = await source.get(path, { most, signal: o.signal });
+    return typeof got === 'string' ? null : got.bytes;
+  };
+  const versions: number[] = [];
+  for await (const { path } of store.list()) {
+    const [, version] = /^metadata\/([1-9]\d*)\.status\.json$/.exec(path) ?? [];
+    if (version) versions.push(Number(version));
+  }
+  for (const version of versions.sort((a, b) => b - a)) {
+    try {
+      const role = await get(`metadata/${version}.status.json`, mostOfRole('status'));
+      if (role && isBy(role, { keys: [online], threshold: 1 })) return await statusBy(role, get);
+    } catch (error) {
+      // One that is not whole says nothing, and the one before may.
+      if (
+        !(error instanceof FeedProblem || error instanceof Damaged || error instanceof SyntaxError)
+      )
+        throw error;
+    }
+  }
+  return null;
 }
 /** One approval as it was published, every file of it held against what its signers named. */
 export interface ApprovalThere {

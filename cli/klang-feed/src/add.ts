@@ -16,6 +16,7 @@ import type { Hosted } from './documents.ts';
 import { type FeedFolder, manifestAt, type Revision, Wrong } from './folder.ts';
 import { make, servable } from './made.ts';
 import { approvedOf } from './offer.ts';
+import { keepPage } from './open.ts';
 
 export interface AddOptions {
   /** Plugins' files the feed is to serve itself. */
@@ -64,6 +65,7 @@ export async function add(folder: FeedFolder, from: string, o: AddOptions = {}):
         for (const each of files) await folder.addFile(...each);
       },
     });
+    await keepPage(folder, added);
     return { ...added, how };
   } finally {
     await rm(work, { recursive: true, force: true });

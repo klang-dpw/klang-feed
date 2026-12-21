@@ -118,7 +118,7 @@ export function programSigner(publicPem: string, [program, ...args]: readonly st
         child.stdin.end(bytes);
       });
       if (!verify(digest, bytes, object, signature))
-        throw new Error(`${program} signed with another key.`);
+        throw new NotWritten(`${program} signed with another key.`);
       return signature.toString('hex');
     },
   };

@@ -5,9 +5,9 @@
  * This opens the files, and loads each plug-in once, to ask it for its native IDs: it is for plugins one would run.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, extname, join } from 'node:path';
+import { basename, dirname, extname, join, relative } from 'node:path';
 import { ID } from '@klang-feed/feed';
 import {
   type Architecture,
@@ -28,7 +28,7 @@ import {
   run,
   signingOf,
 } from '@klang-feed/verify';
-import { type FeedFolder, manifestAt, Wrong } from './folder.ts';
+import { digestOf, type FeedFolder, manifestAt, Wrong } from './folder.ts';
 import type { TestHost } from './host.ts';
 import { TO_WRITE } from './made.ts';
 import { approvedOf } from './offer.ts';
@@ -76,8 +76,9 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
   const into = join(folder.path, 'drafts', o.id);
   if (await stat(into).catch(() => null)) {
     if (!(await isAdded(folder, o.id, into)))
-      throw new Wrong(`There is a draft at ${into} that was not added. Add it, or delete it.`);
-    await rm(into, { recursive: true });
+      throw new Wrong(
+        `There is a draft at ${into} that is not what the feed has. Add it, or move it away.`,
+      );
   }
   const work = await mkdtemp(join(tmpdir(), 'klang-feed-new-'));
   const notes: string[] = [];
@@ -162,16 +163,30 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
   }
 }
 
-/** Whether a draft is what the feed's folder has as that revision: nothing of it is lost then. */
+/** Whether a draft is what the feed's folder has as that revision, and no more: nothing is lost with it then. */
 async function isAdded(folder: FeedFolder, id: string, draft: string): Promise<boolean> {
   const revisions = await folder.revisions();
+  const filesIn = async (path: string) =>
+    new Map(
+      await Promise.all(
+        (await readdir(path, { recursive: true, withFileTypes: true }))
+          .filter((each) => !each.isDirectory() && each.name !== '.DS_Store')
+          .map(async (each) => {
+            const at = join(each.parentPath, each.name);
+            return [relative(path, at), digestOf(await readFile(at))] as const;
+          }),
+      ),
+    );
   try {
     const said = new TextDecoder().decode(await writeManifest(await manifestAt(draft)));
     const { revision } = JSON.parse(said) as { revision: number };
     const of = revisions.find((each) => each.id === id && each.revision === revision);
-    return (
-      !!of && new TextDecoder().decode(await writeManifest(await folder.manifest(of))) === said
-    );
+    if (!of || new TextDecoder().decode(await writeManifest(await folder.manifest(of))) !== said)
+      return false;
+    const [mine, its] = await Promise.all([filesIn(draft), filesIn(of.folder)]);
+    // Compared already, whatever its spaces.
+    mine.delete('manifest.json');
+    return [...mine].every(([path, digest]) => its.get(path) === digest);
   } catch {
     // Unfinished: nobody could have added it.
     return false;
@@ -375,6 +390,8 @@ async function put(
   try {
     await writeFile(join(part, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     for (const { name, bytes } of pictures) await writeFile(join(part, 'media', name), bytes);
+    // One that was there is in the feed, whole.
+    await rm(into, { recursive: true, force: true });
     await rename(part, into);
   } finally {
     await rm(part, { recursive: true, force: true });

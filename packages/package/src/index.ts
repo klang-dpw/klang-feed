@@ -28,4 +28,4 @@ export {
 } from './placing.ts';
 export { PackageProblem } from './problem.ts';
 export { wrongWith } from './said.ts';
-export { webpParts, webpSize } from './webp.ts';
+export { isOnlyPicture, webpParts, webpSize } from './webp.ts';

@@ -17,11 +17,17 @@ export interface SignedBefore {
 }
 /** Every file these roles sign for a plugin: what the bins among them name. */
 export function filesSigned(roles: Roles): PluginFile[] {
-  type Targets = Record<string, { length: number; hashes: { sha256: string } }>;
+  type Targets = Record<
+    string,
+    { length: number; hashes: { sha256: string }; custom?: PluginFile['custom'] }
+  >;
   return [...roles]
     .filter(([role]) => role.startsWith(BIN_PREFIX))
     .flatMap(([, bytes]) => Object.entries(bodyOf(bytes).targets as Targets))
-    .map(([path, { length, hashes }]) => ({ path, length, sha256: hashes.sha256 }));
+    .map(([path, { length, hashes, custom }]) => ({
+      ...{ path, length, sha256: hashes.sha256 },
+      ...(custom ? { custom } : {}),
+    }));
 }
 /** Which package a path is, if it is one. */
 export function packageAt(path: string): { readonly id: string; readonly revision: number } | null {

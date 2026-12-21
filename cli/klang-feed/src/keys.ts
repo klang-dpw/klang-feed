@@ -29,13 +29,25 @@ const behind = z.strictObject({
 export const keysFolder = (feed: string): string =>
   join(process.env.KLANG_FEED_KEYS ?? join(homedir(), '.klang-feed'), feed);
 export const keyFile = (feed: string, role: Role): string => join(keysFolder(feed), `${role}.pem`);
+/** Where a key that is behind a program is named. */
+const programFile = (feed: string, role: Role) => join(keysFolder(feed), `${role}.json`);
+const isThere = (path: string) =>
+  stat(path).then(
+    () => true,
+    () => false,
+  );
+const ownKey = async (feed: string, role: Role) =>
+  (await isThere(programFile(feed, role))) ? programFile(feed, role) : keyFile(feed, role);
+/** Whether there is a key to sign with, before a person reads what they would sign. */
+export const hasKey = async (feed: string, role: Role, said?: string): Promise<boolean> =>
+  isThere(said ?? (await ownKey(feed, role)));
 
 /** The key for a role: what the person said, or the feed's own file. */
 export async function signerOf(feed: string, role: Role, said?: string): Promise<Signer> {
   // For a machine that publishes: its secret store hands the key over without a file.
   const given = role === 'online' && said === undefined && process.env.KLANG_FEED_ONLINE_KEY;
   if (given) return opened(given, 'KLANG_FEED_ONLINE_KEY');
-  return signerAt(said ?? keyFile(feed, role), role);
+  return signerAt(said ?? (await ownKey(feed, role)), role);
 }
 /** The key that lies there: a private one, whose passphrase is asked for, or the program that signs with it. */
 export async function signerAt(path: string, role: Role): Promise<Signer> {
@@ -51,6 +63,8 @@ export async function signerAt(path: string, role: Role): Promise<Signer> {
     if (!read.success) throw new Wrong(`${path} names no public key and program.`);
     return programSigner(read.data.public, read.data.sign);
   }
+  if (text.includes('PUBLIC KEY'))
+    throw new Wrong(`${path} is a public key, and only its private half can sign.`);
   if ((await stat(path)).mode & 0o077)
     throw new Wrong(`Others on this Mac can read ${path}. “chmod 600” keeps it yours alone.`);
   if (!text.includes('ENCRYPTED')) return opened(text, path);
@@ -105,13 +119,38 @@ export async function keepKey(path: string, pem: string): Promise<void> {
   }
 }
 
-/** Puts a key in the place of the one before, which is kept beside it under the number of the last root that named it. */
-export async function replaceKey(path: string, by: string, last: number): Promise<void> {
-  await rename(path, path.replace(/\.pem$/, `.root-${last}.pem`)).catch((error: unknown) => {
-    // It may lie elsewhere: on hardware, or in a machine's secret store.
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  });
-  await rename(by, path);
+/** Puts what was a role's key beside it, under the number of the last root that named it. It may lie elsewhere. */
+async function putAway(feed: string, role: Role, last: number): Promise<void> {
+  for (const path of [keyFile(feed, role), programFile(feed, role)])
+    await rename(path, path.replace(/\.(\w+)$/, `.root-${last}.$1`)).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    });
+}
+/** Puts a key in the place of the one before. */
+export async function replaceKey(
+  feed: string,
+  role: Role,
+  by: string,
+  last: number,
+): Promise<void> {
+  await putAway(feed, role, last);
+  await rename(by, keyFile(feed, role));
+}
+/**
+ * Remembers how a role signs from now on, where a program does: a copy of the file that names it, which holds nothing
+ * secret. A key that is a file of its own stays where its person keeps it. Answers whether signing finds it by itself.
+ */
+export async function keepProgram(
+  feed: string,
+  role: Role,
+  from: string,
+  last: number | null,
+): Promise<boolean> {
+  const text = await readFile(from, 'utf8');
+  if (last !== null) await putAway(feed, role, last);
+  if (!text.trimStart().startsWith('{')) return false;
+  await keepKey(programFile(feed, role), text);
+  return true;
 }
 
 /** A passphrase for a new key; empty: none. Typed twice, as a slip would lock the key for ever. */

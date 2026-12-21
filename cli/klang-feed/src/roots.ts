@@ -94,7 +94,7 @@ export async function newKey(
     throw error;
   }
   if (!next.done) return { ...next, key: waits };
-  await replaceKey(into, waits, next.number - 1);
+  await replaceKey(feed, role, waits, next.number - 1);
   return { ...next, key: into };
 }
 /** One more person's signature on the root that waits. */

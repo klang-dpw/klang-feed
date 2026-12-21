@@ -2,7 +2,14 @@
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { FeedProblem, feedId, folderSource, httpsSource } from '@klang-feed/feed';
-import { lockKey, makeKey, NotWritten, type PublicKey, pemSigner } from '@klang-feed/feed/write';
+import {
+  lockKey,
+  makeKey,
+  NotWritten,
+  type PublicKey,
+  pemSigner,
+  readRoot,
+} from '@klang-feed/feed/write';
 import { PackageProblem } from '@klang-feed/package';
 import { ContentsProblem } from '@klang-feed/verify';
 import { add } from './add.ts';
@@ -12,12 +19,24 @@ import { decide } from './decide.ts';
 import { doubtsOf, servedWrongly } from './doubt.ts';
 import { FeedFolder, Wrong } from './folder.ts';
 import { testHost } from './host.ts';
-import { ask, askNew, keepKey, keyFile, keysFolder, publicAt, signerAt, signerOf } from './keys.ts';
+import {
+  ask,
+  askNew,
+  hasKey,
+  keepKey,
+  keepProgram,
+  keyFile,
+  keysFolder,
+  publicAt,
+  type Role,
+  signerAt,
+  signerOf,
+} from './keys.ts';
 import { look, waitingIn } from './look.ts';
 import { TO_WRITE } from './made.ts';
 import { draft } from './new.ts';
 import { policyOf } from './offer.ts';
-import { keepPage, whoseIn, writePages, wrongInOpen } from './open.ts';
+import { whoseIn, writePages, wrongInOpen } from './open.ts';
 import { publishTo, servedFrom } from './publish.ts';
 import { recover } from './recover.ts';
 import { firstRoot, newKey, nextRoot, type Signing, signRoot } from './roots.ts';
@@ -136,7 +155,7 @@ async function init(): Promise<void> {
   const first = await firstRoot({
     ...{ name, signers, at: Date.now() },
     keepers: {
-      root: { keys: signers.map((each) => each.public), threshold: thresholdOf(signers.length) },
+      root: { keys: signers.map((each) => each.public), threshold: thresholdOf(signers.length, 1) },
       approval: { keys: [await publicOf(made.approval, values.approval)], threshold: 1 },
       online: await publicOf(made.online, values.online),
     },
@@ -151,16 +170,33 @@ async function init(): Promise<void> {
   }
   // Last: a feed whose keys were never kept would be dead from its first day.
   await folder.begin(settings, first);
+  // One of several is nobody's by itself: each holder says which is theirs.
+  const [root] = values.root?.length === 1 ? values.root : [];
+  await found(feed, { root, approval: values.approval, online: values.online }, null);
   say(`${name} is a feed, in ${folder.path}.`);
   say(`Its identity: ${feed}`);
   if (Object.values(made).some((pem) => pem))
     say(
       `Its keys: ${keysFolder(feed)}. Copy them somewhere safe: without them nobody can change it.`,
     );
+  if (values.root || values.approval || values.online)
+    for (const line of rootChanges(null, first)) say(line);
+}
+/** Keeps the way to sign of whoever named a key that is behind a program, and tells of one that is elsewhere. */
+async function found(
+  feed: string,
+  keys: Partial<Record<Role, string | undefined>>,
+  last: number | null,
+): Promise<void> {
+  for (const role of ['root', 'approval', 'online'] as const) {
+    const path = keys[role];
+    if (path && !(await keepProgram(feed, role, resolve(path), last)))
+      say(`Say where the ${role} key is each time you sign: --key <file>.`);
+  }
 }
 /** How many of a root's keys it takes. */
-function thresholdOf(keys: number): number {
-  const threshold = Number(values.threshold ?? 1);
+function thresholdOf(keys: number, otherwise: number): number {
+  const threshold = Number(values.threshold ?? Math.min(otherwise, keys));
   if (!Number.isInteger(threshold) || threshold < 1 || threshold > keys)
     throw new Wrong(`--threshold is how many of the ${many(keys, 'root key')} it takes to sign.`);
   return threshold;
@@ -197,6 +233,11 @@ const agreed = async (question: string): Promise<boolean> =>
 
 async function approve(): Promise<void> {
   const at = Date.now();
+  const feed = await id();
+  if (!(await hasKey(feed, 'approval', values.key)))
+    say(
+      '! There is no approval key here, so this only shows what one would sign. --key says where it is.',
+    );
   const source = await sourceOf(folder);
   const notWithdrawn = values['not-withdrawn'] ?? [];
   const prepared = await prepare(folder, { at, source, notWithdrawn });
@@ -233,10 +274,7 @@ async function approve(): Promise<void> {
     say('Nothing was signed.');
     return;
   }
-  const { number } = await sign(folder, prepared, [
-    await signerOf(await id(), 'approval', values.key),
-  ]);
-  if ((await folder.settings()).open) await writePages(folder);
+  const { number } = await sign(folder, prepared, [await signerOf(feed, 'approval', values.key)]);
   say(`Approval ${number} is signed. “klang-feed publish” puts it out.`);
 }
 
@@ -309,7 +347,6 @@ async function run(): Promise<number> {
       if (!rest.length) needs(undefined, 'which package');
       for (const from of rest) {
         const added = await add(folder, resolve(from), { files: values.file ?? [] });
-        await keepPage(folder, added);
         const how = {
           new: ', and new to it',
           next: '',
@@ -366,6 +403,14 @@ async function run(): Promise<number> {
       const online = await signerOf(await id(), 'online', values.key);
       const out = await publishTo(folder, {
         ...{ ...place, online, reports, web: createWeb(), repair: values.repair },
+        sure: (left) => {
+          say(
+            left
+              ? `! What lies there is damaged. The last word on what is paused and withdrawn that is left is of ${left}: a later one may be lost.`
+              : '! What lies there is damaged, and nothing is left of what it said is paused or withdrawn.',
+          );
+          return agreed('Does this folder say all that was paused and withdrawn since?');
+        },
       });
       say(
         `Approval ${out.approval} is out, with ${many(out.offered, 'package')}, until ${out.expires.slice(0, 10)}.`,
@@ -373,9 +418,10 @@ async function run(): Promise<number> {
       const last = (await folder.approvals()).at(-1);
       for (const each of await waitingIn(folder, last ? policyOf(last).packages : {}))
         say(`waits for an approval: ${each}`);
-      for (const { id, revision, reason } of out.carried)
+      const carried = Map.groupBy(out.carried, ({ id, revision }) => `${id} ${revision}`);
+      for (const [is, its] of carried)
         say(
-          `! ${id} ${revision} stays paused, as somebody published (${reason}), and this folder doesn’t say so yet. Bring it up to date; or “klang-feed resume ${id} ${revision}” ends it.`,
+          `! ${is} stays paused, as somebody published (${[...new Set(its.map(({ reason }) => reason))].join('; ')}), and this folder doesn’t say so yet. Bring it up to date; or “klang-feed resume ${is}” ends it.`,
         );
       say('Publish again every day: what a Mac may install from is never older than a week.');
       return RIGHT;
@@ -416,6 +462,10 @@ async function run(): Promise<number> {
       if (role !== undefined) {
         if (role !== 'approval' && role !== 'online')
           throw new Wrong('--new makes a key for “approval” or “online”.');
+        if (values.root || values.approval || values.online || values.threshold)
+          throw new Wrong(
+            '--new makes one key and changes nothing else. Name others in a root of its own.',
+          );
         const feed = await id();
         const signer = await signerOf(feed, 'root', values.key);
         const open = values['no-passphrase'] === true;
@@ -432,15 +482,19 @@ async function run(): Promise<number> {
         );
         return RIGHT;
       }
+      const feed = await id();
+      const { approval, online } = values;
+      const { root: was } = readRoot((await folder.roots()).at(-1) as Uint8Array).keepers;
       const named = async (path?: string) => (path ? publicAt(resolve(path)) : undefined);
-      const keys = await Promise.all((values.root ?? []).map((path) => publicAt(resolve(path))));
-      rooted(
-        await nextRoot(folder, {
-          ...(keys.length ? { root: { keys, threshold: thresholdOf(keys.length) } } : {}),
-          ...{ approval: await named(values.approval), online: await named(values.online) },
-          ...{ signer: await signerOf(await id(), 'root', values.key), at: Date.now(), confirm },
-        }),
-      );
+      const mine = await Promise.all((values.root ?? []).map((path) => publicAt(resolve(path))));
+      const keys = mine.length ? mine : was.keys;
+      const next = await nextRoot(folder, {
+        root: { keys, threshold: thresholdOf(keys.length, was.threshold) },
+        ...{ approval: await named(approval), online: await named(online) },
+        ...{ signer: await signerOf(feed, 'root', values.key), at: Date.now(), confirm },
+      });
+      rooted(next);
+      if (next.done) await found(feed, { approval, online }, next.number - 1);
       return RIGHT;
     }
     default:

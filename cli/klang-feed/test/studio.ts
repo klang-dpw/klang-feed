@@ -12,7 +12,6 @@ import { prepare, type Source, sign } from '../src/approve.ts';
 import { FeedFolder } from '../src/folder.ts';
 import { folderPlace, publishTo } from '../src/publish.ts';
 import { firstRoot } from '../src/roots.ts';
-import type { Reports } from '../src/validate/index.ts';
 
 export const START = Date.parse('2027-01-10T08:00:00Z');
 export const DAY = 86_400_000;
@@ -23,7 +22,7 @@ export class Studio {
   readonly folder = new FeedFolder(join(this.top, 'feed'));
   readonly out = join(this.top, 'out');
   readonly place = folderPlace(this.out);
-  readonly keys = {
+  keys = {
     root: pemSigner(makeKey('p256')),
     approval: pemSigner(makeKey('p256')),
     online: pemSigner(makeKey('ed25519')),
@@ -78,7 +77,9 @@ export class Studio {
     await sign(this.folder, prepared, [this.keys.approval]);
     return prepared.changes.lines;
   }
-  publish(more: { readonly repair?: boolean; readonly reports?: Reports } = {}) {
+  publish(
+    more: Partial<Pick<Parameters<typeof publishTo>[1], 'repair' | 'reports' | 'sure'>> = {},
+  ) {
     const { online } = this.keys;
     const at = { online, web: null, at: this.at };
     return publishTo(this.folder, { ...this.place, ...at, reports: null, ...more });

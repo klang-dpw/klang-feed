@@ -45,14 +45,31 @@ export const settings = z.strictObject({
   reserved: z._default(z.array(z.string()), []),
   /** Which feed this is, once it has begun: without its roots it is damaged then, and not new. */
   identity: z._default(z.nullable(digest), null),
+  /** Its last approval, and the digest of the list of its plugins as that made it: without either it is damaged. */
+  approved: z._default(
+    z.nullable(z.strictObject({ number: revision, list: z.nullable(digest) })),
+    null,
+  ),
 });
 export type Settings = z.infer<typeof settings>;
 
+/** How a reason begins that validation found: such a pause ends by itself, and a person's never does. */
+export const BY_VALIDATION = 'Validation: ';
 /** `feed/decisions.json`: what a person decided about what is in the folder, each with why and since when. */
 export const decisions = z.strictObject({
   format: z.literal('klang-decisions/1'),
   /** Can't be had from there for now. In force with the next publishing. */
-  paused: z.array(z.strictObject({ id, revision, way: place, reason: say, since: time })),
+  paused: z.array(
+    z.strictObject({
+      ...{ id, revision, way: place, since: time },
+      reason: say.check(
+        z.refine(
+          (said) => !said.startsWith(BY_VALIDATION),
+          `may not begin with “${BY_VALIDATION.trim()}”, as what validation finds does`,
+        ),
+      ),
+    }),
+  ),
   /** Pauses that a person ended, and when: a copy of the folder that never knew of one is told from this. */
   resumed: z.array(z.strictObject({ id, revision, at: time })),
   /** Never again, by digest: a file, a package, or a manifest. By status at once, by the next approval for good. */
@@ -79,8 +96,6 @@ export const decisions = z.strictObject({
     }),
   ),
 });
-/** How a reason begins that validation found: such a pause ends by itself, and a person's never does. */
-export const BY_VALIDATION = 'Validation: ';
 export type Decisions = z.infer<typeof decisions>;
 export const UNDECIDED: Decisions = {
   ...{ format: 'klang-decisions/1', paused: [], withdrawn: [], unfit: [] },
