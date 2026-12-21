@@ -5,17 +5,21 @@
 import { PLAIN } from '@klang-feed/feed';
 import * as z from 'zod/mini';
 import { code, text } from './pages.ts';
+import { MAC } from './validate/opened.ts';
 
 const LONGEST = 600;
 const LINES = 200;
 const line = z.string().check(z.maxLength(LONGEST), z.regex(PLAIN));
 const lines = z.array(line).check(z.maxLength(LINES));
 const commit = z.string().check(z.regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/));
+const mac = z.enum(['arm64', 'x86_64']);
 export const verdict = z.strictObject({
   format: z.literal('klang-verdict/1'),
   tool: z.strictObject({ name: line, version: line }),
   at: line,
   ...{ base: commit, head: commit, author: line },
+  /** Everything it changes, by its digest: the same where it was only brought up to the feed as it is now. */
+  proposes: z.string().check(z.regex(/^[0-9a-f]{64}$/)),
   /** What it proposes; null: no one package. */
   id: z.nullable(line),
   revision: z.nullable(z.number()),
@@ -24,6 +28,8 @@ export const verdict = z.strictObject({
   review: z.nullable(z.strictObject({ full: z.boolean(), why: lines })),
   /** The levels that were run to their end. */
   levels: z.array(z.number()),
+  /** The kinds of Mac it is for, and those it was tried on. */
+  ...{ runsOn: z.array(mac), tried: z.array(mac) },
   /** With any of these it can't be merged. */
   stops: lines,
   warns: lines,
@@ -84,6 +90,7 @@ function said(all: readonly Verdict[]): string {
   ];
   const { id, revision, review, needs, changes, head } = first;
   const levels = [...new Set(all.flatMap((one) => one.levels))].sort();
+  const untried = first.runsOn.filter((each) => !all.some(({ tried }) => tried.includes(each)));
   const part = (title: string, found: readonly string[]) =>
     found.length ? [`**${title}**`, '', ...found.map((said) => `- ${text(said)}`), ''] : [];
   const what = id ? `${code(`${id} ${revision ?? ''}`.trim())}` : 'This proposal';
@@ -96,7 +103,7 @@ function said(all: readonly Verdict[]): string {
     ...part('Good to know', each('notes')),
     ...(changes.length
       ? [
-          '<details><summary>What it says otherwise than the revision before</summary>',
+          '<details><summary>What it says otherwise than before</summary>',
           '',
           '```text',
           ...changes.map((said) => said.replaceAll('`', '’')),
@@ -108,9 +115,9 @@ function said(all: readonly Verdict[]): string {
     ...(passes(all)
       ? [
           needs === 'owner' ? 'It waits for this feed’s owner.' : 'It waits for a reviewer.',
-          ...(id && !levels.includes(5)
+          ...(untried.length
             ? [
-                'Nobody has tried it on a Mac yet: a reviewer starts that, once they know what it is.',
+                `Nobody has tried it on ${untried.map((each) => MAC[each]).join(' or ')} yet: a reviewer starts that, once they know what it is.`,
               ]
             : []),
           ...(review
@@ -121,7 +128,9 @@ function said(all: readonly Verdict[]): string {
               ]
             : []),
         ]
-      : ['Push to the same branch to mend it: it is looked at again by itself.']),
+      : [
+          'Push to the same branch to mend it: it is looked at again by itself. What waits for somebody here, as a licence that nobody has read, needs nothing of you: say so, and once that is done close it and open it again.',
+        ]),
     '',
     `<sub>Looked at: ${levels.map((one) => LEVEL[one] ?? one).join(', ') || 'who changes what'}. Commit ${head.slice(0, 12)}, by ${first.tool.name} ${text(first.tool.version)}. What a machine finds nothing against isn’t safe for that.</sub>`,
     '',

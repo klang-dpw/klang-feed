@@ -1,4 +1,5 @@
 /** What is wrong in a feed's folder, as far as the folder itself can tell. */
+import { NotWritten } from '@klang-feed/feed/write';
 import { prepare } from './approve.ts';
 import { servedWrongly } from './doubt.ts';
 import type { FeedFolder } from './folder.ts';
@@ -27,8 +28,13 @@ export async function check(
   for (const line of await wrongInOpen(folder)) wrong.push({ stops: true, line });
   // An approval would find these as well: revisions that were changed, or don't rise.
   if ((await folder.hasRoot()) && !wrong.some(({ stops }) => stops)) {
-    const { offer } = await prepare(folder, { at: Date.now(), source: null });
-    for (const made of offer.unsigned)
+    const prepared = await prepare(folder, { at: Date.now(), source: null }).catch(
+      (error: unknown) => {
+        if (!(error instanceof NotWritten)) throw error;
+        wrong.push({ stops: true, line: error.message });
+      },
+    );
+    for (const made of prepared?.offer.unsigned ?? [])
       for (const each of await servedWrongly(folder, made, null))
         wrong.push({ stops: true, line: `${made.id} ${made.revision}: ${each}` });
   }

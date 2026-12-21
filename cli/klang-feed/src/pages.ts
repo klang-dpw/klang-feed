@@ -46,6 +46,10 @@ export const text = (said: string) =>
     .replace(/[\\`*_[\]|~$]|&(?=#?\w+;)|:(?=\/\/)|(?<=www)\./gi, '\\$&')
     // GitHub looks for these in the finished text, where no escape is left: a space without width parts them.
     .replace(/@(?=\w)/g, '@\u200b')
+    // An issue, here or in another project, and a commit: it would be told of there.
+    .replace(/#(?=\d)/g, '#\u200b')
+    .replace(/\bGH-(?=\d)/gi, '$&\u200b')
+    .replace(/\b[0-9a-f](?=[0-9a-f]{6,63}\b)(?=[0-9a-f]*\d)/gi, '$&\u200b')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/^(\s*)([-+=#]|\d+(?=[.)](?:\s|$)))/gm, (_, space, mark) =>

@@ -4,11 +4,15 @@ import { promisify } from 'node:util';
 import { type FeedFolder, Wrong } from './folder.ts';
 
 const exec = promisify(execFile);
+/** All the paths of a large feed, twice over. */
+const MOST = 256_000_000;
 export const gitIn =
   ({ path }: FeedFolder) =>
   async (...args: string[]): Promise<string> =>
     (
-      await exec('git', ['--no-replace-objects', '-C', path, ...args], { encoding: 'utf8' })
+      await exec('git', ['--no-replace-objects', '-C', path, ...args], {
+        ...{ encoding: 'utf8', maxBuffer: MOST },
+      })
     ).stdout.trim();
 
 /** One file that a commit changes, against another. */
@@ -21,10 +25,9 @@ export interface Change {
   /** What is in it, by its digest; null where it is gone. */
   readonly blob: string | null;
 }
-/** What a proposal changes, against where it left the feed's own line. Nothing of it is checked out. */
-export async function changesIn(folder: FeedFolder, base: string, head: string): Promise<Change[]> {
+/** What a proposal changes, against where it left the feed's own line (`from`). Nothing of it is checked out. */
+export async function changesIn(folder: FeedFolder, from: string, head: string): Promise<Change[]> {
   const git = gitIn(folder);
-  const from = await git('merge-base', base, head);
   const said = await git(
     'diff-tree',
     '-r',

@@ -85,7 +85,10 @@ export async function wrongInOpen(folder: FeedFolder): Promise<string[]> {
   }
   wrong.push(
     ...wrongNames(
-      lies.publishers.map((name) => [name, publishers.get(name)?.name ?? name]),
+      lies.publishers.map((folder) => {
+        const { name = folder, formerly = [] } = publishers.get(folder) ?? {};
+        return [folder, name, ...formerly] as const;
+      }),
       reserved,
     ),
   );
@@ -124,9 +127,9 @@ export async function wrongInOpen(folder: FeedFolder): Promise<string[]> {
   }
   return [...wrong, ...(await wrongInList(folder))];
 }
-/** Publishers that could pass for somebody else, by the name of their folder or by the one people read. */
+/** Publishers that could pass for somebody else, by the name of their folder or by one people read, or did. */
 function wrongNames(
-  publishers: readonly (readonly [folder: string, name: string])[],
+  publishers: readonly (readonly [folder: string, ...names: string[]])[],
   reserved: readonly string[],
 ): string[] {
   const wrong: string[] = [];
@@ -187,9 +190,9 @@ async function wrongWith(folder: FeedFolder, made: Made, who: Publisher | null):
   return who && !who.curates ? [...wrong, ...notTheirs(manifest, who)] : wrong;
 }
 /** What says that a maker's package isn't of their own plugin. */
-function notTheirs(manifest: KlangPackage, { name, teams }: Publisher): string[] {
+function notTheirs(manifest: KlangPackage, { name, formerly, teams }: Publisher): string[] {
   const wrong: string[] = [];
-  if (manifest.product.maker !== name)
+  if (![name, ...formerly].includes(manifest.product.maker))
     wrong.push(`its maker is “${manifest.product.maker}”, and this is the folder of “${name}”`);
   const signing = manifest.install.flatMap((way) => (way.how === 'ready-made' ? way.signing : []));
   for (const { bundle, team } of signing)
@@ -213,7 +216,7 @@ export async function whoseIn(
   return all.flatMap(([name, who]) =>
     who
       ? [
-          `publisher ${name}: ${who.name}, ${who.curates ? 'which has other people’s plugins' : `teams ${who.teams.join(', ') || 'none'}, accounts ${who.accounts.join(', ') || 'none'}, ${who.domain ? `domain ${who.domain.name}` : 'no domain'}`}`,
+          `publisher ${name}: ${who.name}, ${who.curates ? 'which has other people’s plugins' : `teams ${who.teams.join(', ') || 'none'}, accounts ${who.accounts.map((one) => one.name).join(', ') || 'none'}, ${who.domain ? `domain ${who.domain.name}` : 'no domain'}`}`,
         ]
       : [],
   );

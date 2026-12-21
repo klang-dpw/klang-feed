@@ -102,7 +102,12 @@ export class Studio {
 /** A maker with a folder of its own, in a feed that others send packages to. */
 export const WHO = {
   ...{ format: 'klang-publisher/1', name: 'Example Audio', curates: false, website: null },
-  ...{ accounts: ['acme-dev'], teams: ['ABCDE12345'], domain: null, contact: null },
+  ...{
+    accounts: [{ name: 'acme-dev', id: 7 }],
+    teams: ['ABCDE12345'],
+    domain: null,
+    contact: null,
+  },
 } as const;
 export const PUBLISHER = 'publishers/acme/publisher.json';
 export const at = (studio: Studio, path: string) => join(studio.folder.path, path);

@@ -84,7 +84,7 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
   klang-feed status --at <folder or https address>        what is published, and what waits
              [--identity <identity>]      from anywhere else than the feed's own folder
   klang-feed recover --from <folder or https address>     an old copy of this folder, up to what is published
-  klang-feed gate --base <commit> --head <commit> --author <name>   whether a proposal to an open feed may be merged
+  klang-feed gate --base <commit> --head <commit> --author <name> --author-id <number>   whether a proposal to an open feed may be merged
              [--open] [--try]             with its files opened, and run, as “validate” does
              [--to <file>]                what was found, for “klang-feed comment”
   klang-feed comment <file>…              what one or more of those say, in one comment. Ends with 1 where it may not
@@ -128,6 +128,7 @@ const parse = () =>
         base: { type: 'string' },
         head: { type: 'string' },
         author: { type: 'string' },
+        'author-id': { type: 'string' },
         try: { type: 'boolean' },
         repair: { type: 'boolean' },
       },
@@ -430,7 +431,10 @@ async function run(): Promise<number> {
           {
             base: needs(values.base, 'where it began: --base <commit>'),
             head: needs(values.head, 'what is proposed: --head <commit>'),
-            author: needs(values.author, 'who proposes it, on GitHub: --author <name>'),
+            author: {
+              name: needs(values.author, 'who proposes it, on GitHub: --author <name>'),
+              id: Number(needs(values['author-id'], 'their number there: --author-id <number>')),
+            },
           },
           {
             ...{ web: values.unchecked ? null : createWeb(), now: new Date() },
@@ -448,8 +452,8 @@ async function run(): Promise<number> {
       const all = await Promise.all(
         rest.map(async (path) => verdict.parse(JSON.parse(await readFile(resolve(path), 'utf8')))),
       );
-      // One of another commit speaks of what isn't proposed any more.
-      if (new Set(all.map(({ base, head }) => `${base} ${head}`)).size > 1)
+      // One of something else speaks of what isn't proposed any more.
+      if (new Set(all.map(({ id, proposes }) => `${id} ${proposes}`)).size > 1)
         throw new Wrong('These speak of different proposals.');
       process.stdout.write(commentOf(all));
       return passes(all) ? RIGHT : WRONG;

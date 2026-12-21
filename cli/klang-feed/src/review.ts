@@ -16,14 +16,18 @@ export function howMuch(
   now: Made,
   before: Made | null,
   o: {
+    /** As the feed has it, and not as the proposal does. */
     readonly publisher: Publisher | null;
     /** The feed's own bot, or whoever keeps the feed, sends it. */
     readonly keeps: boolean;
     readonly isNew: boolean;
+    /** The checks warn of something. */
+    readonly warned: boolean;
   },
 ): HowMuch {
   const why: string[] = [];
   if (o.isNew) why.push('a new publisher');
+  if (o.warned) why.push('the checks warn of something');
   if (!before) return { full: true, why: [...why, 'a new plugin'] };
   const teams = now.manifest.install.flatMap((way) =>
     way.how === 'ready-made' ? way.signing.map(({ team }) => team) : [null],

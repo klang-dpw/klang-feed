@@ -4,10 +4,11 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import type { Publisher } from '../src/documents.ts';
+import type { Account, Publisher } from '../src/documents.ts';
 import { gate } from '../src/gate.ts';
 import { make } from '../src/made.ts';
 import { writePages } from '../src/open.ts';
+import { spelledTwice } from '../src/proposal.ts';
 import { howMuch } from '../src/review.ts';
 import { commentOf, cut, passes, type Verdict, verdict } from '../src/verdict.ts';
 import { at, change, opened, propose, type Studio, WHO } from './studio.ts';
@@ -19,14 +20,17 @@ const git = (...args: string[]) => {
   return said.toString().trim();
 };
 let base = '';
+/** Everybody's number on GitHub. */
+const PEOPLE = ['keeper', 'looks[bot]', 'mallory', 'newer-dev', 'somebody'];
+const who = (name: string) => ({ name, id: name === 'acme-dev' ? 7 : 100 + PEOPLE.indexOf(name) });
 /** A feed with one of Acme's, approved, and one that is not Klang's own. The keeper is `keeper`. */
 before(async () => {
   studio = await opened();
   change(at(studio, 'feed/feed.json'), (text) =>
-    JSON.stringify({ ...JSON.parse(text), accounts: ['keeper', 'looks[bot]'] }),
+    JSON.stringify({ ...JSON.parse(text), accounts: [who('keeper'), who('looks[bot]')] }),
   );
   mkdirSync(at(studio, 'publishers/klang'), { recursive: true });
-  const curates = { ...WHO, name: 'Klang', curates: true, accounts: ['keeper'], teams: [] };
+  const curates = { ...WHO, name: 'Klang', curates: true, accounts: [who('keeper')], teams: [] };
   writeFileSync(at(studio, 'publishers/klang/publisher.json'), JSON.stringify(curates));
   await studio.approve();
   writeFileSync(at(studio, 'tools.json'), '{}\n');
@@ -41,17 +45,21 @@ before(async () => {
 after(() => studio[Symbol.dispose]());
 
 /** What the gate says of this proposal, which is gone again afterwards. */
-async function of(author: string, propose: () => unknown): Promise<Verdict> {
+async function of(
+  author: string | Account,
+  propose: () => unknown,
+  signed = '-sqm',
+): Promise<Verdict> {
   try {
     await propose();
     git('add', '-A');
-    git('commit', '-qm', 'A proposal', '--allow-empty');
+    git('commit', signed, 'A proposal', '--allow-empty');
     const head = git('rev-parse', 'HEAD');
     // The folder it runs in is the feed's own, and not what is proposed.
     git('reset', '-q', '--hard', base);
     const found = await gate(
       studio.folder,
-      { base, head, author },
+      { base, head, author: typeof author === 'string' ? who(author) : author },
       { web: null, now: new Date(studio.at) },
     );
     return verdict.parse(JSON.parse(JSON.stringify(cut(found))));
@@ -70,7 +78,7 @@ const next = async () => {
 };
 
 test('a maker’s next version passes, and says what it changes and how closely to look', async () => {
-  const found = await of('Acme-Dev', next);
+  const found = await of('acme-dev', next);
   assert.deepStrictEqual(found.stops, []);
   assert.deepStrictEqual([found.id, found.revision, found.needs], ['acme/gate', 2, 'reviewer']);
   assert.ok(found.changes.some((line) => /release\.version: "1\.1\.0"/.test(line)));
@@ -80,7 +88,7 @@ test('a maker’s next version passes, and says what it changes and how closely 
   assert.ok(passes([await of('looks[bot]', next)]));
   assert.match(
     (await of('mallory', next)).stops.join(),
-    /own accounts alone \(acme-dev\), and mallory/,
+    /own accounts alone \(acme-dev\), and mallory, whose number on GitHub is 102/,
   );
 });
 
@@ -91,9 +99,12 @@ test('what decides about a proposal is the feed’s, and never the proposal’s'
       'mallory',
       async () => {
         await next();
-        write('publishers/acme/publisher.json', JSON.stringify({ ...WHO, accounts: ['mallory'] }));
+        write(
+          'publishers/acme/publisher.json',
+          JSON.stringify({ ...WHO, accounts: [who('mallory')] }),
+        );
       },
-      /publisher\.json is changed by its own accounts alone, and mallory is none/,
+      /publisher\.json is changed by its own accounts alone, and mallory, .* is none/,
     ],
     [
       'mallory',
@@ -168,8 +179,8 @@ test('a new maker comes with a name that is theirs, and takes over what was unde
   const joins = async (accounts: readonly string[]) => {
     git('rm', '-rq', 'publishers/acme/gate');
     await propose(studio, 'newer/gate', 1);
-    const who = { ...WHO, accounts, teams: ['ABCDE12345'] };
-    write('publishers/newer/publisher.json', JSON.stringify(who));
+    const its = { ...WHO, name: 'Newer', accounts: accounts.map(who), formerly: ['Example Audio'] };
+    write('publishers/newer/publisher.json', JSON.stringify(its));
     await writePages(studio.folder, ['newer/gate']);
   };
   const found = await of('newer-dev', () => joins(['newer-dev']));
@@ -178,7 +189,7 @@ test('a new maker comes with a name that is theirs, and takes over what was unde
   assert.deepStrictEqual([found.needs, found.notes], ['owner', ['acme/gate would leave the feed']]);
   assert.match(
     (await of('mallory', () => joins(['newer-dev']))).stops.join('\n'),
-    /publishers\/newer\/publisher\.json doesn’t name mallory/,
+    /publisher\.json has to name whoever sends it among its accounts: \{ "name": "mallory", "id": 102 \}/,
   );
   const alone = await of('acme-dev', () => git('rm', '-rq', 'publishers/acme/gate'));
   assert.deepStrictEqual([alone.stops, alone.needs], [[], 'owner']);
@@ -217,11 +228,12 @@ test('a light review is for the same maker’s same plugin, signed by the same t
   const signed = structuredClone(one);
   for (const way of signed.manifest.install)
     if (way.how === 'ready-made') for (const each of way.signing) each.team = 'ABCDE12345';
-  const o = { publisher, keeps: false, isNew: false };
+  const o = { publisher, keeps: false, isNew: false, warned: false };
   const later = structuredClone(signed);
   Object.assign(later.manifest.release as object, { version: '1.2.0', tag: 'v1.2.0' });
   assert.deepStrictEqual(howMuch(later, signed, o), { full: false, why: [] });
   assert.match(howMuch(later, signed, { ...o, publisher: null }).why.join(), /no domain/);
+  assert.match(howMuch(later, signed, { ...o, warned: true }).why.join(), /warn of something/);
   assert.match(howMuch(later, null, o).why.join(), /a new plugin/);
   assert.match(howMuch(one, one, o).why.join(), /no Apple team|^$/);
   const other = structuredClone(later);
@@ -232,4 +244,170 @@ test('a light review is for the same maker’s same plugin, signed by the same t
     texts: ['https://github.com/other/gate/blob/v1/LICENSE'],
   });
   assert.match(howMuch(moved, signed, o).why.join(), /somewhere else: github\.com\/other\/gate/);
+});
+
+test('an account is its number, so a name somebody gave up opens nothing', async () => {
+  const found = await of({ name: 'acme-dev', id: 999 }, next);
+  assert.match(
+    found.stops.join(),
+    /own accounts alone \(acme-dev\), and acme-dev, .* 999, is none/,
+  );
+  assert.deepStrictEqual((await of({ name: 'acme-new', id: 7 }, next)).stops, []);
+});
+
+test('it always answers, and what is wrong in the feed already stops nobody else', async () => {
+  const first = base;
+  try {
+    // Merged at the wrong moment: what the owner had signed was changed by another proposal.
+    change(at(studio, 'publishers/acme/gate/1/manifest.json'), (text) =>
+      text.replace('1.1.0', '1.1.1'),
+    );
+    await writePages(studio.folder, ['acme/gate']);
+    git('add', '-A');
+    git('commit', '-sqm', 'Changed since it was signed');
+    base = git('rev-parse', 'HEAD');
+    const other = await of('somebody', () => write('SECURITY.md', 'Tell us at once.\n'));
+    assert.deepStrictEqual(other.stops, []);
+    // And whoever mends it can.
+    const mends = await of('acme-dev', () => git('checkout', '-q', first, '--', 'publishers'));
+    assert.deepStrictEqual(mends.stops, []);
+    const worse = await of('acme-dev', async () => {
+      change(at(studio, 'publishers/acme/gate/1/manifest.json'), (text) =>
+        text.replace('1.1.1', '1.1.2'),
+      );
+      await writePages(studio.folder, ['acme/gate']);
+    });
+    assert.match(worse.stops.join(), /acme\/gate 1 was changed since it was approved/);
+  } finally {
+    base = first;
+    git('reset', '-q', '--hard', base);
+  }
+  const many = await of('mallory', () => {
+    for (let each = 0; each < 9000; each += 1) write(`more/a-rather-long-name-${each}.md`, 'x');
+  });
+  assert.match(many.stops.join(), /9000 files, and may change 400/);
+});
+
+test('a publisher’s own word about itself is told, and earns it nothing before somebody looked', async () => {
+  const says = (more: object) => async () => {
+    write('publishers/acme/publisher.json', JSON.stringify({ ...WHO, ...more }));
+    await writePages(studio.folder, ['acme/gate']);
+  };
+  const domain = { name: 'apple.example', since: '2020-01-01' };
+  const found = await of('acme-dev', async () => {
+    await next();
+    await says({ domain })();
+  });
+  assert.deepStrictEqual([found.stops, found.needs, found.id], [[], 'owner', 'acme/gate']);
+  assert.match(found.warns.join(), /apple\.example is its own/);
+  assert.match(found.review?.why.join() ?? '', /shown no domain/);
+  assert.match(
+    found.changes.join('\n'),
+    /publisher acme, domain\.name: nothing → "apple\.example"/,
+  );
+  // With the pages that show it, and with another name that its packages can't have yet.
+  const alone = await of('acme-dev', says({ name: 'Example Sound', formerly: ['Example Audio'] }));
+  assert.deepStrictEqual([alone.stops, alone.id], [[], null]);
+  assert.match(alone.changes.join('\n'), /name: "Example Audio" → "Example Sound"/);
+});
+
+test('a name that left is nobody else’s, and what people have is taken out for a better one alone', async () => {
+  const first = base;
+  const ours = async (id: string, by: string) => {
+    await propose(studio, id, 1);
+    const its = { ...WHO, name: 'Newer', formerly: ['Example Audio'], accounts: [who(by)] };
+    write('publishers/newer/publisher.json', JSON.stringify(its));
+    await writePages(studio.folder, [id]);
+  };
+  try {
+    git('rm', '-rq', 'publishers/acme');
+    git('commit', '-sqm', 'Acme leaves');
+    base = git('rev-parse', 'HEAD');
+    const taken = await of('mallory', async () => {
+      await propose(studio, 'acme/gate', 2);
+      const its = { ...WHO, accounts: [who('mallory')] };
+      write('publishers/acme/publisher.json', JSON.stringify(its));
+      await writePages(studio.folder, ['acme/gate']);
+    });
+    assert.match(taken.stops.join(), /acme was somebody’s here/);
+  } finally {
+    base = first;
+    git('reset', '-q', '--hard', base);
+  }
+  // The same as if Klang had it, whose folder is everybody's.
+  const curated = JSON.stringify({ ...WHO, name: 'Acme', curates: true, teams: [] });
+  try {
+    write('publishers/acme/publisher.json', curated);
+    await writePages(studio.folder, ['acme/gate']);
+    git('add', '-A');
+    git('commit', '-sqm', 'It has other people’s');
+    base = git('rev-parse', 'HEAD');
+    const gone = await of('mallory', () => git('rm', '-rq', 'publishers/acme/gate'));
+    assert.match(gone.stops.join(), /acme\/gate is offered: only its maker or who keeps/);
+    const over = await of('newer-dev', async () => {
+      git('rm', '-rq', 'publishers/acme/gate');
+      await ours('newer/gate', 'newer-dev');
+    });
+    assert.deepStrictEqual([over.stops, over.needs], [[], 'owner']);
+    const less = await of('newer-dev', async () => {
+      git('rm', '-rq', 'publishers/acme/gate');
+      await ours('newer/gate', 'newer-dev');
+      change(at(studio, 'publishers/newer/gate/1/manifest.json'), (text) =>
+        text.replace(/"nativeId": "./g, '"nativeId": "9'),
+      );
+    });
+    assert.match(less.stops.join(), /is offered, and newer\/gate has none of its plug-ins/);
+  } finally {
+    base = first;
+    git('reset', '-q', '--hard', base);
+  }
+});
+
+test('a page is what its manifest says, also where it was wrong before; and a Mac tells no letters apart', async () => {
+  const first = base;
+  try {
+    change(at(studio, 'publishers/acme/gate/README.md'), (text) => `${text}\nAn older tool.\n`);
+    git('commit', '-qam', 'A page from before', '-s');
+    base = git('rev-parse', 'HEAD');
+    const page = () => write('publishers/acme/gate/README.md', '[Get it](https://evil.example)\n');
+    assert.match((await of('acme-dev', page)).stops.join(), /README\.md is not what its manifest/);
+    const beside = await of('mallory', () => {
+      page();
+      write('NEWS.md', 'News.\n');
+    });
+    assert.match(beside.stops.join('\n'), /own accounts alone[\s\S]*is not what its manifest/);
+  } finally {
+    base = first;
+    git('reset', '-q', '--hard', base);
+  }
+  const twice = [
+    { path: 'Publishers/acme/README.md', mode: '100644', blob: 'x', how: 'added' as const },
+    { path: 'security.md', mode: '100644', blob: 'x', how: 'added' as const },
+  ];
+  assert.deepStrictEqual(spelledTwice(twice, ['publishers/acme/publisher.json', 'SECURITY.md']), [
+    'Publishers is publishers to a Mac: only one can be',
+    'Publishers/acme is publishers/acme to a Mac: only one can be',
+    'security.md is SECURITY.md to a Mac: only one can be',
+  ]);
+});
+
+test('what nobody signed off waits, and nobody is told of by a number', async () => {
+  const found = await of('acme-dev', next, '-qm');
+  assert.match(found.stops.join(), /isn’t signed off: “git commit --amend -s”/);
+  const said = commentOf([
+    { ...found, stops: ['closes acme/plugins#3, GH-7 and 0123456789abcdef0123, not 440 Hz'] },
+  ]);
+  assert.match(said, /plugins#\u200b3, GH-\u200b7 and 0\u200b123456789abcdef0123, not 440 Hz/);
+});
+
+test('several jobs say together on what it was tried', async () => {
+  const found = await of('acme-dev', next);
+  assert.deepStrictEqual([found.runsOn.length > 0, found.tried], [true, []]);
+  assert.match(commentOf([found]), /Nobody has tried it on/);
+  const [one, ...more] = found.runsOn;
+  const tried = [
+    { ...found, tried: [one as 'arm64'] },
+    ...more.map((each) => ({ ...found, tried: [each] })),
+  ];
+  assert.doesNotMatch(commentOf([found, ...tried]), /Nobody has tried it/);
 });

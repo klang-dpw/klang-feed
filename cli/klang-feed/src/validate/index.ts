@@ -349,16 +349,24 @@ function untried(
   runs: readonly Architecture[],
   last: Report | null,
 ): Look[] {
-  const files = manifest.install.flatMap((way) => (way.how === 'ready-made' ? way.files : []));
-  return (['arm64', 'x86_64'] as const)
-    .filter((each) => files.some((file) => file.for.includes(each)))
-    .map((each): Look => {
-      const [check, about] = ['works.untried', MAC[each]] as const;
-      const was = last?.checks.some((one) => one.check === 'works.loads' && isOf([each], one));
-      if (runs.includes(each) || was) return { check, about, saw: 'right' };
-      return { check, about, saw: 'wrong', found: 'nobody has tried it on one' };
-    });
+  const tried = [...runs, ...triedOn(last)];
+  return runsOn(manifest).map((each): Look => {
+    const [check, about] = ['works.untried', MAC[each]] as const;
+    if (tried.includes(each)) return { check, about, saw: 'right' };
+    return { check, about, saw: 'wrong', found: 'nobody has tried it on one' };
+  });
 }
+const MACS = ['arm64', 'x86_64'] as const;
+/** The kinds of Mac that a package has files for. */
+export function runsOn({ install }: KlangPackage): Architecture[] {
+  const files = install.flatMap((way) => (way.how === 'ready-made' ? way.files : []));
+  return MACS.filter((each) => files.some((file) => file.for.includes(each)));
+}
+/** Those a report says it was tried on, however that went. */
+export const triedOn = (report: Report | null): Architecture[] =>
+  MACS.filter((each) =>
+    report?.checks.some((one) => one.check === 'works.loads' && isOf([each], one)),
+  );
 /** GitHub, when nobody is asked. */
 const NOBODY = {
   project: async () => {
