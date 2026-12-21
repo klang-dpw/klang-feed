@@ -11,20 +11,25 @@ export type Pause = Status['paused'][number];
 export const begunBy = <T extends Pause>(pause: T, at: string): T =>
   pause.since > at ? { ...pause, since: at } : pause;
 
+export const isByValidation = ({ reason }: Pause): boolean => reason.startsWith(BY_VALIDATION);
+const isOf = (one: { id: string; revision: number }, { id, revision }: Pause) =>
+  one.id === id && one.revision === revision;
+/** Whether somebody here let it go again since it began. */
+export const isResumed = ({ resumed }: Pick<Decisions, 'resumed'>, pause: Pause): boolean =>
+  resumed.some((one) => isOf(one, pause) && one.at >= pause.since);
+
 /** Known is what is paused here for the same place, and what somebody here let go again since it began. */
 export function unknownIn(
   { paused, resumed }: Pick<Decisions, 'paused' | 'resumed'>,
   out: Pick<Status, 'paused' | 'at'>,
 ): Pause[] {
-  const isOf = (one: { id: string; revision: number }, { id, revision }: Pause) =>
-    one.id === id && one.revision === revision;
   return out.paused
     .map((each) => begunBy(each, out.at))
     .filter(
       (each) =>
-        // What validation found it finds again, or doesn't.
-        !each.reason.startsWith(BY_VALIDATION) &&
+        // What validation found goes by its reports (publish.ts).
+        !isByValidation(each) &&
         !paused.some((one) => isOf(one, each) && one.way === each.way) &&
-        !resumed.some((one) => isOf(one, each) && one.at >= each.since),
+        !isResumed({ resumed }, each),
     );
 }

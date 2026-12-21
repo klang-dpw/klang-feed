@@ -54,7 +54,7 @@ export async function recover(
     await folder.addRoot(root);
   }
   const roots = await folder.roots();
-  const out = await publishedIn(source, { roots, signal });
+  const out = await publishedIn({ source }, { roots, signal });
   if (!out) throw new Wrong('Nothing is published there.');
   const mine = await folder.approvals({ lacking: true });
   const newest = bodyOf(out.roles.get('targets') as Uint8Array).version;

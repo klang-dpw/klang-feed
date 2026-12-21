@@ -209,6 +209,15 @@ export function pausesOf(report: Report | null): Pause[] {
   }
   return [...found.values()];
 }
+/**
+ * Whether what validation paused stays so. Only a later look that could look ends it: an older report that turned up
+ * again, or none at all, says nothing about it.
+ */
+export const staysPaused = (report: Report | null, since: string): boolean =>
+  !report ||
+  report.held ||
+  report.at <= since ||
+  report.checks.some(({ check, outcome }) => PAUSES[check] && outcome === 'not-run');
 
 /** The levels that run without a Mac. A package is published only once all of them have. */
 export const LEVELS = [1, 2, 3, 6] as const;

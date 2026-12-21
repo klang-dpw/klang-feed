@@ -6,14 +6,15 @@
  */
 import { mkdir, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
-import { NotWritten } from '@klang-feed/feed/write';
+import { goesWith, NotWritten } from '@klang-feed/feed/write';
 import { PackageProblem } from '@klang-feed/package';
+import { again, sourceIn } from './approve.ts';
 import { saysOtherwise } from './changes.ts';
 import { check } from './check.ts';
-import { checkout } from './commit.ts';
+import { checkout, isBefore } from './commit.ts';
 import type { Account, Publisher } from './documents.ts';
 import { facts } from './facts.ts';
-import { digestOf, type FeedFolder, type Revision, Wrong } from './folder.ts';
+import { type Approval, digestOf, type FeedFolder, type Revision, Wrong } from './folder.ts';
 import { bytesOf, type Change, changesIn, gitIn } from './git.ts';
 import type { TestHost } from './host.ts';
 import { type Made, make } from './made.ts';
@@ -193,6 +194,11 @@ async function judged(
         feed,
         its.filter(({ path }) => /^(?:feed|publishers)\//.test(path)),
       );
+    if (rules && !refused.length) {
+      const { stops, warns } = await publishable(feed, { base: before.base, last });
+      said.stops.push(...stops);
+      said.warns.push(...warns);
+    }
     // What was wrong before is no fault of this, but where this is about the very same.
     const touched = [...found.ids, ...found.publishers.map((name) => `publishers/${name}`)];
     for (const { stops, line } of await wrongIn(feed, offered))
@@ -255,6 +261,41 @@ async function judged(
   function isTheirsBefore(gone: string): boolean {
     return isTheirs(publishers.get(gone.split('/')[0] as string), author);
   }
+}
+/**
+ * Whether the feed goes on being published with this, pauses too: an approval that nobody can make again, or that its root
+ * doesn't go with, stops all of it once it is merged.
+ */
+async function publishable(
+  feed: FeedFolder,
+  o: { readonly base: string; readonly last: Approval | undefined },
+): Promise<{ readonly stops: string[]; readonly warns: string[] }> {
+  const [approvals, roots] = [await feed.approvals(), await feed.roots()];
+  const [approval, root] = [approvals.at(-1), roots.at(-1)];
+  if (!approval || !root) return { stops: [], warns: [] };
+  const isNew = approval.number !== o.last?.number;
+  try {
+    goesWith(root, approval.roles.get('targets') as Uint8Array);
+  } catch (error) {
+    const why = wordsOf(error, feed);
+    return isNew
+      ? { stops: [`approval ${approval.number}: ${why}`], warns: [] }
+      : {
+          stops: [],
+          warns: [`${why} Until that is merged too nothing is published, no pause either`],
+        };
+  }
+  if (!isNew) return { stops: [], warns: [] };
+  const source = sourceIn(approval);
+  if (source && !(await isBefore(feed, source.commit, o.base)))
+    return {
+      stops: [
+        `approval ${approval.number} was made from commit ${source.commit}, which isn’t merged: merge what it is made from first, pull, and approve then`,
+      ],
+      warns: [],
+    };
+  await again(feed, approval);
+  return { stops: [], warns: [] };
 }
 const nativesIn = ({ contents }: Made['manifest']) =>
   contents.bundles.flatMap(({ components }) => components.map(({ nativeId }) => nativeId));

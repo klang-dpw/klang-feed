@@ -4,12 +4,16 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { type Body, makeKey, pemSigner } from '@klang-feed/feed/write';
+import { prepare, sign } from '../src/approve.ts';
+import { isMerged } from '../src/commit.ts';
 import type { Account, Publisher } from '../src/documents.ts';
 import { gate } from '../src/gate.ts';
 import { make } from '../src/made.ts';
 import { writePages } from '../src/open.ts';
 import { spelledTwice } from '../src/proposal.ts';
 import { howMuch } from '../src/review.ts';
+import { nextRoot } from '../src/roots.ts';
 import { commentOf, cut, passes, type Verdict, verdict } from '../src/verdict.ts';
 import { at, change, opened, propose, type Studio, WHO } from './studio.ts';
 
@@ -430,4 +434,65 @@ test('several jobs say together on what it was tried', async () => {
     ...more.map((each) => ({ ...found, tried: [each] })),
   ];
   assert.doesNotMatch(commentOf([found, ...tried]), /Nobody has tried it/);
+});
+
+test('an approval that nobody could make again, or that its root doesn’t go with, is stopped before it stops publishing', async () => {
+  const [was, keys] = [base, { ...studio.keys }];
+  const keep = (words: string) => {
+    git('add', '-A');
+    git('commit', '-sqm', words);
+    return git('rev-parse', 'HEAD');
+  };
+  const repository = 'https://example.org/acme/feed';
+  const settings = () =>
+    change(at(studio, 'feed/feed.json'), (text) =>
+      JSON.stringify({ ...JSON.parse(text), repository }),
+    );
+  try {
+    settings();
+    base = keep('It has an address');
+    git('update-ref', 'refs/remotes/origin/main', base);
+    const right = await of('keeper', () => studio.approve({ repository, commit: base }));
+    assert.deepStrictEqual(right.stops, []);
+    assert.strictEqual(await isMerged(studio.folder, base), true);
+
+    // Made on a branch, which is squashed when it is merged.
+    const onBranch = await of('keeper', async () => {
+      write('SECURITY.md', 'Tell us now.\n');
+      const commit = keep('Beside it');
+      assert.strictEqual(await isMerged(studio.folder, commit), false);
+      await studio.approve({ repository, commit });
+    });
+    assert.match(onBranch.stops.join(), /approval 2 was made from commit \w+, which isn’t merged/);
+    // Signed for one commit, and not what it gives.
+    const other = await of('keeper', async () => {
+      const source = { repository, commit: base };
+      const { composed, ...rest } = await prepare(studio.folder, { at: studio.at, source });
+      const targets = { ...(composed.roles.get('targets') as Body), more: 1 };
+      const roles = new Map([...composed.roles, ['targets', targets]]);
+      const its = { ...rest, composed: { ...composed, roles } };
+      await sign(studio.folder, its, [keys.approval]);
+    });
+    assert.match(other.stops.join(), /is not what commit/);
+
+    // A new online key: the root goes first, and is told to be followed; the approval before it is none for it.
+    const online = pemSigner(makeKey('ed25519'));
+    const signer = keys.root;
+    const root = () =>
+      nextRoot(studio.folder, {
+        ...{ online: online.public, signer, at: studio.at, confirm: async () => true },
+      });
+    const alone = await of('keeper', root);
+    assert.deepStrictEqual(alone.stops, []);
+    assert.match(alone.warns.join(), /approve again.*nothing is published, no pause either/);
+    const both = await of('keeper', async () => {
+      await studio.approve({ repository, commit: base });
+      await root();
+    });
+    assert.match(both.stops.join(), /approval 2: .*online key before/);
+  } finally {
+    base = was;
+    git('reset', '-q', '--hard', base);
+    git('update-ref', '-d', 'refs/remotes/origin/main');
+  }
 });

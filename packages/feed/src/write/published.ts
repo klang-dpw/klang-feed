@@ -22,9 +22,12 @@ export interface PublishedNow {
    */
   readonly former: boolean;
 }
-/** Null: nothing is published there. Refuses another feed's place, and what this feed's keys didn't sign. */
+/**
+ * Null: nothing is published there. Refuses another feed's place, and what this feed's keys didn't sign. Whoever writes there
+ * gives the store too: metadata without its timestamp is a feed that somebody damaged, and none that is new.
+ */
 export async function publishedIn(
-  source: FeedSource,
+  { source, store }: { readonly source: FeedSource; readonly store?: FeedStore },
   o: { readonly roots: readonly Uint8Array[]; readonly signal: AbortSignal },
 ): Promise<PublishedNow | null> {
   const get = async (path: string, most: number) => {
@@ -42,7 +45,10 @@ export async function publishedIn(
       'Another feed is published there. Give this one a place of its own, or empty that one first.',
     );
   }
-  if (!(await get('metadata/timestamp.json', mostOfRole('timestamp')))) return null;
+  if (!(await get('metadata/timestamp.json', mostOfRole('timestamp')))) {
+    if (first || (store && (await hasMetadata(store)))) throw damaged('timestamp');
+    return null;
+  }
 
   // A key that was replaced since still says what it said.
   const keepers = o.roots.map((root) => readRoot(root).keepers);
@@ -72,6 +78,10 @@ export async function publishedIn(
     status: await statusBy(status, get),
     former: ![timestamp, snapshot, status].every((file) => isBy(file, newest)),
   };
+}
+async function hasMetadata(store: FeedStore): Promise<boolean> {
+  for await (const { path } of store.list()) if (path.startsWith('metadata/')) return true;
+  return false;
 }
 /** The document a signed status names. */
 async function statusBy(

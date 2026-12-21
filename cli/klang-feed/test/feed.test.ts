@@ -45,6 +45,7 @@ const says = (work: Promise<unknown>) =>
     (error) => (error instanceof FeedProblem ? error.kind : String(error.message)),
   );
 const confirm = async () => true;
+const DECISIONS = (studio: Studio) => join(studio.folder.path, 'feed/decisions.json');
 /** As a copy from before says it: the last approval it knows of. */
 function neverApproved({ folder }: Studio, number: number | null): void {
   const path = join(folder.path, 'feed/feed.json');
@@ -147,7 +148,12 @@ describe('a studio’s feed', () => {
     await studio.publish();
     studio.at += 160 * DAY;
     await studio.publish();
-    assert.match((await at(0)).join(), /targets ends/);
+    // That is a person's to do, and no fault of today's publishing.
+    assert.deepStrictEqual(await at(0), []);
+    const seen = await look({
+      ...{ root, source: studio.place.source, folder: null, now: studio.at, whole: false },
+    });
+    assert.match(seen.soon.join(), /targets ends/);
   });
 });
 
@@ -800,6 +806,90 @@ describe('what is out', () => {
     assert.deepStrictEqual(await paused(), []);
   });
 
+  test('what lacks its newest word is damaged, and never a new feed that forgets a pause', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await studio.approve();
+    await studio.publish();
+    const before = readFileSync(DECISIONS(studio));
+    await decide(studio.folder, 'pause', ['acme/gate', '1'], { why: 'It crashes', from: 'feed' });
+    await studio.publish();
+    writeFileSync(DECISIONS(studio), before);
+    for (const gone of ['timestamp.json', '1.root.json']) {
+      rmSync(join(studio.out, 'metadata', gone));
+      assert.match(await says(studio.publish()), /its timestamp is missing/);
+    }
+    const { carried } = await studio.publish({ repair: true, sure: async () => true });
+    assert.deepStrictEqual(
+      carried.map(({ reason }) => reason),
+      ['It crashes'],
+    );
+  });
+
+  test('what validation paused ends by a later look alone, or by a person', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await studio.approve();
+    const reports = new Reports(join(studio.top, 'reports'));
+    /** The report of a day, that found its file gone, there, or couldn't ask. */
+    const on = async (day: number, outcome: 'stops' | 'passes' | 'not-run', held = false) => {
+      const at = `2027-01-${10 + day}T08:00:00Z`;
+      const one = { check: 'file.gone', about: null, outcome, expected: null, found: null };
+      await reports.keep({
+        ...{ format: 'klang-report/1', package: 'acme/gate', revision: 1, digest: 'a'.repeat(64) },
+        ...{ at, tool: { name: 'x', version: '1' }, levels: [1, 2, 3, 6], held },
+        checks: [{ ...one, since: at, at, tries: 3, mark: null, compared: null }],
+      } as unknown as Parameters<typeof reports.keep>[0]);
+    };
+    const paused = async (with_: Reports | null = reports) => {
+      studio.at += 60_000;
+      await studio.publish({ reports: with_ });
+      const { feed } = await studio.mac();
+      return feed.read(async (view) => (await view.offered())[0]?.paused.length);
+    };
+    await on(0, 'passes');
+    assert.strictEqual(await paused(), 0);
+    studio.at += 3 * DAY;
+    await on(2, 'stops');
+    assert.strictEqual(await paused(), 1);
+    // None could be had; an older one was; and later ones that say nothing about it.
+    assert.strictEqual(await paused(null), 1);
+    await on(1, 'passes');
+    assert.strictEqual(await paused(), 1);
+    await on(3, 'not-run');
+    assert.strictEqual(await paused(), 1);
+    await on(3, 'passes', true);
+    assert.strictEqual(await paused(), 1);
+    await on(3, 'passes');
+    assert.strictEqual(await paused(), 0);
+    await on(4, 'stops');
+    assert.strictEqual(await paused(), 1);
+    const resumed = [{ id: 'acme/gate', revision: 1, at: '2027-01-14T09:00:00Z' }];
+    await studio.folder.decide((was) => ({ ...was, resumed }));
+    assert.strictEqual(await paused(null), 0);
+  });
+
+  test('a new online key forgets no pause without a word', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await studio.approve();
+    const before = readFileSync(DECISIONS(studio));
+    await decide(studio.folder, 'pause', ['acme/gate', '1'], { why: 'It crashes', from: 'feed' });
+    await studio.publish();
+    writeFileSync(DECISIONS(studio), before);
+    studio.keys.online = pemSigner(makeKey('ed25519'));
+    const { root: signer, online } = studio.keys;
+    await nextRoot(studio.folder, { online: online.public, signer, at: studio.at, confirm });
+    await studio.approve();
+    studio.at += DAY;
+    assert.match(await says(studio.publish()), /The online key was replaced .*: acme\/gate 1\./);
+    await decide(studio.folder, 'pause', ['acme/gate', '1'], { why: 'It crashes', from: 'feed' });
+    await studio.publish();
+  });
+
   test('a repair goes on with what was said there, and asks where nobody can tell any more', async () => {
     using studio = new Studio();
     await studio.begin();
@@ -951,6 +1041,21 @@ describe('what is out', () => {
       });
     await decide(studio.folder, 'withdraw', ['acme/gate', '1'], { why: 'Harm' });
     assert.deepStrictEqual((await seen()).unpublished, ['acme/gate 1 is withdrawn']);
+    // Whoever has the online key alone goes on without it, and looks well: only the folder tells.
+    const at = new Date(studio.at).toISOString().replace('.000', '');
+    await studio.folder.decide((was) => ({
+      ...was,
+      withdrawn: was.withdrawn.map((each) => ({ ...each, at })),
+    }));
+    const watched = async (hours: number) =>
+      (
+        await look({
+          ...{ root, source: studio.place.source, folder: studio.folder, whole: false },
+          ...{ now: studio.at + hours * 3_600_000, within: 26 },
+        })
+      ).problems.join();
+    assert.strictEqual(await watched(25), '');
+    assert.match(await watched(27), /acme\/gate 1 is withdrawn since .*, and that isn’t published/);
     await studio.publish();
     const { unpublished, withdrawn, waiting, problems } = await seen();
     assert.deepStrictEqual(

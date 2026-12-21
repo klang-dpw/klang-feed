@@ -127,7 +127,8 @@ It reads the published feed as a Mac that never saw it, checks every signature a
 paused, waiting for an approval, or about to run out.
 
 **Watch it from another machine.** A feed that nobody publishes any more looks well for a week. With `--within 26`, `status`
-ends with 1 as soon as the daily publishing was left out, or an approval in the folder it is run in isn't out. Run it each hour in a
+ends with 1 as soon as the daily publishing was left out, or an approval in the folder it is run in isn't out, or what was decided there more than
+26 hours ago. Run it each hour in a
 clone that is brought up to date first, somewhere that doesn't go down with what publishes, and have it tell you when it
 fails twice in a row, as publishing takes some minutes.
 
@@ -158,13 +159,14 @@ installed stays. If it had a `floor`, keep that in `feed/decisions.json`: its re
 feed go on from what they had. The folder you publish to may be empty: nothing in the old place is needed.
 
 **What is published was damaged**, or somebody wrote into it: `publish` refuses, and says what isn't as this feed signed
-it. Find out how that came; then `klang-feed publish --to … --repair` puts everything there anew. What was
+it, or lacks. Find out how that came; then `klang-feed publish --to … --repair` puts everything there anew. What was
 paused or withdrawn there stays so. Where too little is left to tell, it asks whether this folder says all of it. Another feed's place is
 never published over, not with `--repair` either: empty it first, if that is what you want.
 
 **Two copies of the folder** drift apart, so keep one, or keep it in git and pull before you approve. `publish` refuses
 from a copy that lacks an approval that is out, as it could bring back what the other one took away; so a job that publishes
-daily pulls first. A pause that is out and that the copy knows nothing of goes on, and is told.
+daily pulls first. A pause that is out and that the copy knows nothing of goes on, and is told; where the online key
+was replaced since, `publish` waits until you said of each whether it was yours.
 
 **The folder is lost, or only an old copy is left**: `klang-feed recover --from ~/Sites/acme-feed` (or the feed's address)
 brings the copy up to what is published: approvals, packages, withdrawals, pauses. It takes the folder as it was right
@@ -174,7 +176,7 @@ history is lost too, approve again before you publish.
 
 **Validation** finds what breaks by itself: `klang-feed validate` asks again whether links work and makers' files are
 still the ones you approved. A file that is gone, or another one than was approved, is paused at the next publishing by
-itself, and offered again once it is right. Everything else it finds is for you. Run it before the daily `publish`.
+itself, and offered again once a later run found it right. Everything else it finds is for you. Run it before the daily `publish`.
 
 **What is in the files** takes a Mac. `validate --open` brings and opens them, and holds what the package says (each
 bundle, its size, version, oldest macOS, processors, signature) against what is there; nothing of them runs. `approve` does
@@ -202,6 +204,10 @@ to its licence; its pictures take 2 MB at most, and hold nothing but the picture
 approval; a file that the feed serves is named in `hosted.json` by the address publishing takes it from (`from`), as no
 proposal carries it; and nothing lies among the packages that is no part of one. `reserved` in `feed.json` lists names
 that no publisher may have, or come close to, and `accounts` who keeps the feed, by their names on GitHub.
+
+**An approval comes after the merge.** It names the commit it was made from, and a branch that is squashed becomes another one. So
+merge what is to be approved, a new root too, pull, and approve then, as a proposal of its own. `approve` refuses what `origin`'s own
+line hasn't yet, and `gate` an approval that couldn't be published.
 
 **Whether a proposal may be merged**: `klang-feed gate --base main --head <commit> --author <name> --author-id <number>` holds one against the
 feed as it is without it. Who may change what, what was approved, what the feed says of itself: all of that is read from

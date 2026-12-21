@@ -18,7 +18,7 @@ import { prepare, sign } from './approve.ts';
 import { lookForNewer, measureNewer, take } from './bot.ts';
 import { rootChanges } from './changes.ts';
 import { check } from './check.ts';
-import { sourceOf } from './commit.ts';
+import { isMerged, sourceOf } from './commit.ts';
 import { decide } from './decide.ts';
 import { doubtsOf } from './doubt.ts';
 import { letItself } from './fit.ts';
@@ -280,11 +280,17 @@ const agreed = async (question: string): Promise<boolean> =>
 async function approve(): Promise<void> {
   const at = Date.now();
   const feed = await id();
-  if (!(await hasKey(feed, 'approval', values.key)))
+  const mine = await hasKey(feed, 'approval', values.key);
+  if (!mine)
     say(
       '! There is no approval key here, so this only shows what one would sign. --key says where it is.',
     );
   const source = await sourceOf(folder);
+  const { open } = await folder.settings();
+  if (mine && open && source && (await isMerged(folder, source.commit)) === false)
+    throw new Wrong(
+      `Commit ${source.commit} isn’t merged yet, and becomes another one when it is: nobody could make this approval again, and nothing would be published. Merge it, pull, and approve then.`,
+    );
   const notWithdrawn = values['not-withdrawn'] ?? [];
   const prepared = await prepare(folder, { at, source, notWithdrawn });
   const { lines, changed, first, letting } = prepared.changes;
@@ -373,6 +379,7 @@ async function status(): Promise<number> {
     say(`withdrawn: ${each}. Approve again to offer the revision before.`);
   for (const each of seen.unpublished) say(`waits to be published: ${each}`);
   for (const each of seen.waiting) say(`waits for an approval: ${each}`);
+  for (const each of seen.soon) say(`soon: ${each}`);
   for (const each of seen.problems) say(`! ${each}`);
   return seen.problems.length ? WRONG : RIGHT;
 }

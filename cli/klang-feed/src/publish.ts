@@ -23,9 +23,9 @@ import { BY_VALIDATION } from './documents.ts';
 import { type Approval, type FeedFolder, Wrong } from './folder.ts';
 import { type Made, picturesOf } from './made.ts';
 import { policyOf, signedSoFar } from './offer.ts';
-import { begunBy, unknownIn } from './pauses.ts';
+import { begunBy, isByValidation, isResumed, unknownIn } from './pauses.ts';
 import type { Reports } from './validate/index.ts';
-import { pausesOf } from './validate/report.ts';
+import { pausesOf, staysPaused } from './validate/report.ts';
 import type { Web } from './validate/web.ts';
 import { leaveFolder, workFolder } from './work.ts';
 
@@ -43,7 +43,7 @@ async function outAt(
   of: { readonly roots: readonly Uint8Array[]; readonly signal: AbortSignal },
 ): Promise<Out | null> {
   try {
-    const whole = await publishedIn(o.source, of);
+    const whole = await publishedIn(o, of);
     // What a key said that was replaced may be a thief's.
     return whole && { status: whole.former ? null : whole.status, whole };
   } catch (error) {
@@ -54,20 +54,40 @@ async function outAt(
   return { status, whole: null };
 }
 
-/** What the status takes away: by the owner's word, and by what validation found. Only ever less is offered for it. */
+/**
+ * What the status takes away: by the owner's word, and by what validation found. Only ever less is offered for it. What
+ * validation paused before (`was`) stays until it looked again.
+ */
 export async function statusOf(
   folder: FeedFolder,
   approval: Approval,
   reports: Reports | null,
+  was: Status['paused'] = [],
 ): Promise<Omit<Status, 'format' | 'at'>> {
-  const { paused, withdrawn, unfit } = await folder.decisions();
+  const { paused, withdrawn, unfit, resumed } = await folder.decisions();
   const { packages, withdrawn: approved } = policyOf(approval);
   const known = new Set(approved.map(({ sha256 }) => sha256));
   const found: Status['paused'] = [];
-  for (const [id, { offered }] of Object.entries(packages))
-    for (const { place: way, why, since } of pausesOf((await reports?.of(id, offered)) ?? null))
-      if (!paused.some((each) => each.id === id && each.revision === offered && each.way === way))
-        found.push({ id, revision: offered, way, reason: `${BY_VALIDATION}${why}`, since });
+  for (const [id, { offered: revision }] of Object.entries(packages)) {
+    const report = (await reports?.of(id, revision)) ?? null;
+    const before = was.filter(
+      (each) => each.id === id && each.revision === revision && isByValidation(each),
+    );
+    const now = pausesOf(report).map(({ place: way, why }) => ({
+      ...{ id, revision, way, reason: `${BY_VALIDATION}${why}` },
+      // By the report that said so first: one from before it doesn't end it.
+      since: before.find((each) => each.way === way)?.since ?? (report?.at as string),
+    }));
+    const stay = before.filter(
+      (each) =>
+        !now.some(({ way }) => way === each.way) &&
+        staysPaused(report, each.since) &&
+        !isResumed({ resumed }, each),
+    );
+    for (const each of [...now, ...stay])
+      if (!paused.some((one) => one.id === id && one.revision === revision && one.way === each.way))
+        found.push(each);
+  }
   return {
     paused: [...paused, ...found],
     withdrawn: withdrawn
@@ -104,11 +124,22 @@ export async function publishTo(
   const roles = signedSoFar(approvals);
   const out = await outAt(o, { roots, signal });
   const { packages } = policyOf(approval);
-  const carried = (out?.status ? unknownIn(await folder.decisions(), out.status) : []).filter(
-    ({ id, revision }) =>
-      packages[id]?.offered === revision || packages[id]?.earlier.includes(revision),
-  );
-  const status = await statusOf(folder, approval, o.reports);
+  const decisions = await folder.decisions();
+  /** What somebody paused there and this folder doesn't know of, as far as it is still to be had. */
+  const pausedIn = (status: Status) =>
+    unknownIn(decisions, status).filter(
+      ({ id, revision }) =>
+        packages[id]?.offered === revision || packages[id]?.earlier.includes(revision),
+    );
+  const former = out?.whole?.former && !o.repair ? pausedIn(out.whole.status) : [];
+  if (former.length) {
+    const all = [...new Set(former.map(({ id, revision }) => `${id} ${revision}`))].join(', ');
+    throw new Wrong(
+      `The online key was replaced since the last publishing, which paused what this folder doesn’t say: ${all}. If it was you, “klang-feed pause” it here too; if it was a thief, “klang-feed resume” it, or publish with --repair to go on without all of it.`,
+    );
+  }
+  const carried = out?.status ? pausedIn(out.status) : [];
+  const status = await statusOf(folder, approval, o.reports, out?.status?.paused);
   const same =
     !o.repair &&
     !!out?.whole &&

@@ -107,6 +107,11 @@ export async function sign(
   return approval;
 }
 
+/** What the last approval was made from. */
+export const sourceIn = (approval: Approval): Source =>
+  (bodyOf(approval.roles.get('targets') as Uint8Array)['x-klang'] as { readonly source: Source })
+    .source;
+
 /**
  * An approval made again from what it names, and refused where it isn't the same to the digest. Answers with everything
  * it signs, ready to be served.

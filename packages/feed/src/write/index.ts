@@ -24,6 +24,7 @@ export { fileOf, type Roles } from './online.ts';
 export { Damaged, NotWritten } from './problem.ts';
 export {
   type ApprovedFeed,
+  goesWith,
   memoryTrust,
   type Published,
   type PublishOptions,

@@ -17,6 +17,24 @@ export async function sourceOf(folder: FeedFolder): Promise<Source> {
   return { repository, commit: await git('rev-parse', 'HEAD') };
 }
 
+/**
+ * Whether the feed's own line has this commit, as far as this clone knows of it; null: it knows of none. What is merged
+ * there by squashing becomes another commit, and one that is on a branch alone goes with it.
+ */
+export async function isMerged(folder: FeedFolder, commit: string): Promise<boolean | null> {
+  const git = gitIn(folder);
+  const has = (ref: string) =>
+    git('rev-parse', '--verify', '--quiet', `${ref}^{commit}`).catch(() => null);
+  const line = (await has('refs/remotes/origin/HEAD')) ?? (await has('refs/remotes/origin/main'));
+  return line === null ? null : isBefore(folder, commit, line);
+}
+/** Whether one commit is part of another's history. One that isn't here is part of none. */
+export const isBefore = (folder: FeedFolder, commit: string, line: string): Promise<boolean> =>
+  gitIn(folder)('merge-base', '--is-ancestor', commit, line).then(
+    () => true,
+    () => false,
+  );
+
 /** The feed's folder as a commit has it, where one is named; the one that is worked in, where none is. */
 export const folderAt = (folder: FeedFolder, source: Source) =>
   source ? checkout(folder, source.commit) : Promise.resolve({ folder, close: async () => {} });

@@ -139,7 +139,7 @@ describe('a feed', () => {
       assert.deepStrictEqual(await view.offered(), []);
     });
     // A thief of the online key says no word of it.
-    rmSync(join(feed.folder, 'metadata/timestamp.json'));
+    rmSync(join(feed.folder, 'metadata'), { recursive: true });
     feed.at += DAY;
     await feed.publish();
     assert.deepStrictEqual(await offered(reader(feed)), ['acme/gate 1']);

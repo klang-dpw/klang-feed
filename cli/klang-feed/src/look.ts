@@ -16,20 +16,15 @@ import type { FeedFolder } from './folder.ts';
 import { digestsOf, make, servable } from './made.ts';
 import { leaveFolder, workFolder } from './work.ts';
 
-const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 /** The roles that end, and how many days before it is time to say so. */
-const ENDS = [
-  ...([
-    ['timestamp', 3],
-    ['snapshot', 3],
-    ['status', 3],
-  ] as const),
-  ...([
-    ['targets', 30],
-    ['plugins', 30],
-    ['root', 30],
-  ] as const),
-] as const;
+const ENDS = {
+  /** Renewed daily, so publishing has stopped. */
+  daily: { roles: ['timestamp', 'snapshot', 'status'], days: 3 },
+  /** By a person, who has the time. */
+  signed: { roles: ['targets', 'plugins', 'root'], days: 30 },
+} as const;
 export interface Look {
   readonly name: string | null;
   readonly id: string;
@@ -43,6 +38,8 @@ export interface Look {
   readonly until: { readonly online: string; readonly approval: string; readonly root: string };
   /** What somebody has to do something about. */
   readonly problems: readonly string[];
+  /** What somebody has to do within some weeks. */
+  readonly soon: readonly string[];
   /** In the folder, and in no approval that is out. */
   readonly waiting: readonly string[];
   /** Decided in the folder, and not published yet. */
@@ -55,7 +52,7 @@ export async function look(o: {
   readonly now: number;
   /** Fetches everything a Mac could, not only what is signed of it. */
   readonly whole: boolean;
-  /** In hours: published longer ago than that, or without an approval the folder has, is a problem. */
+  /** In hours: published longer ago than that, or without what the folder says for as long, is a problem. */
   readonly within?: number | undefined;
 }): Promise<Look> {
   const trust = memoryTrust();
@@ -68,9 +65,10 @@ export async function look(o: {
   try {
     const roots = (await o.folder?.roots()) ?? [o.root];
     // What a Mac that never saw it finds is said first: this only tells why something is missing.
-    const out = await publishedIn(o.source, { roots, signal: AbortSignal.timeout(60_000) }).catch(
-      () => null,
-    );
+    const out = await publishedIn(
+      { source: o.source },
+      { roots, signal: AbortSignal.timeout(60_000) },
+    ).catch(() => null);
     const seen = await feed.read(async (view) => {
       const problems: string[] = [];
       const [paused, withdrawn]: string[][] = [[], []];
@@ -103,12 +101,22 @@ export async function look(o: {
       return file ? bodyOf(file.bytes).expires : '';
     };
     // Each role lasts its own time: said while there is still time to renew it.
-    for (const [role, days] of ENDS)
-      if (Date.parse(endOf(role)) - o.now < days * DAY)
-        problems.push(`Its ${role} ends on ${endOf(role)}.`);
+    const ending = ({ roles, days }: (typeof ENDS)[keyof typeof ENDS]) =>
+      roles
+        .filter((role) => Date.parse(endOf(role)) - o.now < days * DAY)
+        .map((role) => `Its ${role} ends on ${endOf(role)}.`);
+    problems.push(...ending(ENDS.daily));
+    const waits = o.folder
+      ? await unpublishedIn(o.folder, out?.status ?? null, seen.policy.withdrawn)
+      : [];
+    // Whoever has the online key alone can go on without what was decided since: they hold it back.
+    for (const { line, since } of waits)
+      if (o.within !== undefined && o.now - Date.parse(since) > o.within * HOUR)
+        problems.push(`${line} since ${since}, and that isn’t published.`);
     const ends = (roles: readonly string[]) => roles.map(endOf).filter(Boolean).sort()[0] ?? '';
     return {
       ...{ name: seen.name, id: feed.id, approval: seen.approval, problems },
+      soon: ending(ENDS.signed),
       ...{ paused: seen.paused, withdrawn: seen.withdrawn },
       until: {
         online: ends(['timestamp', 'snapshot', 'status']),
@@ -116,9 +124,7 @@ export async function look(o: {
         root: endOf('root'),
       },
       waiting: o.folder ? await waitingIn(o.folder, seen.policy.packages) : [],
-      unpublished: o.folder
-        ? await unpublishedIn(o.folder, out?.status ?? null, seen.policy.withdrawn)
-        : [],
+      unpublished: [...new Set(waits.map(({ line }) => line))],
       offered: Object.entries(seen.policy.packages).map(([id, { offered }]) => `${id} ${offered}`),
     };
   } finally {
@@ -137,7 +143,7 @@ async function behind(
   const at = view.status?.at;
   const last = (await folder?.approvals())?.at(-1)?.number ?? 0;
   return [
-    ...(at && now - Date.parse(at) <= hours * 3_600_000
+    ...(at && now - Date.parse(at) <= hours * HOUR
       ? []
       : [
           `It was last published at ${at ?? 'no time that anybody can tell'}, more than ${hours} h ago.`,
@@ -198,7 +204,7 @@ async function unpublishedIn(
   folder: FeedFolder,
   status: Status | null,
   approved: Policy['withdrawn'],
-): Promise<string[]> {
+): Promise<{ readonly line: string; readonly since: string }[]> {
   const { paused, withdrawn, unfit } = await folder.decisions();
   const known = new Set([...approved, ...(status?.withdrawn ?? [])].map(({ sha256 }) => sha256));
   const same = (a: { id: string; revision: number }, b: typeof a) =>
@@ -206,16 +212,21 @@ async function unpublishedIn(
   const lines = [
     ...paused
       .filter((one) => !status?.paused.some((each) => same(one, each) && one.way === each.way))
-      .map(({ id, revision, way }) => `${id} ${revision} is paused from ${way}`),
+      .map(({ id, revision, way, since }) => ({
+        ...{ line: `${id} ${revision} is paused from ${way}`, since },
+      })),
     ...withdrawn
       .filter(({ sha256 }) => !known.has(sha256))
-      .map(({ id, revision, sha256 }) =>
-        id ? `${id} ${revision} is withdrawn` : `${sha256} is withdrawn`,
-      ),
+      .map(({ id, revision, sha256, at }) => ({
+        line: id ? `${id} ${revision} is withdrawn` : `${sha256} is withdrawn`,
+        since: at,
+      })),
     ...unfit
       .filter((one) => !status?.unfit.some((each) => same(one, each)))
-      .map(({ id, revision }) => `${id} ${revision} doesn’t install by itself`),
+      .map(({ id, revision, since }) => ({
+        ...{ line: `${id} ${revision} doesn’t install by itself`, since },
+      })),
   ];
-  return [...new Set(lines)];
+  return lines;
 }
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));

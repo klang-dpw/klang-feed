@@ -63,7 +63,7 @@ export async function publish(o: PublishOptions): Promise<Published> {
   const release = await o.store.hold(signal);
   try {
     await clear(o, roots, signal);
-    const out = await publishedIn(o.source, { roots, signal })
+    const out = await publishedIn(o, { roots, signal })
       .then((found) => (o.anew && found?.former ? null : found))
       .catch((error: unknown) => {
         if (o.anew && error instanceof Damaged) return null;
@@ -109,15 +109,19 @@ export async function publish(o: PublishOptions): Promise<Published> {
 
 /** The online key is the one that this root, and this approval, name: said before anything is made with it. */
 function signedBy(online: Signer, root: Uint8Array, targets: Uint8Array): void {
-  const { id } = online.public;
-  if (!isBy(targets, readRoot(root).keepers.approval))
-    throw new NotWritten('The last approval is signed by the approval key before: approve again.');
-  if (readRoot(root).keepers.online.id !== id)
+  if (readRoot(root).keepers.online.id !== online.public.id)
     throw new NotWritten('That is not the online key this feed’s newest root names.');
+  goesWith(root, targets);
+}
+/** Refuses an approval (its `targets`) that can't be published under this root, as a key it goes by was replaced. */
+export function goesWith(root: Uint8Array, targets: Uint8Array): void {
+  const { approval, online } = readRoot(root).keepers;
+  if (!isBy(targets, approval))
+    throw new NotWritten('The last approval is signed by the approval key before: approve again.');
   const { delegations } = bodyOf(targets) as unknown as {
     delegations: { roles: { name: string; keyids: string[] }[] };
   };
-  if (!delegations.roles.find(({ name }) => name === 'status')?.keyids.includes(id))
+  if (!delegations.roles.find(({ name }) => name === 'status')?.keyids.includes(online.id))
     throw new NotWritten('The last approval still names the online key before: approve again.');
 }
 
