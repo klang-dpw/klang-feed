@@ -1,0 +1,46 @@
+{
+  "says": "An update that would be built from source, or comes from a revision it wasn't tried from",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/built",
+      "revision": 3,
+      "place": "maker",
+      "installed": 2,
+      "byItself": true,
+      "expect": {
+        "ok": true,
+        "sha256": "3b64e15b09ea1ebbb579c3ba010bf2dcca20f541eb14b4ff20539d6fdcfaaa15"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/built",
+      "revision": 3,
+      "place": "maker",
+      "installed": 1,
+      "byItself": true,
+      "expect": {
+        "refused": "ask"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/built",
+      "revision": 3,
+      "place": "source",
+      "installed": 2,
+      "byItself": true,
+      "expect": {
+        "refused": "ask"
+      }
+    }
+  ]
+}

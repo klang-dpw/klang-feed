@@ -201,6 +201,13 @@ site('address-longest.klang-package', 'An address of 2,048 characters', `https:/
 site('address-too-long.klang-package', 'An address of 2,049 characters', `https://example.org/${'a'.repeat(2029)}`, false);
 wrong('path-too-long.klang-package', 'A path of 513 characters', (m) => { folder(m, 'Audio/Presets/Example Gate'); way(m).data[0].from = 'x'.repeat(513); });
 later('climbing-url.klang-package', 'A GitHub address that climbs: not one a reader fetches from', (m) => { way(m).files[0].url = 'https://github.com/example/gate/releases/download/%2E%2e/gate.zip'; }, ['way:https://github.com/example/gate/releases/download/%2E%2e/gate.zip']);
+const long = `https://github.com/example/gate/releases/download/v1/${'g'.repeat(2000)}.zip`;
+later('url-too-long.klang-package', 'A GitHub address over 2,048 characters', (m) => { way(m).files[0].url = long; }, [`way:${long.slice(0, 80)}`]);
+later('url-no-address.klang-package', 'A file\'s address that is none', (m) => { way(m).files[0].url = 'by post'; }, ['way:by post']);
+{
+  const m = installing(readyMade({ permission: { basis: 'own', reference: null, source: null } })); way(m).files[0].url = 'https://files.example.org/gate.zip';
+  good('other-host-carried.klang-package', 'A carried file whose address no reader need know: the way stays', pack(m, [{ name: `plugin/${sha256(archive)}.zip`, bytes: archive }]), []);
+}
 later('source-permission.klang-package', 'A way source with a field it doesn\'t have', (m) => {
   m.install = [{ how: 'source', data: [], repository: 'https://example.org/gate', commit: 'a'.repeat(40), recipe: { system: 'cmake', minimum: '3.20', options: {}, targets: ['Gate'] }, permission: { basis: 'treaty' } }];
 }, []);

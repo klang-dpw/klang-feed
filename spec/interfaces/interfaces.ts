@@ -47,8 +47,12 @@ export interface TrustedFile {
 export interface Trusted {
   /** The accepted files, by role. */
   readonly files: ReadonlyMap<string, TrustedFile>;
-  /** What every status accepted since this approval (its `targets` version) withdrew, by digest (klang-feed/1 §5.6). */
-  readonly withdrawn: { readonly approval: number; readonly sha256: readonly string[] };
+    /** What the statuses accepted since this approval (its `targets` version) took away (klang-feed/1 §5.6). */
+  readonly remembered: {
+    readonly approval: number;
+    readonly withdrawn: readonly string[];
+    readonly unfit: readonly { readonly id: string; readonly revision: number }[];
+  };
 }
 
 /**

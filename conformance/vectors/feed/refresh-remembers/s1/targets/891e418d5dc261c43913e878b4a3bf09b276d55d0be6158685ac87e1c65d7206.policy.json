@@ -1,0 +1,1 @@
+{"format":"klang-policy/1","withdrawn":[],"packages":{"example-audio/example-gate":{"offered":2,"earlier":[1],"floor":1,"since":"2030-01-01T00:00:00Z","byItself":[{"revision":2,"from":[1],"for":["arm64"]}]},"example-audio/example-eq":{"offered":3,"earlier":[],"floor":3,"since":"2030-01-01T00:00:00Z","byItself":[]}}}

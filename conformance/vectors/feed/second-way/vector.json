@@ -1,0 +1,18 @@
+{
+  "says": "The first way hasn't the place, the second has",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/two-ways",
+      "revision": 1,
+      "place": "maker",
+      "expect": {
+        "ok": true,
+        "sha256": "3662f302435241289974b021355ee4fbb7cedb66763750bbf4f65a17aaf8e0a6"
+      }
+    }
+  ]
+}

@@ -19,6 +19,9 @@ const picture = hosted('media', gate1.id, Buffer.from('a picture'), 'webp');
 const EVIL = hosted('media', gate1.id, Buffer.from('evil'), 'webp').path;
 const E = 'packages/example-audio/example-eq/3.klang-package';
 
+// All of it is made here: a vector that was renamed leaves nothing behind.
+rmSync(OUT, { recursive: true, force: true });
+
 /** One vector: `make` writes feed states with `serve(label)` and adds steps with `step(...)`. */
 function vector(name, says, make) {
   const dir = join(OUT, name);
@@ -476,6 +479,58 @@ for (const [name, says, make, action] of [
   ['bins-index', 'A bin index over 4 MiB', (c) => basic(c, { index: (x) => ({ ...x, pad: 'x'.repeat(4_200_000) }) }), 'refresh'],
   ['status', 'A status/now.json over 1 MiB', (c) => basic(c, {}, { now: { pad: 'x'.repeat(1_100_000) } }), 'install'],
 ]) vector(`too-large-${name}`, says, (c) => { c.feed(); make(c); c.step(c.serve(), action, { refused: 'too-large' }, action === 'install' ? install(gate1) : {}); });
+
+// Settled when the same reviewer looked at the fixes.
+vector('refresh-remembers', 'A refresh alone sees a status that withdraws and calls unfit; the next status says neither', (c) => {
+  const two = realPackage(gate1.id, 2); const all = [gate1, two, eq3]; const policy = policyOf(all, iso(T0));
+  policy.packages[gate1.id].byItself = [{ revision: 2, from: [1], for: ['arm64'] }];
+  c.feed(); c.w.approve({ packages: all, policy });
+  c.w.status({ now: { withdrawn: [{ sha256: eq3.file, reason: 'Found harmful', since: iso(T0) }], unfit: [{ id: gate1.id, revision: 2, reason: 'Crashes a host', since: iso(T0) }] } }); c.w.publish(); const s1 = c.serve();
+  c.w.status(); c.w.publish(); const s2 = c.serve();
+  c.step(s1, 'refresh', { ok: true });
+  c.step(s2, 'install', { refused: 'withdrawn' }, install(eq3));
+  c.step(s2, 'install', { refused: 'ask' }, { ...install(two), installed: 1, byItself: true });
+});
+vector('one-bad-target', 'A bin with one target of two digests: the others of that bin install', (c) => {
+  c.feed({ bits: 1 }); basic(c, { hashes: { [E]: { sha512: 'f'.repeat(128) } } }); const s = c.serve();
+  const beside = [gate1, comp2].filter((p) => binOf(c.w, `packages/${p.id}/${p.revision}.klang-package`) === binOf(c.w, E));
+  if (!beside.length) throw new Error('nothing shares the bin');
+  c.step(s, 'install', { refused: 'malformed' }, install(eq3));
+  for (const p of beside) c.step(s, 'install', { ok: true, sha256: sha256(p.bytes) }, install(p));
+});
+vector('unsigned-root', 'A second root nobody signed, naming klang-feed/2', (c) => {
+  const w = c.feed(); basic(c); const thief = [makeKey(), makeKey()]; w.root({ feed: 'klang-feed/2', signers: thief }); c.step(c.serve(), 'refresh', { refused: 'signature' });
+});
+for (const [role, action] of [['targets', 'refresh'], ['status', 'install'], ['plugins', 'install']])
+  vector(`snapshot-lacks-${role}`, `A snapshot that never named ${role}`, (c) => {
+    c.feed(); c.w.approve({ packages: BASIC }); c.w.status(); c.w.publish({ drop: [`${role}.json`] });
+    c.step(c.serve(), action, { refused: 'missing' }, action === 'install' ? install(gate1) : {});
+  });
+vector('second-way', 'The first way hasn\'t the place, the second has', (c) => {
+  const p = realPackage('example-audio/two-ways', 1, (m) => {
+    m.install.unshift({ how: 'source', data: [], repository: 'https://example.org/gate', commit: 'a'.repeat(40), recipe: { system: 'cmake', minimum: '3.20', options: {}, targets: ['Gate'] } });
+  });
+  c.feed(); c.w.approve({ packages: [p] }); c.w.status(); c.w.publish(); c.step(c.serve(), 'install', { ok: true, sha256: sha256(p.bytes) }, install(p));
+});
+vector('source-by-itself', 'An update that would be built from source, or comes from a revision it wasn\'t tried from', (c) => {
+  const v = [1, 2, 3].map((n) => realPackage('example-audio/built', n, (m) => m.install.push({ how: 'source', data: [], repository: 'https://example.org/gate', commit: 'a'.repeat(40), recipe: { system: 'cmake', minimum: '3.20', options: {}, targets: ['Gate'] } })));
+  const policy = policyOf(v, iso(T0)); policy.packages[v[0].id].byItself = [{ revision: 3, from: [2], for: ['arm64'] }];
+  c.feed(); c.w.approve({ packages: v, policy }); c.w.status(); c.w.publish(); const s = c.serve(); const by = { ...install(v[2]), byItself: true };
+  c.step(s, 'install', { ok: true, sha256: sha256(v[2].bytes) }, { ...by, installed: 2 });
+  c.step(s, 'install', { refused: 'ask' }, { ...by, installed: 1 });
+  c.step(s, 'install', { refused: 'ask' }, { ...by, installed: 2, place: 'source' });
+});
+vector('offered-custom', 'A package whose target names another manifest than the catalog', (c) => {
+  c.feed(); basic(c, { custom: { [eq3.id]: { manifest: gate1.manifest } } }); c.step(c.serve(), 'offered', { offered: [comp2.id, gate1.id].sort(), status: 'current' });
+});
+vector('catalog-twice', 'A catalog that holds a package twice', (c) => {
+  c.feed(); const cat = catalogOf(BASIC); cat.packages.push(cat.packages[0]); basic(c, { catalog: cat }); c.step(c.serve(), 'offered', { refused: 'malformed' });
+});
+vector('catalog-part', 'A first catalog part that calls itself the second', (c) => {
+  c.feed(); basic(c, { catalog: { ...catalogOf(BASIC), part: 2 } }); c.step(c.serve(), 'offered', { refused: 'malformed' });
+});
+vector('too-large-root', 'A second root over 512 KiB', (c) => { const w = c.feed(); basic(c); w.root({ pad: 530_000 }); c.step(c.serve(), 'refresh', { refused: 'too-large' }); });
+vector('too-large-plugins', 'A plugins role over 64 KiB', (c) => { c.feed(); basic(c, { plugins: { pad: 66_000 } }); c.step(c.serve(), 'install', { refused: 'too-large' }, install(gate1)); });
 
 rmSync(WORK, { recursive: true, force: true });
 console.log('feed vectors made');

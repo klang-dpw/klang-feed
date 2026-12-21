@@ -86,7 +86,8 @@ root is held to this as it arrives, the first and each later one, before anythin
   feed.json                                        optional, unsigned: hints for adding the feed (interfaces)
 ```
 
-Every target gives its length and one digest, its SHA-256 (`malformed`). One with path `catalog/1.json` and digest `d` is stored at `targets/catalog/d.1.json`. A feed MAY serve the
+Every target gives its length and one digest, its SHA-256; one
+that gives otherwise is `malformed` when it is used, and spoils no other target of its role. One with path `catalog/1.json` and digest `d` is stored at `targets/catalog/d.1.json`. A feed MAY serve the
 targets of `files/` from another address, by the same names; where is no part of the signed feed. `reports/` and `feed.json` are
 never read to decide anything.
 
@@ -95,8 +96,8 @@ never read to decide anything.
 **Each JSON target is checked against its schema** before anything in it is used; members the schema doesn't name are
 ignored. One that isn't JSON or doesn't fit is `malformed`; one whose `format` names another number is `newer`, and so
 is one whose optional `requires`, a list of words, holds a word the reader doesn't know (version 1 defines none): so a
-later writer can say what an older reader may not skip. All three of §3.1 must be there, with `catalog/1.json` the first
-part (`missing`).
+later writer can say what an older reader may not skip. All three of §3.1 must be there, with `catalog/1.json` the first part (`missing`). A catalog part whose `part` isn't its `<k>`, or an id that the catalog holds twice, is
+`malformed`.
 
 ### 3.1 · Top-level targets (signed by `targets`)
 
@@ -173,7 +174,9 @@ shorter, is `digest`.
 
 - **Revisions never change and never go back.** A writer refuses a package revision used before with another digest,
   and one not higher than the package's last.
-- **A withdrawal by status goes into the next approval's policy**, or it ends with that approval (§5.6).
+- **A withdrawal by status goes into the next approval's policy**, or it ends with that approval (§5.6). **A writer MUST
+  refuse to publish an approval whose policy lacks a digest the current status withdraws**, unless the person approving
+  says, digest by digest, that the withdrawal was wrong.
 - **An approval** signs `targets`, `bins/index.json`, and every bin whose content changed, each such bin at a version
   one higher than its last. **A writer MUST NOT sign a bin or `plugins` at a version it has signed before with other
   content**; it reads the last `bins/index.json` to know. A new approval key signs `plugins` and every bin again.
@@ -189,16 +192,23 @@ shorter, is `digest`.
 A conforming reader keeps, per feed, a trust store ([TrustStore](../interfaces/README.md)): the trusted root, the
 newest metadata it accepted, and optionally the **floor**: a `targets` version and the digest of its signed body,
 built into the reader for a feed it ships with. Its clock is `now`. **A clock earlier than the reader's own
-build is wrong**: it reads nothing (`clock`). A reader never read a feed before, and without a floor, can be shown any
+build is wrong**: it reads nothing (`clock`). A reader that has never read a feed, and has
+no floor for it, can be shown any
 approval that hasn't expired by whoever holds the online key: that is why a reader ships with a floor for its own feed,
 and why an approval lasts six months at most.
+
+**A refresh** reads, in this order: the next roots, the timestamp, the snapshot and `targets`, as TUF says;
+`bins/index.json`; and `status/now.json`. Any fault up to the index fails the refresh. **A fault of the status fails no
+refresh, only the acts of §5.6**, with its kind; a status that can be used is remembered at once, whatever the refresh
+was for. The catalog, the policy, `plugins`, the bins and a plugin's files are read when they are needed.
 
 ### 5.1 · The ceiling
 
 A `timestamp.json`, `N.snapshot.json` or `N.status.json` whose `expires` lies more than **8 days** after `now` is
 refused **before it is stored or believed** (`ceiling`); exactly 8 days is allowed. One already stored that
 lies beyond the ceiling, and that the keys trusted now still sign, means the clock went back or the store was changed:
-the reader refuses to read the feed and says the clock may be wrong (`clock`). **New roots are followed before the
+the reader says the clock may be wrong (`clock`):
+a stored timestamp or snapshot so fails the refresh, a stored status the acts. **New roots are followed before the
 stored timestamp and snapshot are judged so, and `targets` before the stored status**, so replacing the online key also
 ends what a thief had stored. A reader MUST NOT delete a stored file beyond the ceiling: the stored versions are what
 refuses a replay. A file has expired when `now` is its `expires` or later (`expired`).
@@ -244,7 +254,8 @@ A reader MUST, within the act and in this order:
 1. refresh the feed, and refuse if any rule fails;
 2. read `status/now.json` through the `status` role. A role past its expiry is `expired`; one that signs no
    `status/now.json` is `status`; any other fault is of its own kind. All refuse the act;
-3. refuse a revision lower than the one installed (`older`), unless a person chose to go back to it;
+3. refuse a revision lower than the one installed from this feed (`older`), unless a person chose to go back to it. (A
+   copy from anywhere else is replaced only after a yes, §7);
 4. refuse a revision below the package's `floor` in `policy.json` (`below-floor`); and one that is neither its `offered`
    nor among its `earlier`, or of a package the policy doesn't name (`not-offered`);
 5. look up `packages/<id>/<n>.klang-package` through `plugins` (§5.4); a path no bin names is `not-found`;
@@ -254,8 +265,8 @@ A reader MUST, within the act and in this order:
 7. refuse it where a withdrawal names the package file's digest, its manifest's digest, or the digest of any file or
    `permission.source` of any of its ways, one the reader leaves out among them (`withdrawn`). **One harmful file withdraws the whole revision**, whichever
    way would be used;
-8. take the first way, in the package's order, that the reader can use, that has files for this processor and that has
-   the place; where there is none, `no-way`;
+8. take the first way, in the package's order, that the reader can use, that has the place (and, `ready-made`, files
+   for this processor); where there is none, `no-way`;
 9. refuse it where the status pauses `<id>` at `<n>` for that place (`paused`).
 
 Every file it then fetches or takes from the package has the size and digest the manifest gives, before it is opened;
@@ -264,14 +275,15 @@ else the act fails (`digest`).
 After `no-way` or `paused` a reader MAY try another place; which it tries first is its own choice.
 
 **The withdrawals that count** are those of `policy.json`, those of the status, and those of every status the reader
-accepted since the approval in use: **a reader remembers them**, so the online key can't take one back. A newer
+accepted since the approval in use: **a reader remembers them**, and what those statuses called `unfit`, so the online key can't take
+either back. A newer
 approval (a higher version of `targets`) ends what was remembered, as it had the chance to withdraw for ever.
 
 **An update installs by itself** only when besides all this (`ask` otherwise: a person may still install it):
 
 - `policy.json` has an entry in the package's `byItself` whose `revision` is `<n>`, whose `from` holds the installed
   revision and whose `for` holds this processor;
-- the status doesn't name `<id>` at `<n>` `unfit`;
+- neither the status nor one remembered names `<id>` at `<n>` `unfit`;
 - the package's `release.askFirst` is null and its `licence.mustAccept` is false;
 - the way isn't `source`.
 
@@ -296,7 +308,9 @@ before and of itself. A reader MUST follow at least 256 new roots in one refresh
 their kinds is a right answer, and the one of this order the best: for each file as it arrives (each root, the
 timestamp, the snapshot, targets, then the delegated roles and targets as they are needed), that it is there, its
 ceiling of length, its stated length and digest, its form, its signature, its version, its expiry, then the rules of
-§5. The steps of §5.6 are in their order always. (The vectors have one fault each.)
+§5. The steps of §5.6 are in their order always. (The vectors have one
+fault each.) What a root says of itself (§1.3) counts only once its signatures hold: nobody else may say that a feed is
+`newer`.
 
 A failure of the network is no answer about the feed: a reader says that it couldn't read it, and keeps what it holds.
 
@@ -304,7 +318,7 @@ A failure of the network is no answer about the feed: a reader says that it coul
 | --- | --- |
 | `not-a-feed`, `newer` | §1.3, §3 |
 | `clock` | §5, §5.1: the clock is earlier than the reader's build, or a stored file lies beyond the ceiling |
-| `missing` | A file that must be there isn't: the timestamp, a file another names, a target of §3.1 |
+| `missing` | What must be there isn't: the timestamp, a file another names, a role the snapshot doesn't name, a target of §3.1 |
 | `too-large` | §3.4: longer than its ceiling |
 | `digest` | A file whose length or digest isn't what its signer states |
 | `ceiling` | §5.1 |

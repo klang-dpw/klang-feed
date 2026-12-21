@@ -276,8 +276,8 @@ version form, options: an object of at most 32 word → plain(200), targets: lis
 *word* is `[A-Za-z0-9_][A-Za-z0-9_.:+-]{0,79}`. **A recipe is data**: it names a build system the installer knows, and options for it. **The build is not**: it runs the
 repository's own code, at the commit named. So an installer that builds MUST do it only after the person said yes to
 building this package, and in a place that can read nothing of the person's (files, keys, passwords), write nowhere but
-its own folder, and reach the network at most to fetch what the build names. The system `klang` is the Build Kit that
-Klang publishes, `buildKit` the version of it; an installer without it treats `klang` as a system it doesn't know. The
+its own folder, and reach the network at most to fetch what the build names. The system `klang` is Klang's Build Kit, `buildKit`
+the version of it (its public description is due before this version is released); an installer without it treats `klang` as a system it doesn't know. The
 source itself never travels in a package.
 
 ### 3.9 · Addresses and paths
@@ -337,9 +337,14 @@ package still shows its page. The steps, in this order, over the parsed manifest
 **The words of a way**, in the order they are looked for: `how`; each word of `requires` (version 1 defines none);
 for
 `source`, `recipe.system`; for `ready-made`, `permission.basis`, then `permission.source.archive`; for each file in turn its `archive`,
-then its `url` where the reader doesn't fetch from such an address (§3.9); the words `another processor` where step 4
+then, in a way without a
+`permission`, its `url` where that is a string of another form or length than the addresses the reader fetches from
+(§3.9); the words `another processor` where step 4
 dropped every file; each signing `level`, except of a bundle left out; each `data.to` in a place this version doesn't
 have (step 1).
+
+**In a way with a `permission`** such a `url` reads as `null` instead, and isn't named: the file may still come from the
+package or a feed, whatever hosts a reader knows.
 
 **What was left out is a list** of `<what>:<word>` in the order of the steps, and within a step in the manifest's
 order; the same entry may be there twice. A word that is plain text is given with at most its first 80 characters, any other as `something unreadable`.

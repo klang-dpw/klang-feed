@@ -36,6 +36,8 @@ A reader keeps one trust store for all the steps of a vector, and reads each ste
 Any of them may answer `{ "refused": "<kind>" }`, a kind of [klang-feed/1 §6](../spec/feed/klang-feed-1.md#6--problems).
 Every step's answer must equal the expected one exactly: each vector has one fault, so one kind is right.
 
+The ceilings of a bin (8 MiB), of the catalog and of the policy (16 MiB) have no vector, for their size.
+
 Feed vectors use test keys and a clock in 2030; their private keys are thrown away when they are made.
 
 ## Packages

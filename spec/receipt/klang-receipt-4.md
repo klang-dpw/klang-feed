@@ -73,22 +73,27 @@ files like this:
   with nothing opened by itself, and its top-level entries copied except those beginning with `.` and links; one that
   asks for a licence is opened only where the package says `mustAccept` and the person said yes. **Installer package**:
   expanded (`pkgutil --expand-full`), **never installed**: no script in it runs. A file found inside, outside any bundle, whose name ends in `.zip`,
-  `.dmg` or `.pkg` is opened the same way, at most two levels deep. All that is opened for a way together is at most
+  `.dmg` or `.pkg` (in any capitals) is opened the same way, at most
+  two levels deep; one that lies deeper is a file like any other. All that is opened for a way together is at most
   32 GiB and 500,000 entries; beyond either the way fails.
 - **A bundle is found by its name**: a folder of that name, character for character in NFC,
-  anywhere in the opened files with no folder above it whose name ends in `.component`, `.vst3`, `.clap`, `.app`,
+  anywhere in the opened files with no folder above it whose name ends, in any capitals, in `.component`, `.vst3`, `.clap`, `.app`,
   `.framework`, `.bundle` or `.plugin`. Found more than once, all copies must have the same bundle digest, else the way fails.
 - **A link inside a bundle must be relative and end inside the bundle**; one that leads out of it, or nowhere, fails
   the way.
-- **A data folder** is the folder whose path is the way's `from` or ends in `/` and it, part for part in NFC. Found more
+- **A data folder** is the folder, no more inside a bundle than a bundle is, whose path is the way's `from` or ends in `/` and it, part for part in NFC. Found more
   than once, all must hold the same files by the same paths and digests, else the way fails. A link in it is left out; its regular
   files are placed below `to`, each by its own digest, leaving out `.DS_Store`.
-- **Nothing of the person's is overwritten.** Where a file lies already at a data file's place, and no receipt says the
-  installer placed it, it stays as it is, and the receipt doesn't list it (`wasHere` where it is the same). A bundle of
-  another origin is replaced only after the person said yes, and is moved to the Trash.
-- **The way there is real folders**: an installer creates what is missing, and fails where a part of the place below
-  the person's `Library` is a link. It never writes into the folders it keeps its own records, keys and copies in,
-  whatever a package is called.
+- **Nothing of the person's is overwritten.** A file that lies already at a data file's place is replaced only where the
+  receipt of a plugin this act replaces lists it, without `wasHere`, and its digest is still the one recorded. Any other
+  stays as it is, and the new receipt doesn't list it (or lists it with `wasHere`, where it is the same file).
+- **A folder's name is the author's claim.** Where a data folder exists already and no receipt of the same package lists
+  a file in it, the installer asks first and names it, unless the package comes from a feed: there whoever approves it
+  sees every folder it names.
+- A bundle of another origin is replaced only after the person said yes, and is moved to the Trash.
+- **An installer never writes into the folders it keeps its own records, keys and copies in**, whatever a package is
+  called. It judges that by where a place ends: links the person made on the way there (presets kept on another disk)
+  are followed, and nothing it places is such a link.
 - Nothing else is taken. Nothing an archive says about where it wants to go is followed.
 
 ## 4 · Checking a Mac

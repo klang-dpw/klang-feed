@@ -1,0 +1,17 @@
+{
+  "says": "A snapshot that never named status",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/example-gate",
+      "revision": 1,
+      "place": "maker",
+      "expect": {
+        "refused": "missing"
+      }
+    }
+  ]
+}

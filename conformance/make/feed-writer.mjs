@@ -67,7 +67,7 @@ export class FeedWriter {
   remove(name) { rmSync(join(this.dir, 'metadata', name)); }
   read(name) { return readFileSync(join(this.dir, 'metadata', name)); }
 
-  root({ expires = this.in(365), signers = this.rootKeys.slice(0, this.rootThreshold), extraSigners = [], feed = 'klang-feed/1', consistent = true } = {}) {
+  root({ expires = this.in(365), signers = this.rootKeys.slice(0, this.rootThreshold), extraSigners = [], feed = 'klang-feed/1', consistent = true, pad = 0 } = {}) {
     this.v.root++;
     const keys = {};
     for (const k of [...this.rootKeys, this.targetsKey, this.onlineKey]) keys[k.id] = k.json;
@@ -75,7 +75,7 @@ export class FeedWriter {
     const bytes = signed(MetadataKind.Root, { ...base('root', this.v.root, expires), consistent_snapshot: consistent, keys,
       roles: { root: role(this.rootKeys, this.rootThreshold), targets: role([this.targetsKey]),
         snapshot: role([this.onlineKey]), timestamp: role([this.onlineKey]) },
-      'x-klang': { feed, name: this.name } }, [...signers, ...extraSigners]);
+      'x-klang': { feed, name: this.name }, ...(pad ? { 'x-pad': 'x'.repeat(pad) } : {}) }, [...signers, ...extraSigners]);
     this.write(`${this.v.root}.root.json`, bytes);
     return bytes;
   }
@@ -110,7 +110,8 @@ export class FeedWriter {
     if (all || !this.plugins) {
       const version = (this.plugins?.version ?? 0) + 1;
       const bytes = signed(MetadataKind.Targets, { ...base('targets', version, this.in(365)), targets: map(shape.targets ?? []),
-        delegations: { keys: { [tk.id]: tk.json }, succinct_roles: { ...succinct, ...shape.succinct } } }, [tk]);
+        delegations: { keys: { [tk.id]: tk.json }, succinct_roles: { ...succinct, ...shape.succinct } },
+        ...(shape.pad ? { 'x-pad': 'x'.repeat(shape.pad) } : {}) }, [tk]);
       this.plugins = { version, bytes };
       this.pending.push([`${version}.plugins.json`, bytes]);
     }

@@ -19,5 +19,6 @@ the index) and on the roles held in memory (the floor, the shape, the bin rule),
 `TrustStore`.
 
 **Where the bytes are is no part of the signed feed.** A feed is added by its address, its mirrors, and where its
-large files lie; an unsigned `feed.json` at the address may suggest more. Changing a host needs no signature, and a
+large files lie; an unsigned `feed.json` at the address may suggest more
+(version 1 defines nothing in it). Changing a host needs no signature, and a
 wrong address can only fail to deliver.

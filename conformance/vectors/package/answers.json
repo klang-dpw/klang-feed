@@ -557,6 +557,28 @@
     ]
   },
   {
+    "file": "url-too-long.klang-package",
+    "says": "A GitHub address over 2,048 characters",
+    "digest": "248c0e4664e8e8e636287681fb9c841fbffaa406dc60a1c2c3d2161d05df240b",
+    "left": [
+      "way:https://github.com/example/gate/releases/download/v1/ggggggggggggggggggggggggggg"
+    ]
+  },
+  {
+    "file": "url-no-address.klang-package",
+    "says": "A file's address that is none",
+    "digest": "718588dff1211d2390f71d830938da029e86dad11751bc6e0bcc37b05c57706a",
+    "left": [
+      "way:by post"
+    ]
+  },
+  {
+    "file": "other-host-carried.klang-package",
+    "says": "A carried file whose address no reader need know: the way stays",
+    "digest": "39e46abc1cd3f5565ea74a0b986254b33c8588125234b658d6f2b5d7d5dc6ebf",
+    "left": []
+  },
+  {
     "file": "source-permission.klang-package",
     "says": "A way source with a field it doesn't have",
     "digest": "87dde2f03a68a1b3196c87bb9faaa3e362e966564dd69ce661e7f44964245bff",

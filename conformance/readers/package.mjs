@@ -88,7 +88,7 @@ const PLAIN = /^(?:[^\p{Cc}\p{Cf}\p{Cs}\u2028\u2029<>]|[\u200c\u200d])+$/u;
 const shown = (w) => (PLAIN.test(w) ? w.slice(0, 80) : 'something unreadable');
 const MAKER = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/releases\/download\/((?:[\w.+-]|%[0-9A-Fa-f]{2})+)\/((?:[\w.+-]|%[0-9A-Fa-f]{2})+)$/;
 /** The addresses this reader fetches files from (§3.9): GitHub releases, which every reader accepts. */
-const fetchesFrom = (u) => MAKER.exec(u)?.slice(1).every((part) => !/^\.{1,2}$/.test(part.replace(/%2e/gi, '.'))) ?? false;
+const fetchesFrom = (u) => u.length <= 2048 && !!MAKER.exec(u)?.slice(1).every((part) => !/^\.{1,2}$/.test(part.replace(/%2e/gi, '.')));
 const OWN = /^(?:Application Support|Audio\/Presets)\//;
 const FORMATS = ['AU', 'VST3', 'CLAP'], CPUS = ['arm64', 'x86_64'], LEVELS = ['notarized', 'developer-id', 'ad-hoc', 'none'];
 const isArr = Array.isArray, isObj = (o) => o !== null && typeof o === 'object' && !isArr(o);
@@ -113,6 +113,9 @@ function leaveOut(m) {
     const hadFiles = isArr(w.files) && w.files.length > 0;
     if ('files' in w) w.files = onlyKnown(w.files);
     if ('signing' in w) { w.signing = onlyKnown(w.signing); if (isArr(w.signing)) w.signing = w.signing.filter((s) => !gone.has(s?.bundle)); }
+    // Where the file may be passed on, an address this reader doesn't fetch from is none, and no loss.
+    if (w.how === 'ready-made' && isObj(w.permission) && Object.keys(w.permission).length)
+      for (const f of items(w.files)) if (typeof f.url === 'string' && !fetchesFrom(f.url)) f.url = null;
     const permission = w.how === 'ready-made' && isObj(w.permission) ? w.permission : {};
     const words = [
       unknown(w.how, ['ready-made', 'source']) ? w.how : null,

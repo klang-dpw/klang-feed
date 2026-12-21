@@ -112,7 +112,7 @@ class Source extends BaseFetcher {
     const signed = signedOf(bytes, name);
     if ((name === 'timestamp.json' || /^\d+\.(snapshot|status)\.json$/.test(name)) && !withinCeiling(bytes, this.now))
       throw new Refusal('ceiling', `${name} lasts more than ${CEILING_DAYS} days`);
-    if (/^\d+\.root\.json$/.test(name)) isFeed(bytes);
+    if (/^\d+\.root\.json$/.test(name) && this.signed?.(bytes)) isFeed(bytes);
     const role = name.match(/^\d+\.(plugins|bin-[0-9a-f]+)\.json$/)?.[1];
     if (role && this.index) {
       const want = role === 'plugins' ? this.index.plugins : this.index.bins[role];
@@ -138,6 +138,8 @@ async function at(now, fn) {
   try { return await fn(); } finally { globalThis.Date = Real; }
 }
 
+/** tuf-js trips over a role the snapshot doesn't name with a bare TypeError; it wraps every other fault it finds. */
+const named = (work) => work.catch((e) => { throw e instanceof TypeError ? new Refusal('missing', 'the snapshot names no such role') : e; });
 const trustedSet = (updater) => {
   if (!updater.trustedSet?.targets) throw new Refusal('unexpected', 'the TUF client holds no trusted targets');
   return updater.trustedSet;
@@ -160,10 +162,14 @@ export function open({ trust, root, floor = null, built = 0 }) {
     try { by.verifyDelegate(role, Metadata.fromJSON(kind, JSON.parse(bytes))); } catch { return; }
     throw new Refusal('clock', `the stored ${role} lasts beyond the ceiling: check the clock`);
   }
-  /** What every status accepted since this approval withdrew (§5.6). */
-  const memory = join(trust, 'withdrawn.json');
-  const remembered = (approval) => { const m = existsSync(memory) ? JSON.parse(readFileSync(memory)) : null; return m?.approval === approval ? m.sha256 : []; };
-  const remember = (approval, digests) => writeFileSync(memory, JSON.stringify({ approval, sha256: [...new Set([...remembered(approval), ...digests])] }));
+  /** What the statuses accepted since this approval took away (§5.6). */
+  const memory = join(trust, 'remembered.json');
+  const remembered = (approval) => { const m = existsSync(memory) ? JSON.parse(readFileSync(memory)) : null; return m?.approval === approval ? m : { approval, withdrawn: [], unfit: [] }; };
+  const remember = (approval, said) => {
+    const was = remembered(approval);
+    writeFileSync(memory, JSON.stringify({ approval, withdrawn: [...new Set([...was.withdrawn, ...said.withdrawn.map((w) => w.sha256)])],
+      unfit: [...new Set([...was.unfit, ...said.unfit.map((x) => `${x.id} ${x.revision}`)])] }));
+  };
 
   async function refresh(served, now) {
     isFeed(readFileSync(join(trust, 'root.json')));
@@ -172,10 +178,12 @@ export function open({ trust, root, floor = null, built = 0 }) {
     const updater = new Updater({ metadataDir: trust, metadataBaseUrl: pathToFileURL(join(served, 'metadata')).href,
       targetBaseUrl: pathToFileURL(join(served, 'targets')).href, targetDir: join(trust, 'files'), fetcher: source,
       config: { maxRootRotations: 256, rootMaxLength: 512 * KiB, timestampMaxLength: 16 * KiB, snapshotMaxLength: 4 * MiB, targetsMaxLength: 8 * MiB } });
+    // What a root says of itself counts only once its signatures hold (§6); the TUF client refuses the others.
+    source.signed = (bytes) => { try { updater.trustedSet.root.verifyDelegate('root', Metadata.fromJSON(MetadataKind.Root, JSON.parse(bytes))); return true; } catch { return false; } };
     // New roots first: a new online key ends what a thief had stored (§5.1).
     await updater.loadRoot();
     for (const role of ['timestamp', 'snapshot']) notBeyond(role, updater.trustedSet.root, now);
-    await updater.refresh();
+    await named(updater.refresh());
     const top = trustedSet(updater).targets.signed;
     if (floor) {
       if (top.version < floor.version) throw new Refusal('floor', `targets ${top.version} is below the floor ${floor.version}`);
@@ -191,11 +199,14 @@ export function open({ trust, root, floor = null, built = 0 }) {
     for (const path of ['catalog/1.json', 'policy.json', 'bins/index.json']) if (!top.targets[path]) throw new Refusal('missing', `the approval signs no ${path}`);
     const index = document(await target(updater, 'bins/index.json'), 'bins');
     source.index = index;
-    return { updater, index, top };
+    const r = { updater, index, top };
+    // Every refresh reads the status, so nothing it takes away passes by; what is wrong with it stops acts alone.
+    r.status = await status(r, now).then((said) => ({ said }), (fault) => ({ fault }));
+    return r;
   }
   const hashed = (info) => { if (Object.keys(info.hashes ?? {}).join() !== 'sha256') throw new Refusal('malformed', `${info.path} has another digest than one SHA-256`); };
   async function target(updater, path) {
-    const info = await updater.getTargetInfo(path);
+    const info = await named(updater.getTargetInfo(path));
     if (!info) return null;
     hashed(info);
     return readFileSync(await updater.downloadTarget(info));
@@ -204,7 +215,7 @@ export function open({ trust, root, floor = null, built = 0 }) {
   async function pluginInfo(r, path) {
     const form = PLUGIN_FILE.exec(path);
     if (!form) return null;
-    const info = await r.updater.getTargetInfo(path);
+    const info = await named(r.updater.getTargetInfo(path));
     const plugins = trustedSet(r.updater).getRole('plugins');
     if (!plugins) throw new Refusal('bins', 'no plugins role was used');
     isPlugins(plugins.signed.toJSON());
@@ -227,12 +238,19 @@ export function open({ trust, root, floor = null, built = 0 }) {
     if (role) isLeaf(role.signed.toJSON(), 'status');
     if (!bytes) throw new Refusal('status', 'the status role signs no status/now.json');
     const said = document(bytes, 'status');
-    remember(r.top.version, said.withdrawn.map((w) => w.sha256));
+    remember(r.top.version, said);
     return said;
   }
   const catalogParts = async (r) => {
-    const parts = Object.keys(r.top.targets).filter((p) => /^catalog\/[1-9]\d*\.json$/.test(p)).sort();
-    return (await Promise.all(parts.map(async (p) => document(await target(r.updater, p), 'catalog')))).flatMap((c) => c.packages);
+    const names = Object.keys(r.top.targets).filter((p) => /^catalog\/[1-9]\d*\.json$/.test(p));
+    const parts = await Promise.all(names.map(async (p) => {
+      const part = document(await target(r.updater, p), 'catalog');
+      if (`catalog/${part.part}.json` !== p) throw new Refusal('malformed', `${p} calls itself part ${part.part}`);
+      return part.packages;
+    }));
+    const all = parts.flat(), ids = all.map((e) => e.manifest.id);
+    if (new Set(ids).size !== ids.length) throw new Refusal('malformed', 'the catalog holds a package twice');
+    return all;
   };
 
   /** §5.6: the first way of the package that has its files from this place, for this processor. */
@@ -260,10 +278,10 @@ export function open({ trust, root, floor = null, built = 0 }) {
         }
         const policy = document(await target(r.updater, 'policy.json'), 'policy');
         // Those of the policy, and of every status since this approval: the newest is remembered already.
-        const withdrawn = (...digests) => digests.some((d) => policy.withdrawn.some((w) => w.sha256 === d) || remembered(r.top.version).includes(d));
+        const withdrawn = (...digests) => digests.some((d) => policy.withdrawn.some((w) => w.sha256 === d) || remembered(r.top.version).withdrawn.includes(d));
         if (action === 'offered') {
           // To look at, a feed needs no fresh status (§3.1): the answer says that the newest isn't known.
-          const known = await status(r, now).then(() => 'current', () => 'unknown');
+          const known = r.status.said ? 'current' : 'unknown';
           const ids = [];
           for (const { digest, manifest } of await catalogParts(r)) {
             const p = Object.hasOwn(policy.packages, manifest.id ?? '') ? policy.packages[manifest.id] : null;
@@ -276,7 +294,8 @@ export function open({ trust, root, floor = null, built = 0 }) {
         }
         if (action === 'install') {
           // The steps of §5.6, in order; the refresh was the first.
-          const said = await status(r, now);
+          if (r.status.fault) throw r.status.fault;
+          const { said } = r.status;
           if (installed !== undefined && revision < installed && !goingBack) throw new Refusal('older', `${id} ${installed} is installed`);
           const p = Object.hasOwn(policy.packages, id) ? policy.packages[id] : null;
           if (p && revision < p.floor) throw new Refusal('below-floor', `${id} ${revision} is below its floor ${p.floor}`);
@@ -295,7 +314,7 @@ export function open({ trust, root, floor = null, built = 0 }) {
           if (byItself) {
             const fit = p.byItself.some((x) => x.revision === revision && x.from.includes(installed) && x.for.includes(processor));
             const { release, licence } = own.manifest;
-            if (!fit || said.unfit.some((x) => x.id === id && x.revision === revision) || release.askFirst !== null || licence.mustAccept || place === 'source')
+            if (!fit || remembered(r.top.version).unfit.includes(`${id} ${revision}`) || release.askFirst !== null || licence.mustAccept || place === 'source')
               throw new Refusal('ask', `${id} ${revision} installs only when a person says so`);
           }
           return { ok: true, sha256: info.hashes.sha256 };
