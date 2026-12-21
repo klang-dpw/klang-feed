@@ -1,7 +1,7 @@
 // A small klang-feed/1 writer for making conformance vectors: every role, and the ways a feed can be wrong. Test keys
 // only; nothing here is a tool for a real feed (that is cli/klang-feed, from F3).
 import { createHash, generateKeyPairSync, sign as cryptoSign } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import canonical from '@tufjs/canonical-json';
 import { Metadata, MetadataKind, Signature } from '@tufjs/models';
@@ -64,14 +64,15 @@ export class FeedWriter {
   /** A target's stored bytes changed under its name, as a host could. */
   overwrite(path, bytes) { writeFileSync(join(this.dir, 'targets', path), bytes); }
   write(name, bytes) { writeFileSync(join(this.dir, 'metadata', name), bytes); }
+  remove(name) { rmSync(join(this.dir, 'metadata', name)); }
   read(name) { return readFileSync(join(this.dir, 'metadata', name)); }
 
-  root({ expires = this.in(365), signers = this.rootKeys.slice(0, this.rootThreshold), extraSigners = [], feed = 'klang-feed/1' } = {}) {
+  root({ expires = this.in(365), signers = this.rootKeys.slice(0, this.rootThreshold), extraSigners = [], feed = 'klang-feed/1', consistent = true } = {}) {
     this.v.root++;
     const keys = {};
     for (const k of [...this.rootKeys, this.targetsKey, this.onlineKey]) keys[k.id] = k.json;
     const role = (ks, t = 1) => ({ keyids: ks.map((k) => k.id), threshold: t });
-    const bytes = signed(MetadataKind.Root, { ...base('root', this.v.root, expires), consistent_snapshot: true, keys,
+    const bytes = signed(MetadataKind.Root, { ...base('root', this.v.root, expires), consistent_snapshot: consistent, keys,
       roles: { root: role(this.rootKeys, this.rootThreshold), targets: role([this.targetsKey]),
         snapshot: role([this.onlineKey]), timestamp: role([this.onlineKey]) },
       'x-klang': { feed, name: this.name } }, [...signers, ...extraSigners]);
@@ -84,10 +85,10 @@ export class FeedWriter {
    * policy and bin index made from them. `all`: sign every bin again (a new approval key).
    */
   approve({ packages, media = [], files = [], catalog, policy, extraTop = [], statusPaths = ['status/now.json'],
-    expires = this.in(182), binExpires = this.in(365), all = false, binVersionsFrom = null, custom = {}, swapped = false, plugins: shape = {}, pad = 0 }) {
+    expires = this.in(182), binExpires = this.in(365), all = false, binVersionsFrom = null, custom = {}, swapped = false, terminating = true, without = [], index: indexed = (x) => x, binDelegates = false, hashes = {}, plugins: shape = {}, pad = 0 }) {
     this.v.targets++;
     const tk = this.targetsKey;
-    const map = (list) => Object.fromEntries(list.map((t) => [t.path, { ...this.put(t.path, t.bytes), ...(t.custom ? { custom: t.custom } : {}) }]));
+    const map = (list) => Object.fromEntries(list.map((t) => [t.path, { ...withHashes(this.put(t.path, t.bytes), hashes[t.path]), ...(t.custom ? { custom: t.custom } : {}) }]));
     const plugins = [
       ...packages.map((p) => ({ path: `packages/${p.id}/${p.revision}.klang-package`, bytes: p.bytes,
         custom: { klang: { id: p.id, revision: p.revision, manifest: p.manifest, ...custom[p.id] } } })),
@@ -101,7 +102,8 @@ export class FeedWriter {
       const was = this.bins.get(name);
       if (!all && was && was.key === key) continue;
       const version = binVersionsFrom?.[name] ?? (was?.version ?? 0) + 1;
-      const bytes = signed(MetadataKind.Targets, { ...base('targets', version, binExpires), targets: map(list) }, [tk]);
+      const bytes = signed(MetadataKind.Targets, { ...base('targets', version, binExpires), targets: map(list),
+        ...(binDelegates ? { delegations: { keys: {}, roles: [] } } : {}) }, [tk]);
       this.bins.set(name, { version, bytes, key });
       this.pending.push([`${version}.${name}.json`, bytes]);
     }
@@ -113,17 +115,17 @@ export class FeedWriter {
       this.pending.push([`${version}.plugins.json`, bytes]);
     }
     const id = (b) => ({ version: b.version, signed: bodyDigest(JSON.parse(b.bytes).signed) });
-    const index = Buffer.from(JSON.stringify({ format: 'klang-bins/1', plugins: id(this.plugins),
-      bins: Object.fromEntries([...this.bins].map(([n, b]) => [n, id(b)])) }));
+    const index = Buffer.from(JSON.stringify(indexed({ format: 'klang-bins/1', plugins: id(this.plugins),
+      bins: Object.fromEntries([...this.bins].map(([n, b]) => [n, id(b)])) })));
     const top = [
       { path: 'catalog/1.json', bytes: Buffer.from(JSON.stringify(catalog ?? catalogOf(packages))) },
       { path: 'policy.json', bytes: Buffer.from(JSON.stringify(policy ?? policyOf(packages, iso(this.now)))) },
       { path: 'bins/index.json', bytes: index },
       ...extraTop,
-    ];
+    ].filter((t) => !without.includes(t.path));
     const keys = { [tk.id]: tk.json, [this.onlineKey.id]: this.onlineKey.json };
     const roles_ = [
-      { name: 'status', keyids: [this.onlineKey.id], threshold: 1, terminating: true, paths: statusPaths },
+      { name: 'status', keyids: [this.onlineKey.id], threshold: 1, terminating, paths: statusPaths },
       { name: 'plugins', keyids: [tk.id], threshold: 1, terminating: true, paths: PLUGIN_PATHS }];
     this.pending.push([`${this.v.targets}.targets.json`, signed(MetadataKind.Targets, {
       ...base('targets', this.v.targets, expires), targets: map(top),
@@ -134,31 +136,35 @@ export class FeedWriter {
   }
 
   /** What the online status role signs: `now` is the body of status/now.json; `extra` targets beyond its path. */
-  status({ now = {}, extra = [], expires = this.in(7), omitNow = false } = {}) {
+  status({ now = {}, extra = [], expires = this.in(7), omitNow = false, delegates = false } = {}) {
     this.v.status++;
     const body = { format: 'klang-status/1', at: iso(this.now), paused: [], withdrawn: [], unfit: [], ...now };
     const list = [...(omitNow ? [] : [{ path: 'status/now.json', bytes: Buffer.from(JSON.stringify(body)) }]), ...extra];
     this.pending.push([`${this.v.status}.status.json`, signed(MetadataKind.Targets, {
-      ...base('targets', this.v.status, expires), targets: Object.fromEntries(list.map((t) => [t.path, this.put(t.path, t.bytes)])) }, [this.onlineKey])]);
+      ...base('targets', this.v.status, expires), targets: Object.fromEntries(list.map((t) => [t.path, this.put(t.path, t.bytes)])),
+      ...(delegates ? { delegations: { keys: {}, roles: [] } } : {}) }, [this.onlineKey])]);
   }
 
   /** Snapshot and timestamp; everything pending made visible. `lie` overrides what the snapshot says of a role. */
-  publish({ snapshotExpires = this.in(7), timestampExpires = this.in(7), lie = {}, timestampVersion = null, pad = 0 } = {}) {
+  publish({ snapshotExpires = this.in(7), timestampExpires = this.in(7), lie = {}, timestampVersion = null, pad = 0, drop = [], snapshotPad = 0, badTimestamp = null } = {}) {
     this.v.snapshot++;
     this.v.timestamp = timestampVersion ?? this.v.timestamp + 1;
     for (const [n, b] of this.pending) this.write(n, b);
     for (const [n, b] of this.pending) this.files.set(n.replace(/^\d+\./, ''), { version: Number(n.split('.')[0]), length: b.length });
     this.pending = [];
     const meta = Object.fromEntries([...this.files].map(([n, f]) => [n, lie[n] ?? { version: f.version, length: f.length }]));
-    const snap = signed(MetadataKind.Snapshot, { ...base('snapshot', this.v.snapshot, snapshotExpires), meta }, [this.onlineKey]);
+    for (const n of drop) delete meta[n];
+    const snap = signed(MetadataKind.Snapshot, { ...base('snapshot', this.v.snapshot, snapshotExpires), meta,
+      ...(snapshotPad ? { 'x-pad': 'x'.repeat(snapshotPad) } : {}) }, [this.onlineKey]);
     const ts = signed(MetadataKind.Timestamp, { ...base('timestamp', this.v.timestamp, timestampExpires),
       meta: { 'snapshot.json': { version: this.v.snapshot, length: snap.length, hashes: { sha256: sha256(snap) } } },
       ...(pad ? { 'x-pad': 'x'.repeat(pad) } : {}) }, [this.onlineKey]);
     this.write(`${this.v.snapshot}.snapshot.json`, snap);
-    this.write('timestamp.json', ts);
+    this.write('timestamp.json', badTimestamp ?? ts);
   }
 }
 
+const withHashes = (info, more) => (more ? { ...info, hashes: { ...info.hashes, ...more } } : info);
 export { realPackage };
 export const catalogOf = (packages) => {
   const newest = new Map();

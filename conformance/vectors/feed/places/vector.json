@@ -1,0 +1,199 @@
+{
+  "says": "The four places of a file: each only where the package or the feed has it, for the Mac's processor",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/linked",
+      "revision": 1,
+      "place": "maker",
+      "expect": {
+        "ok": true,
+        "sha256": "89a44ae63a6f8635c73855ff70955dde28046b6ad11edd76dd73a4c4923cd1b7"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/linked",
+      "revision": 1,
+      "place": "feed",
+      "expect": {
+        "ok": true,
+        "sha256": "89a44ae63a6f8635c73855ff70955dde28046b6ad11edd76dd73a4c4923cd1b7"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/linked",
+      "revision": 1,
+      "place": "package",
+      "expect": {
+        "refused": "no-way"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/linked",
+      "revision": 1,
+      "place": "source",
+      "expect": {
+        "refused": "no-way"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/carried",
+      "revision": 1,
+      "place": "maker",
+      "expect": {
+        "refused": "no-way"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/carried",
+      "revision": 1,
+      "place": "feed",
+      "expect": {
+        "refused": "no-way"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/carried",
+      "revision": 1,
+      "place": "package",
+      "expect": {
+        "ok": true,
+        "sha256": "908197ab8a01dd736c4d101b994babae4cc837f8612de062fad021e8367dd192"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/carried",
+      "revision": 1,
+      "place": "source",
+      "expect": {
+        "refused": "no-way"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/built",
+      "revision": 1,
+      "place": "maker",
+      "expect": {
+        "refused": "no-way"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/built",
+      "revision": 1,
+      "place": "feed",
+      "expect": {
+        "refused": "no-way"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/built",
+      "revision": 1,
+      "place": "package",
+      "expect": {
+        "refused": "no-way"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/built",
+      "revision": 1,
+      "place": "source",
+      "expect": {
+        "ok": true,
+        "sha256": "62e197c4236e6b4e617df594adeb741e6fc0211c1bfd9863afc411b331759ab4"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/intel",
+      "revision": 1,
+      "place": "maker",
+      "expect": {
+        "refused": "no-way"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/intel",
+      "revision": 1,
+      "place": "feed",
+      "expect": {
+        "refused": "no-way"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/intel",
+      "revision": 1,
+      "place": "package",
+      "expect": {
+        "refused": "no-way"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/intel",
+      "revision": 1,
+      "place": "source",
+      "expect": {
+        "refused": "no-way"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/intel",
+      "revision": 1,
+      "place": "maker",
+      "processor": "x86_64",
+      "expect": {
+        "ok": true,
+        "sha256": "07754ee3b304bbe02065da5ce25c8241bdf2d7783b9a5f08161c86ad7f4d63a3"
+      }
+    }
+  ]
+}

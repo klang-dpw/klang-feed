@@ -1,0 +1,99 @@
+{
+  "says": "An update installs by itself only as the policy, the status and the package allow",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/fit",
+      "revision": 2,
+      "place": "maker",
+      "installed": 1,
+      "byItself": true,
+      "expect": {
+        "ok": true,
+        "sha256": "400928a94cd996cee716c4e38d579053ee1076dd56640eb221dfee6a33833278"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/fit",
+      "revision": 2,
+      "place": "maker",
+      "installed": 1,
+      "processor": "x86_64",
+      "byItself": true,
+      "expect": {
+        "refused": "ask"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/fit",
+      "revision": 1,
+      "place": "maker",
+      "installed": 1,
+      "byItself": true,
+      "expect": {
+        "refused": "ask"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/asks",
+      "revision": 2,
+      "place": "maker",
+      "installed": 1,
+      "byItself": true,
+      "expect": {
+        "refused": "ask"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/terms",
+      "revision": 2,
+      "place": "maker",
+      "installed": 1,
+      "byItself": true,
+      "expect": {
+        "refused": "ask"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/unfit",
+      "revision": 2,
+      "place": "maker",
+      "installed": 1,
+      "byItself": true,
+      "expect": {
+        "refused": "ask"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/unfit",
+      "revision": 2,
+      "place": "maker",
+      "installed": 1,
+      "expect": {
+        "ok": true,
+        "sha256": "c94980320f3a82502c8114a7922868903a72bcee9172a5241b36fdab78332fa1"
+      }
+    }
+  ]
+}

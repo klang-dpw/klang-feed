@@ -19,7 +19,8 @@
           "example-audio/example-comp",
           "example-audio/example-eq",
           "example-audio/example-gate"
-        ]
+        ],
+        "status": "current"
       }
     },
     {
@@ -38,7 +39,7 @@
       "serve": "s1",
       "at": "2030-01-01T00:00:00Z",
       "action": "lookup",
-      "path": "media/example-audio/example-gate/window.webp",
+      "path": "media/example-audio/example-gate/92b2fa58028958317e408bd84ecfa70f5ee35b121991dbc232c49d166353708b.webp",
       "expect": {
         "found": true,
         "sha256": "92b2fa58028958317e408bd84ecfa70f5ee35b121991dbc232c49d166353708b"

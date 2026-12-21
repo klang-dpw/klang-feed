@@ -10,7 +10,8 @@
         "offered": [
           "example-audio/example-comp",
           "example-audio/example-gate"
-        ]
+        ],
+        "status": "current"
       }
     }
   ]

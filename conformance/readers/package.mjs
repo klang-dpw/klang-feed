@@ -86,9 +86,9 @@ function webpSize(b) {
 
 const PLAIN = /^(?:[^\p{Cc}\p{Cf}\p{Cs}\u2028\u2029<>]|[\u200c\u200d])+$/u;
 const shown = (w) => (PLAIN.test(w) ? w.slice(0, 80) : 'something unreadable');
-const MAKER = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/releases\/download\/([A-Za-z0-9_.%+-]+)\/([A-Za-z0-9_.%+-]+)$/;
+const MAKER = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/releases\/download\/((?:[\w.+-]|%[0-9A-Fa-f]{2})+)\/((?:[\w.+-]|%[0-9A-Fa-f]{2})+)$/;
 /** The addresses this reader fetches files from (§3.9): GitHub releases, which every reader accepts. */
-const fetchesFrom = (u) => { if (!MAKER.test(u)) return false; try { return new URL(u).href === u; } catch { return false; } };
+const fetchesFrom = (u) => MAKER.exec(u)?.slice(1).every((part) => !/^\.{1,2}$/.test(part.replace(/%2e/gi, '.'))) ?? false;
 const OWN = /^(?:Application Support|Audio\/Presets)\//;
 const FORMATS = ['AU', 'VST3', 'CLAP'], CPUS = ['arm64', 'x86_64'], LEVELS = ['notarized', 'developer-id', 'ad-hoc', 'none'];
 const isArr = Array.isArray, isObj = (o) => o !== null && typeof o === 'object' && !isArr(o);
@@ -107,13 +107,13 @@ function leaveOut(m) {
   for (const p of items(c.plugins)) if (unknown(p.kind, ['effect', 'instrument', 'midi'])) { leave('kind', p.kind); p.kind = null; }
   const onlyKnown = (list) => (isArr(list) ? list.filter((x) => isObj(x) && isArr(x.for) && x.for.length ? (x.for = x.for.filter((p) => !unknown(p, CPUS))).length : true) : list);
   if (isArr(m.install)) m.install = m.install.filter((w) => {
-    // With no bundle left every way goes, whatever it holds.
-    const some = !isArr(c.bundles) || c.bundles.length > 0;
+    // With no bundle left (step 2) every way goes, whatever it holds.
+    const some = !gone.size || c.bundles.length > 0;
     if (!isObj(w)) return some;
     const hadFiles = isArr(w.files) && w.files.length > 0;
     if ('files' in w) w.files = onlyKnown(w.files);
     if ('signing' in w) { w.signing = onlyKnown(w.signing); if (isArr(w.signing)) w.signing = w.signing.filter((s) => !gone.has(s?.bundle)); }
-    const permission = isObj(w.permission) ? w.permission : {};
+    const permission = w.how === 'ready-made' && isObj(w.permission) ? w.permission : {};
     const words = [
       unknown(w.how, ['ready-made', 'source']) ? w.how : null,
       ...(isArr(w.requires) ? w.requires.filter((r) => typeof r === 'string') : []),
@@ -138,7 +138,8 @@ function leaveOut(m) {
 }
 
 const isSet = (l) => isArr(l) && l.length >= 1 && l.every((x, i) => i === 0 || l[i - 1] < x);
-const nfcLower = (s) => s.normalize('NFC').toLowerCase().normalize('NFC');
+/** §3.10: one writing for the names a Mac's disk takes for one. */
+const onDisk = (s) => s.normalize('NFD').toLowerCase().toUpperCase().normalize('NFD').toLowerCase().normalize('NFC');
 const NATIVE = { AU: /^[0-9a-f]{8}:[0-9a-f]{8}:[0-9a-f]{8}$/, VST3: /^[0-9a-f]{32}$/, CLAP: /^[^\p{Cc}]{1,1024}$/u };
 
 function rules(m) {
@@ -156,11 +157,14 @@ function rules(m) {
   for (const b of c.bundles) if (!b.name.endsWith({ AU: '.component', VST3: '.vst3', CLAP: '.clap' }[b.format])) bad('bundle ending');
   // 1
   seen(c.bundles.flatMap((b) => b.components.map((k) => `${b.format}:${k.nativeId}`)), (k) => k, 'native id');
-  seen(c.bundles, (b) => nfcLower(b.name), 'bundle name');
+  seen(c.bundles, (b) => onDisk(b.name), 'bundle name');
   seen(c.plugins, (p) => p.name, 'plugin name');
-  seen(c.data, (d) => nfcLower(d.to), 'data folder');
-  for (const a of c.data) for (const b of c.data) if (a !== b && nfcLower(b.to).startsWith(`${nfcLower(a.to)}/`)) bad('folder inside another');
+  seen(c.data, (d) => onDisk(d.to), 'data folder');
+  for (const a of c.data) for (const b of c.data) if (a !== b && onDisk(b.to).startsWith(`${onDisk(a.to)}/`)) bad('folder inside another');
   seen(m.media, (x) => x.sha256, 'media digest');
+  // 6
+  const own = new Set([m.product.maker, m.product.name, ...c.plugins.map((p) => p.name)].map(onDisk));
+  for (const d of c.data) if (!own.has(onDisk(d.to.replace(OWN, '').split('/')[0]))) bad('a folder of another name');
   // 2
   const pluginNames = new Set(c.plugins.map((p) => p.name));
   for (const b of c.bundles) for (const k of b.components) if (!pluginNames.has(k.plugin)) bad('component plugin');
@@ -222,7 +226,7 @@ export function open(bytes) {
 
   // Every entry is one the manifest names, as it was before anything was left out.
   const named = (list) => (isArr(list) ? list.filter(isObj) : []);
-  const files = named(raw.install).flatMap((w) => named(w.files).map((file) => ({ ...file, how: w.how, permitted: !!w.permission })));
+  const files = named(raw.install).filter((w) => w.how !== 'source').flatMap((w) => named(w.files).map((file) => ({ ...file, how: w.how, permitted: !!w.permission })));
   const kept = new Map(manifest.media.map((x) => [x.sha256, x]));
   const rest = entries.slice(1);
   if (rest.filter((x) => kept.has(NAME.exec(x.name)?.[2])).reduce((sum, x) => sum + x.size, 0) > 64 * 1024 * 1024) no('too-large', 'pictures');
@@ -243,7 +247,7 @@ export function open(bytes) {
       const alike = known.filter((n) => n.archive === ending);
       if (known.length && !alike.length) no('unnamed', 'ending');
       if (known.length && !alike.some((n) => n.permitted)) no('permission', x.name);
-    } else if (kept.has(digest) && ending !== 'webp') no('unnamed', 'ending');
+    } else if (ending !== 'webp' && by.some((n) => n.type === 'image/webp')) no('unnamed', 'ending');
     const b = body(f, x);
     if (sha(b) !== digest) no('digest', x.name);
     const picture = folder === 'media' && kept.get(digest);
@@ -253,7 +257,10 @@ export function open(bytes) {
     }
   }
   if (manifest.media.some((x) => !seen.has(`media/${x.sha256}`))) no('missing', 'a picture');
-  return { digest: sha(own), left, manifest };
+  const carried = new Set([...seen].filter((x) => x.startsWith('plugin/')).map((x) => x.slice(7)));
+  // Every file and source any way names, also one left out: what a withdrawal may name (klang-feed/1 §5.6).
+  const allNamed = named(raw.install).flatMap((w) => [...named(w.files), ...named([w.permission?.source])]).map((x) => x.sha256);
+  return { digest: sha(own), left, manifest, carried, names: allNamed };
 }
 
 /** The harness's question. This reader checks no maker's signature, so a signed package reads as unsigned (§7). */

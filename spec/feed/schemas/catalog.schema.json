@@ -35,6 +35,13 @@
           }
         }
       }
+    },
+    "requires": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Words a reader must know to use this file; none is defined in version 1 (§3)"
     }
   }
 }

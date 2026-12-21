@@ -17,10 +17,13 @@ export interface FeedSource {
     path: string,
     o: { etag?: string; most: number; signal: AbortSignal },
   ): Promise<{ bytes: Uint8Array; etag: string | null } | 'unchanged' | 'missing'>;
-  /** A large file as a stream, from byte `from` on, so a download resumes and is never held whole. */
+  /**
+   * A large file as a stream, from byte `from` on, so a download resumes and is never held whole. `most`: the length its
+   * signer states; the stream fails past it.
+   */
   stream(
     path: string,
-    o: { from?: number; signal: AbortSignal },
+    o: { from?: number; most: number; signal: AbortSignal },
   ): Promise<ReadableStream<Uint8Array> | 'missing'>;
 }
 
@@ -40,15 +43,23 @@ export interface TrustedFile {
   readonly bytes: Uint8Array;
 }
 
+/** What is trusted of one feed. */
+export interface Trusted {
+  /** The accepted files, by role. */
+  readonly files: ReadonlyMap<string, TrustedFile>;
+  /** What every status accepted since this approval (its `targets` version) withdrew, by digest (klang-feed/1 §5.6). */
+  readonly withdrawn: { readonly approval: number; readonly sha256: readonly string[] };
+}
+
 /**
  * What a reader keeps per feed: the root it trusts and the newest metadata it accepted, so nothing older is believed
  * again. One refresh at a time holds a feed's store.
  */
 export interface TrustStore {
-  /** The accepted files of a feed, or null for a feed never read. */
-  load(feed: FeedId): Promise<ReadonlyMap<string, TrustedFile> | null>;
-  /** Replaces what is kept of a feed with these files, all at once. */
-  save(feed: FeedId, files: ReadonlyMap<string, TrustedFile>): Promise<void>;
+  /** What is kept of a feed, or null for a feed never read. */
+  load(feed: FeedId): Promise<Trusted | null>;
+  /** Replaces what is kept of a feed, all at once. */
+  save(feed: FeedId, trusted: Trusted): Promise<void>;
   /** Holds the feed's store for one refresh; the returned function lets go. */
   hold(feed: FeedId, signal: AbortSignal): Promise<() => void>;
 }
@@ -62,10 +73,14 @@ export interface Finding {
   readonly found: string | null;
 }
 
-/** What a check may use: the package, the last report's findings, and ways to look outside that a feed provides. */
+/** What a check may use: the package, its files, the last report's findings, and a way to look outside. */
 export interface CheckContext {
   readonly manifest: unknown;
   readonly digest: string;
+  /** The package file. */
+  readonly package: Uint8Array;
+  /** A file the manifest names, by digest, checked and on disk; null where it couldn't be had. */
+  readonly file: (sha256: string) => Promise<string | null>;
   readonly before: readonly Finding[];
   readonly fetch: (url: string, o: { method: 'HEAD' | 'GET'; signal: AbortSignal }) => Promise<Response>;
   readonly signal: AbortSignal;

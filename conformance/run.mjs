@@ -1,6 +1,6 @@
 // Runs readers against the conformance vectors and prints PASS or FAIL per vector.
 //   node conformance/run.mjs [feed|package|bundle] [--package-reader <module>]
-// A reader is a module: feed readers export open({ trust, root, floor }) -> { step(...) }; package readers export
+// A reader is a module: feed readers export open({ trust, root, floor, built }) -> { step(...) }; package readers export
 // read(bytes) -> { ok, digest, left } | { refused }; bundle readers export digest(folder) -> hex.
 import { deepStrictEqual } from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -12,6 +12,8 @@ const VECTORS = join(import.meta.dirname, 'vectors');
 const args = process.argv.slice(2);
 const only = args.find((a) => !a.startsWith('--') && !args[args.indexOf(a) - 1]?.startsWith('--'));
 const option = (name, fallback) => { const i = args.indexOf(name); return i >= 0 ? resolve(args[i + 1]) : fallback; };
+/** What a step asks: everything it says but where, when and what to answer. */
+const asked = ({ serve, at, expect, ...rest }) => rest;
 let failed = 0, passed = 0;
 const report = (name, problem) => { if (problem) { failed++; console.log(`FAIL  ${name}  — ${problem}`); } else { passed++; console.log(`PASS  ${name}`); } };
 
@@ -21,10 +23,10 @@ if (!only || only === 'feed') {
     const dir = join(VECTORS, 'feed', name);
     const vector = JSON.parse(readFileSync(join(dir, 'vector.json'), 'utf8'));
     const trust = mkdtempSync(join(tmpdir(), 'klang-feed-trust-'));
-    const r = reader.open({ trust, root: readFileSync(join(dir, 'root.json')), floor: vector.floor });
+    const r = reader.open({ trust, root: readFileSync(join(dir, 'root.json')), floor: vector.floor, ...(vector.built ? { built: Date.parse(vector.built) } : {}) });
     let problem = null;
     for (const [i, s] of vector.steps.entries()) {
-      const got = await r.step({ served: join(dir, s.serve), now: Date.parse(s.at), action: s.action, path: s.path, id: s.id, revision: s.revision, place: s.place, installed: s.installed });
+      const got = await r.step({ ...asked(s), served: join(dir, s.serve), now: Date.parse(s.at) });
       try { deepStrictEqual(got, s.expect); } catch { problem = `step ${i + 1} (${s.action} on ${s.serve}): expected ${JSON.stringify(s.expect)}, got ${JSON.stringify(got)}`; break; }
     }
     rmSync(trust, { recursive: true, force: true });

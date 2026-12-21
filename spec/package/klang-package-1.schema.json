@@ -95,7 +95,7 @@
             {
               "type": "string",
               "maxLength": 2048,
-              "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+              "pattern": "^https:\\/\\/(?=[A-Za-z0-9.-]{1,253}(?:[/?#]|$))(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
             },
             {
               "type": "null"
@@ -107,7 +107,7 @@
             {
               "type": "string",
               "maxLength": 2048,
-              "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+              "pattern": "^https:\\/\\/(?=[A-Za-z0-9.-]{1,253}(?:[/?#]|$))(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
             },
             {
               "type": "null"
@@ -119,7 +119,7 @@
             {
               "type": "string",
               "maxLength": 2048,
-              "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+              "pattern": "^https:\\/\\/(?=[A-Za-z0-9.-]{1,253}(?:[/?#]|$))(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
             },
             {
               "type": "null"
@@ -168,7 +168,7 @@
           "items": {
             "type": "string",
             "maxLength": 2048,
-            "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+            "pattern": "^https:\\/\\/(?=[A-Za-z0-9.-]{1,253}(?:[/?#]|$))(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
           }
         },
         "mustAccept": {
@@ -635,7 +635,7 @@
                         {
                           "type": "string",
                           "maxLength": 2048,
-                          "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+                          "pattern": "^https:\\/\\/(?=[A-Za-z0-9.-]{1,253}(?:[/?#]|$))(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
                         },
                         {
                           "type": "null"
@@ -851,7 +851,7 @@
               "repository": {
                 "type": "string",
                 "maxLength": 2048,
-                "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+                "pattern": "^https:\\/\\/(?=[A-Za-z0-9.-]{1,253}(?:[/?#]|$))(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
               },
               "commit": {
                 "type": "string",
@@ -941,7 +941,7 @@
             "repository": {
               "type": "string",
               "maxLength": 2048,
-              "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+              "pattern": "^https:\\/\\/(?=[A-Za-z0-9.-]{1,253}(?:[/?#]|$))(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
             },
             "tagPrefix": {
               "anyOf": [
@@ -1017,7 +1017,7 @@
               "url": {
                 "type": "string",
                 "maxLength": 2048,
-                "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+                "pattern": "^https:\\/\\/(?=[A-Za-z0-9.-]{1,253}(?:[/?#]|$))(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
               }
             },
             "required": [

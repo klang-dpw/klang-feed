@@ -31,6 +31,8 @@
 - **Plain text** has at least one character, no control characters (Unicode `Cc`), no format characters (`Cf`) except the zero-width joiner
   and non-joiner, no unpaired surrogates, no line or paragraph separators, and no `<` or `>`. **Prose** is plain text
   that may also hold line feeds.
+- **Unicode's properties and mappings** are those of Unicode 15.0 or later. A writer MUST NOT use a character that 15.0
+  doesn't assign; how a reader takes one that a later version assigned may differ between readers.
 - Examples use made-up makers and plugins, and the domain `example.org`.
 
 ## The layers

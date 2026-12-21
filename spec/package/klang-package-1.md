@@ -29,7 +29,8 @@ signature.json                      optional: the maker's signature over manifes
 - No folder entries, no links, no other names.
 - **Every entry other than `manifest.json` and `signature.json` is named in the manifest** by its digest and size: a
   `media/` entry by an item of `media`, a `plugin/` entry by a file of a way to install (§3.6). Its ending is the
-  item's: `webp` for `image/webp`, the file's `archive` for a plugin file; of a media type a reader doesn't know, any.
+  item's: `webp` for the type `image/webp`, whatever its role; the file's `archive` for a plugin file; of a media type
+  a reader doesn't know, any.
   A digest appears once in each folder. A `permission`'s `source` (§3.7.1) is never carried in version 1.
 - Every item of `media` is in the file. A plugin file is in it only when the way that names it has a `permission`
   (§3.6): carrying needs the right to pass the file on.
@@ -85,7 +86,8 @@ A reader refuses before reading further, with the kind §6 gives:
 | A picture's side | 8,192 points |
 | Nesting in JSON | level 32 ([conventions](../README.md#conventions)) |
 
-These never change within version 1. A writer's limits (§5) may rise; a reader's ceilings may not.
+These never change within version 1, and neither do the forms of §3.6 and §3.9 (an address, a path, a bundle's name, a
+native ID, a word), whose lengths readers hold too. A writer's limits (§5) may rise.
 
 ### 1.4 · Checking each entry
 
@@ -235,7 +237,11 @@ A **native ID** is written in lowercase: for `AU` three groups of 8 hexadecimal 
 subtype, manufacturer as 32-bit numbers); for `VST3` 32 hexadecimal characters; for `CLAP` 1 to 1,024 characters
 without control characters, compared exactly.
 
-An **own folder** is a path (§3.9) beginning `Application Support/` or `Audio/Presets/`.
+An **own folder** is a path (§3.9) of `Application Support/` or `Audio/Presets/`, followed by a part that is the
+`product.maker`, the `product.name` or the name of one of `plugins`, compared as the disk does (§3.10), and then any
+further parts. So a package can place nothing in a folder of another name, and whoever looks at a package sees whose
+folder it writes to. What an installer does where something lies there already is in
+[the receipt](../receipt/klang-receipt-4.md#3--what-may-be-taken-from-an-archive).
 
 ### 3.7 · A way to install: `ready-made`
 
@@ -267,18 +273,26 @@ kept) or `own` (whoever publishes made it). `reference`: plain(320) \| null. `so
 `how`: `"source"`; `requires`, `gives`, `data` as in §3.7; `repository`: address; `commit`: 40 or 64 lowercase
 hexadecimal characters; `recipe`: either `{ system: "klang", buildKit: word }` or `{ system: "cmake", minimum: a macOS
 version form, options: an object of at most 32 word → plain(200), targets: list of word, at least 1, at most 16 }`. A
-*word* is `[A-Za-z0-9_][A-Za-z0-9_.:+-]{0,79}`. **A recipe is data, never a script**: it names a build system the
-installer knows, and options for it. The source itself never travels in a package.
+*word* is `[A-Za-z0-9_][A-Za-z0-9_.:+-]{0,79}`. **A recipe is data**: it names a build system the installer knows, and options for it. **The build is not**: it runs the
+repository's own code, at the commit named. So an installer that builds MUST do it only after the person said yes to
+building this package, and in a place that can read nothing of the person's (files, keys, passwords), write nowhere but
+its own folder, and reach the network at most to fetch what the build names. The system `klang` is the Build Kit that
+Klang publishes, `buildKit` the version of it; an installer without it treats `klang` as a system it doesn't know. The
+source itself never travels in a package.
 
 ### 3.9 · Addresses and paths
 
-- **An address** is at most 2,048 characters, `https://`, a host of `A-Z a-z 0-9 . -`, then optionally one of `/ ? #`
-  followed by printable ASCII other than space, `<`, `>` and `\`; it parses as a URL. No name, password or port.
+- **An address** is at most 2,048 characters: `https://`; a host; then optionally one of `/ ? #` followed by printable
+  ASCII other than space, `<`, `>` and `\`. A host is at most 253 characters, two or more labels joined by dots, each of
+  1 to 63 of `A-Z a-z 0-9 -` that neither begins nor ends with `-`, the last beginning with a letter. So no name,
+  password, port or number for a host. **This form alone decides**: one that leads nowhere is a dead link, not a wrong
+  manifest.
 - **Where a file may come from** is each reader's own choice, as every host names and keeps its files differently. A
   reader has a list of the forms of address it fetches files from, and leaves out a way that uses another (§4). So
   that packages work everywhere, **every reader accepts GitHub releases**:
   `https://github.com/<owner>/<repository>/releases/download/<tag>/<name>`, `<owner>` and `<repository>` of
-  `A-Z a-z 0-9 _ . -`, `<tag>` and `<name>` of those and `% +`, unchanged when parsed and written again as a URL.
+  `A-Z a-z 0-9 _ . -`, `<tag>` and `<name>` of those, `+`,
+  and `%` followed by two hexadecimal digits. None of the four may be `.` or `..`, also not with a dot written `%2e`.
 - **A path** is at most 512 characters of plain text, relative, with no empty, `.` or `..` part.
 - **A set** is a list in ascending order, each word once, at least one: so one package has one writing.
 
@@ -286,18 +300,22 @@ installer knows, and options for it. The source itself never travels in a packag
 
 A reader refuses a manifest (`manifest`) where any of these fails:
 
-1. A native ID appears once per format in the package; a bundle name once, compared as the disk does (Unicode NFC, then
-   lowercase, then NFC); a plugin name once; a data folder once (compared as the disk does), and none inside another;
+1. A native ID appears once per format in the package; a bundle name once, compared as the disk does (below); a plugin name once; a data folder once (compared as the disk does), and none inside another;
    a media digest once.
 2. Every component's `plugin` names one of `contents.plugins`.
-3. With any `install`: a `release`, a `licence.plugin` and at least one bundle.
+3. With any `install` (after §4): a `release`, a `licence.plugin` and at least one bundle.
 4. For each way: it gives at least one bundle (those whose format is in `gives`, or all); for every folder of
    `contents.data` its `data` says exactly once where it lies, by the same `to` character for character; it names no
-   folder `contents.data` doesn't.
+   folder `contents.data` doesn't. (A `gives` whose formats the reader knows, but no bundle has, is so refused.)
 5. For each `ready-made` way: a file's digest appears once; a file without `url` needs a `permission`; for every bundle
    it gives and every processor its files are for, exactly one signing entry covers it; every signing entry names a
    bundle it gives; `team` is set exactly when `level` is `notarized` or `developer-id`; `notarized` is `sealed`;
    `none` isn't.
+6. Every `contents.data.to` is an own folder of the package (§3.6).
+
+**Compared as the disk does**: a Mac's disk takes names for one that differ only in case, in how an accent is written,
+or as `ß` and `SS` do. Two names are one where these are equal: the name in NFD, in lowercase, then in uppercase, in
+NFD, in lowercase, in NFC, by Unicode's default mappings for whole strings and no language's own.
 
 ## 4 · Reading what a later writer may say
 
@@ -307,22 +325,24 @@ package still shows its page. The steps, in this order, over the parsed manifest
 
 | | What | Left out | Named |
 | --- | --- | --- | --- |
-| 1 | A `contents.data` item whose `to` isn't an own folder | The item | `folder:<to>` |
+| 1 | A `contents.data` item whose `to` begins with neither `Application Support/` nor `Audio/Presets/`: a place this version doesn't have. (One that does and is no own folder is refused, §3.10) | The item | `folder:<to>` |
 | 2 | A bundle whose `format` it doesn't know | The bundle, and every signing entry for its name | `bundle:<format>` |
 | 3 | A plugin whose `kind` it doesn't know | Nothing: the kind reads as `null` | `kind:<kind>` |
 | 4 | In every way: a processor in a file's or signing entry's `for` it doesn't know | That processor; a file or signing entry left with none is dropped | No |
 | 5 | A way with a word it can't use (below) | The way | `way:<word>`, once, with the first such word |
-| 6 | A format in `gives` it doesn't know | That format; a way that then gives nothing is left out. Where the package has no bundle (left), every way is | No |
+| 6 | A format in `gives` it doesn't know | That format; a way that then gives nothing is left out. Where step 2 left the package with no bundle, every way is left out | No |
 | 7 | A media item whose `type`, or else whose `role`, it doesn't know | The item. Its entry is still checked by digest and size, and never used | `media:<type>` or `media:<role>` |
 | 8 | A `provenance.origin` it doesn't know | Reads as `unknown` | No |
 
 **The words of a way**, in the order they are looked for: `how`; each word of `requires` (version 1 defines none);
-for `source`, `recipe.system`; `permission.basis`; `permission.source.archive`; for each file in turn its `archive`,
+for
+`source`, `recipe.system`; for `ready-made`, `permission.basis`, then `permission.source.archive`; for each file in turn its `archive`,
 then its `url` where the reader doesn't fetch from such an address (§3.9); the words `another processor` where step 4
-dropped every file; each signing `level`, except of a bundle left out; each `data.to` that isn't an own folder.
+dropped every file; each signing `level`, except of a bundle left out; each `data.to` in a place this version doesn't
+have (step 1).
 
 **What was left out is a list** of `<what>:<word>` in the order of the steps, and within a step in the manifest's
-order. A word that is plain text is given with at most its first 80 characters, any other as `something unreadable`.
+order; the same entry may be there twice. A word that is plain text is given with at most its first 80 characters, any other as `something unreadable`.
 
 After this, members the reader's schema doesn't name are ignored, and the rest must fit
 [the reader's schema](klang-package-1.reader.schema.json) and the rules of §3.10. **A package all of whose ways were
@@ -334,7 +354,7 @@ order, the forms of native IDs, and the rules of §3.10 are checked beside it.
 
 ## 5 · A writer's limits
 
-What version 1 is written with. Raising one is not a new version: readers have no limits but their ceilings (§1.3).
+What version 1 is written with. Raising one is not a new version: a reader's own are in §1.3.
 
 | | |
 | --- | --- |
@@ -364,7 +384,7 @@ A reader that refuses says which kind of problem it met first, **checking in thi
 | 10 | It names a `klang-package/<n>` | `not-a-package` |
 | 11 | `<n>` is 1 | `newer` |
 | 12 | It is written canonically | `manifest` |
-| 13 | After leaving out (§4): the reader's schema, sets, native IDs, the rules of §3.10 | `manifest` |
+| 13 | After leaving out (§4): the reader's schema, the forms of §3.6 and §3.9, sets, the rules of §3.10 | `manifest` |
 | 14 | The entries for pictures the reader keeps are together within the ceiling | `too-large` |
 | 15 | Then each other entry in turn: | |
 | | `signature.json` is within its ceiling, and its CRC-32 fits | `too-large`, `digest` |
@@ -376,9 +396,10 @@ A reader that refuses says which kind of problem it met first, **checking in thi
 | 16 | Every media item the reader keeps has its entry | `missing` |
 | 17 | The maker's signature, where the reader checks it (§7) | `signature` |
 
-Steps 14 and 15 look at the manifest as it was parsed, before anything was left out: a file or picture that only a
-part left out names is still named. A `plugin/` entry named only by a way whose `how` the reader doesn't know is
-checked by digest alone.
+Step 15 looks at the manifest as it was parsed, before anything was left out: a file or picture that only a part left
+out names is still named. Steps 14 and 16 look at what is kept. A `plugin/` entry named only by ways whose `how` the
+reader doesn't know (by an object of their `files` with its `sha256` and `bytes`) is checked by digest and size alone:
+neither its ending nor a `permission`.
 
 ## 7 · The maker's signature
 

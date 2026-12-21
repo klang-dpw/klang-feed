@@ -10,7 +10,8 @@
         "offered": [
           "example-audio/example-eq",
           "example-audio/example-gate"
-        ]
+        ],
+        "status": "current"
       }
     },
     {

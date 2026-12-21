@@ -51,6 +51,13 @@
         }
       },
       "description": "Every bin: its version, and the digest of its signed body (TUF's form, not RFC 8785: spec/README.md, Conventions)"
+    },
+    "requires": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Words a reader must know to use this file; none is defined in version 1 (§3)"
     }
   }
 }

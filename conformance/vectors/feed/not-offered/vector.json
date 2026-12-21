@@ -1,0 +1,39 @@
+{
+  "says": "A revision the policy names nowhere, though a bin signs it; one it names and no bin signs; a package it doesn't know",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/example-eq",
+      "revision": 2,
+      "place": "maker",
+      "expect": {
+        "refused": "not-offered"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/example-eq",
+      "revision": 1,
+      "place": "maker",
+      "expect": {
+        "refused": "not-found"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/nothing",
+      "revision": 1,
+      "place": "maker",
+      "expect": {
+        "refused": "not-offered"
+      }
+    }
+  ]
+}

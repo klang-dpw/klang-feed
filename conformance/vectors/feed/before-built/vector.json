@@ -1,0 +1,23 @@
+{
+  "says": "A clock earlier than the reader's own build",
+  "floor": null,
+  "built": "2030-01-02T00:00:00Z",
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "refresh",
+      "expect": {
+        "refused": "clock"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-02T00:00:00Z",
+      "action": "refresh",
+      "expect": {
+        "ok": true
+      }
+    }
+  ]
+}

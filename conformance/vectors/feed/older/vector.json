@@ -31,11 +31,14 @@
       "serve": "s1",
       "at": "2030-01-01T00:00:00Z",
       "action": "install",
-      "id": "example-audio/nothing",
-      "revision": 1,
+      "id": "example-audio/example-eq",
+      "revision": 3,
       "place": "maker",
+      "installed": 4,
+      "goingBack": true,
       "expect": {
-        "refused": "not-found"
+        "ok": true,
+        "sha256": "04fac544ea572972f0d10f2457f8ecd7a4e10807dfa350ddcb9440556888b693"
       }
     }
   ]

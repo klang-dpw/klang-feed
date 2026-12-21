@@ -1,0 +1,17 @@
+{
+  "says": "A withdrawal of a file that only a way of a later kind names",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/later",
+      "revision": 1,
+      "place": "maker",
+      "expect": {
+        "refused": "withdrawn"
+      }
+    }
+  ]
+}

@@ -15,7 +15,7 @@ Everything else grows inside a version:
 | A new optional field | No | Ignores it |
 | A new word in a list of known words (a format, a way to install, a check, a reason in a status) | No | Leaves out the part that uses it, and says what it couldn't use. A word that leaves nothing usable is shown as "needs a newer version" |
 | A higher writing limit | No | Reads it: limits are the writer's, and each reader has ceilings of its own that never change within a version |
-| Something a reader must do or the result is wrong, which an older reader can't know | No, when the file names it in a list of requirements (`requires`) the reader checks; otherwise yes | Skips what requires it |
+| Something a reader must do or the result is wrong, which an older reader can't know | No, when the file names it in a list of requirements (`requires`: of a package's way, of a feed's targets) the reader checks; otherwise yes | Skips what requires it |
 | Anything that changes the meaning of existing bytes | Yes | Refuses the file and says a newer version is needed |
 
 **Reading is tolerant, writing is strict.** A writer MUST refuse a field it doesn't know, so a mistake is found before

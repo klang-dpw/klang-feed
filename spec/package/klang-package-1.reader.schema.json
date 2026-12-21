@@ -82,7 +82,8 @@
           "anyOf": [
             {
               "type": "string",
-              "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+              "maxLength": 2048,
+              "pattern": "^https:\\/\\/(?=[A-Za-z0-9.-]{1,253}(?:[/?#]|$))(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
             },
             {
               "type": "null"
@@ -93,7 +94,8 @@
           "anyOf": [
             {
               "type": "string",
-              "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+              "maxLength": 2048,
+              "pattern": "^https:\\/\\/(?=[A-Za-z0-9.-]{1,253}(?:[/?#]|$))(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
             },
             {
               "type": "null"
@@ -104,7 +106,8 @@
           "anyOf": [
             {
               "type": "string",
-              "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+              "maxLength": 2048,
+              "pattern": "^https:\\/\\/(?=[A-Za-z0-9.-]{1,253}(?:[/?#]|$))(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
             },
             {
               "type": "null"
@@ -148,7 +151,8 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+            "maxLength": 2048,
+            "pattern": "^https:\\/\\/(?=[A-Za-z0-9.-]{1,253}(?:[/?#]|$))(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
           }
         },
         "mustAccept": {
@@ -449,6 +453,7 @@
             "properties": {
               "to": {
                 "type": "string",
+                "maxLength": 512,
                 "allOf": [
                   {
                     "pattern": "^(?!.*(?:^|\\/)\\.{0,2}(?:\\/|$))[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]+$"
@@ -516,10 +521,12 @@
                   "properties": {
                     "from": {
                       "type": "string",
+                      "maxLength": 512,
                       "pattern": "^(?!.*(?:^|\\/)\\.{0,2}(?:\\/|$))[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]+$"
                     },
                     "to": {
                       "type": "string",
+                      "maxLength": 512,
                       "allOf": [
                         {
                           "pattern": "^(?!.*(?:^|\\/)\\.{0,2}(?:\\/|$))[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]+$"
@@ -574,7 +581,8 @@
                       "anyOf": [
                         {
                           "type": "string",
-                          "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+                          "maxLength": 2048,
+                          "pattern": "^https:\\/\\/(?=[A-Za-z0-9.-]{1,253}(?:[/?#]|$))(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
                         },
                         {
                           "type": "null"
@@ -754,10 +762,12 @@
                   "properties": {
                     "from": {
                       "type": "string",
+                      "maxLength": 512,
                       "pattern": "^(?!.*(?:^|\\/)\\.{0,2}(?:\\/|$))[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]+$"
                     },
                     "to": {
                       "type": "string",
+                      "maxLength": 512,
                       "allOf": [
                         {
                           "pattern": "^(?!.*(?:^|\\/)\\.{0,2}(?:\\/|$))[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]+$"
@@ -776,7 +786,8 @@
               },
               "repository": {
                 "type": "string",
-                "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+                "maxLength": 2048,
+                "pattern": "^https:\\/\\/(?=[A-Za-z0-9.-]{1,253}(?:[/?#]|$))(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
               },
               "commit": {
                 "type": "string",
@@ -860,7 +871,8 @@
           "properties": {
             "repository": {
               "type": "string",
-              "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+              "maxLength": 2048,
+              "pattern": "^https:\\/\\/(?=[A-Za-z0-9.-]{1,253}(?:[/?#]|$))(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
             },
             "tagPrefix": {
               "anyOf": [
@@ -928,7 +940,8 @@
               },
               "url": {
                 "type": "string",
-                "pattern": "^https:\\/\\/[A-Za-z0-9.-]+(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+                "maxLength": 2048,
+                "pattern": "^https:\\/\\/(?=[A-Za-z0-9.-]{1,253}(?:[/?#]|$))(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
               }
             },
             "required": [

@@ -156,7 +156,7 @@ wrong('gives-order.klang-package', 'The formats a way gives, not in order', (m) 
   way(m).gives = ['VST3', 'CLAP']; way(m).signing.push({ ...way(m).signing[0], bundle: 'Example Gate.clap' });
 });
 wrong('signing-order.klang-package', 'The processors of a signing entry, not in order', (m) => { way(m).signing[0].for = ['x86_64', 'arm64']; });
-wrong('folder-unknown.klang-package', 'A way with a folder the contents don\'t name', (m) => { way(m).data = [{ from: 'x', to: 'Audio/Presets/Example' }]; });
+wrong('folder-unknown.klang-package', 'A way with a folder the contents don\'t name', (m) => { way(m).data = [{ from: 'x', to: 'Audio/Presets/Example Gate' }]; });
 wrong('signs-nothing.klang-package', 'A signing entry for a bundle that isn\'t there', (m) => { way(m).signing.push({ ...way(m).signing[0], bundle: 'Another.vst3' }); });
 wrong('huge-number.klang-package', 'A size past 2^53 - 1', (m) => { m.contents.bundles[0].bytes = 1e21; });
 wrong('set-order.klang-package', 'A set not in order', (m) => { way(m).files[0].for = ['x86_64', 'arm64']; });
@@ -167,16 +167,58 @@ wrong('one-name-on-disk.klang-package', 'Two bundle names the disk takes for one
   way(m).signing = m.contents.bundles.map(({ name }) => ({ ...way(m).signing[0], bundle: name }));
 });
 wrong('folder-in-folder.klang-package', 'A data folder inside another', (m) => {
-  m.contents.data = [{ to: 'Audio/Presets/Example', purpose: 'Presets' }, { to: 'audio/presets/example/More'.replace('audio/presets', 'Audio/Presets'), purpose: 'More' }];
+  m.contents.data = [{ to: 'Audio/Presets/Example Gate', purpose: 'Presets' }, { to: 'Audio/Presets/example gate/More', purpose: 'More' }];
   way(m).data = m.contents.data.map(({ to }) => ({ from: 'x', to }));
 });
-wrong('data-unsaid.klang-package', 'A way that doesn\'t say where a folder lies', (m) => { m.contents.data = [{ to: 'Audio/Presets/Example', purpose: 'Presets' }]; });
+wrong('data-unsaid.klang-package', 'A way that doesn\'t say where a folder lies', (m) => { m.contents.data = [{ to: 'Audio/Presets/Example Gate', purpose: 'Presets' }]; });
 wrong('no-such-plugin.klang-package', 'A component of a plugin that isn\'t there', (m) => { m.contents.bundles[0].components[0].plugin = 'Another'; });
-wrong('gives-nothing.klang-package', 'A way that gives a format no bundle has', (m) => { way(m).gives = ['AU']; });
+wrong('gives-nothing.klang-package', 'A way that gives a format no bundle has', (m) => { way(m).gives = ['AU']; way(m).signing = []; });
 wrong('unsigned-for-one.klang-package', 'How a bundle is signed isn\'t said for one processor', (m) => { way(m).signing[0].for = ['arm64']; });
 wrong('sealed-unsigned.klang-package', 'Sealed without a signature', (m) => { way(m).signing[0] = { ...way(m).signing[0], level: 'none', team: null }; });
 wrong('notarized-broken.klang-package', 'Notarized, and changed since', (m) => { way(m).signing[0].sealed = false; });
 wrong('nowhere-to-get.klang-package', 'A file with neither an address nor a permission', (m) => { way(m).files[0].url = null; });
+
+// Settled by the second outside review.
+wrong('sharp-s.klang-package', 'Two bundle names that differ in ß and SS: one on a Mac\'s disk', (m) => {
+  m.contents.bundles = ['Straße.vst3', 'STRASSE.vst3'].map((name, i) => bundle({ name, components: [{ nativeId: String(i).repeat(32), name: 'Gate', plugin: 'Example Gate' }] }));
+  way(m).signing = m.contents.bundles.map(({ name }) => ({ ...way(m).signing[0], bundle: name }));
+});
+const folder = (m, to) => { m.contents.data = [{ to, purpose: 'Presets' }]; way(m).data = [{ from: 'x', to }]; };
+for (const [name, to, says] of [['maker', 'Application Support/EXAMPLE audio/Gate', 'maker'], ['product', 'Audio/Presets/Example Gate', 'product']])
+  later(`own-folder-${name}.klang-package`, `A folder named after the ${says}, in other capitals or the same`, (m) => folder(m, to), []);
+wrong('folder-of-another.klang-package', 'A folder of another app', (m) => folder(m, 'Application Support/Another App/Plug-ins'));
+wrong('folder-climbs.klang-package', 'A folder that climbs out: refused, not left out', (m) => folder(m, 'Application Support/../Example Gate'));
+wrong('gives-one-of-two.klang-package', 'A way that gives an unknown format, and a known one no bundle has', (m) => { way(m).gives = ['CLAP', 'LV2']; });
+wrong('no-bundle-at-all.klang-package', 'A way to install, and no bundle from the outset', (m) => { m.contents.bundles = []; way(m).signing = []; });
+later('no-bundle-left.klang-package', 'Every bundle of an unknown format: the way goes with them, and only the bundle is named',
+  (m) => { m.contents.bundles[0].format = 'LV2'; }, ['bundle:LV2']);
+const site = (file, says, url, right) => right ? later(file, says, (m) => { m.links.website = url; }, []) : wrong(file, says, (m) => { m.links.website = url; });
+site('address-number.klang-package', 'An address of four numbers', 'https://999.999.999.999/', false);
+site('address-one-label.klang-package', 'An address without a dot', 'https://localhost/', false);
+site('address-hyphen.klang-package', 'A label that ends in a hyphen', 'https://example-.org/', false);
+site('address-odd-name.klang-package', 'An address whose form is right and whose name isn\'t registrable: the form decides', 'https://xn--a.org', true);
+site('address-longest.klang-package', 'An address of 2,048 characters', `https://example.org/${'a'.repeat(2028)}`, true);
+site('address-too-long.klang-package', 'An address of 2,049 characters', `https://example.org/${'a'.repeat(2029)}`, false);
+wrong('path-too-long.klang-package', 'A path of 513 characters', (m) => { folder(m, 'Audio/Presets/Example Gate'); way(m).data[0].from = 'x'.repeat(513); });
+later('climbing-url.klang-package', 'A GitHub address that climbs: not one a reader fetches from', (m) => { way(m).files[0].url = 'https://github.com/example/gate/releases/download/%2E%2e/gate.zip'; }, ['way:https://github.com/example/gate/releases/download/%2E%2e/gate.zip']);
+later('source-permission.klang-package', 'A way source with a field it doesn\'t have', (m) => {
+  m.install = [{ how: 'source', data: [], repository: 'https://example.org/gate', commit: 'a'.repeat(40), recipe: { system: 'cmake', minimum: '3.20', options: {}, targets: ['Gate'] }, permission: { basis: 'treaty' } }];
+}, []);
+later('twice-named.klang-package', 'Two ways left out for the same word: named twice', (m) => { way(m).requires = ['later']; m.install.push(structuredClone(way(m))); }, ['way:later', 'way:later']);
+{
+  const m = withPicture(); m.media[0] = { ...pictureItem, role: 'icon' };
+  bad('later-role-ending.klang-package', 'A WebP in an unknown role, under another ending', pack(m, [{ name: pictureEntry.name.replace('.webp', '.png'), bytes: picture }]), 'unnamed');
+  const s = withPicture(); const sound = Buffer.from('a sound'); s.media.push({ sha256: sha256(sound), bytes: sound.length, type: 'audio/flac', role: 'example' });
+  good('later-type.klang-package', 'A media item of an unknown type, under its own ending', pack(s, [pictureEntry, { name: `media/${sha256(sound)}.flac`, bytes: sound }]), ['media:audio/flac']);
+  good('later-type-absent.klang-package', 'A media item of an unknown type that isn\'t in the file', pack(s, [pictureEntry]), ['media:audio/flac']);
+}
+{
+  const m = installing(); const post = { ...structuredClone(way(m)), how: 'by-post' }; m.install.push(post);
+  post.files[0] = { archive: 'crate', sha256: sha256(archive), bytes: archive.length }; way(m).files[0].sha256 = '0'.repeat(64);
+  good('later-way-carries.klang-package', 'A file carried for a way of an unknown kind: checked by digest and size alone', pack(m, [{ name: `plugin/${sha256(archive)}.zip`, bytes: archive }]), ['way:by-post']);
+  const n = structuredClone(m); n.install[1] = { how: 'source', data: [], repository: 'https://example.org/gate', commit: 'a'.repeat(40), recipe: { system: 'cmake', minimum: '3.20', options: {}, targets: ['Gate'] }, files: post.files };
+  bad('source-carries.klang-package', 'A file carried for a way source, which has none', pack(n, [{ name: `plugin/${sha256(archive)}.zip`, bytes: archive }]), 'unnamed');
+}
 
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });

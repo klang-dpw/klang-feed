@@ -1,0 +1,14 @@
+{
+  "says": "The host has no 1.snapshot.json",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "refresh",
+      "expect": {
+        "refused": "missing"
+      }
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "says": "The host drops the status file: what an earlier one withdrew stays away, and nothing installs",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "offered",
+      "expect": {
+        "offered": [
+          "example-audio/example-comp",
+          "example-audio/example-gate"
+        ],
+        "status": "current"
+      }
+    },
+    {
+      "serve": "s2",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "offered",
+      "expect": {
+        "offered": [
+          "example-audio/example-comp",
+          "example-audio/example-gate"
+        ],
+        "status": "unknown"
+      }
+    },
+    {
+      "serve": "s2",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/example-gate",
+      "revision": 1,
+      "place": "maker",
+      "expect": {
+        "refused": "missing"
+      }
+    }
+  ]
+}

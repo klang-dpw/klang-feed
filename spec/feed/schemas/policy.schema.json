@@ -75,7 +75,7 @@
                     "minimum": 1,
                     "maximum": 1000000000
                   },
-                  "description": "The revisions it was tried from"
+                  "description": "The installed revisions it was tried from"
                 },
                 "for": {
                   "type": "array",
@@ -134,7 +134,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 600,
-            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f<>\\u2028\\u2029]+$"
+            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
           },
           "at": {
             "type": "string",
@@ -142,6 +142,13 @@
           }
         }
       }
+    },
+    "requires": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Words a reader must know to use this file; none is defined in version 1 (§3)"
     }
   }
 }

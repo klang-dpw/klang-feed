@@ -465,5 +465,144 @@
     "file": "nowhere-to-get.klang-package",
     "says": "A file with neither an address nor a permission",
     "refused": "manifest"
+  },
+  {
+    "file": "sharp-s.klang-package",
+    "says": "Two bundle names that differ in ß and SS: one on a Mac's disk",
+    "refused": "manifest"
+  },
+  {
+    "file": "own-folder-maker.klang-package",
+    "says": "A folder named after the maker, in other capitals or the same",
+    "digest": "029afcf01f4eccf97fa2ff33ff97f1f3575bd30caca1de73aef3068eeda3cfe7",
+    "left": []
+  },
+  {
+    "file": "own-folder-product.klang-package",
+    "says": "A folder named after the product, in other capitals or the same",
+    "digest": "0dc5b1cc589199c722d5aea2f5b5c107940df4e8f047fad9076a4d3e27ee0e7b",
+    "left": []
+  },
+  {
+    "file": "folder-of-another.klang-package",
+    "says": "A folder of another app",
+    "refused": "manifest"
+  },
+  {
+    "file": "folder-climbs.klang-package",
+    "says": "A folder that climbs out: refused, not left out",
+    "refused": "manifest"
+  },
+  {
+    "file": "gives-one-of-two.klang-package",
+    "says": "A way that gives an unknown format, and a known one no bundle has",
+    "refused": "manifest"
+  },
+  {
+    "file": "no-bundle-at-all.klang-package",
+    "says": "A way to install, and no bundle from the outset",
+    "refused": "manifest"
+  },
+  {
+    "file": "no-bundle-left.klang-package",
+    "says": "Every bundle of an unknown format: the way goes with them, and only the bundle is named",
+    "digest": "31ac093c407ce785d3a7628933c877125f6d8a9dd84f7e561b150c40ebd4e254",
+    "left": [
+      "bundle:LV2"
+    ]
+  },
+  {
+    "file": "address-number.klang-package",
+    "says": "An address of four numbers",
+    "refused": "manifest"
+  },
+  {
+    "file": "address-one-label.klang-package",
+    "says": "An address without a dot",
+    "refused": "manifest"
+  },
+  {
+    "file": "address-hyphen.klang-package",
+    "says": "A label that ends in a hyphen",
+    "refused": "manifest"
+  },
+  {
+    "file": "address-odd-name.klang-package",
+    "says": "An address whose form is right and whose name isn't registrable: the form decides",
+    "digest": "12d26c62713b25b00fe229234a332fbd611306d2967180c2c616bb404264920b",
+    "left": []
+  },
+  {
+    "file": "address-longest.klang-package",
+    "says": "An address of 2,048 characters",
+    "digest": "dce3cfd65bc8f26fde26a4e520b4c3c0f4336dbab88cba11a95deffc72ab4f7c",
+    "left": []
+  },
+  {
+    "file": "address-too-long.klang-package",
+    "says": "An address of 2,049 characters",
+    "refused": "manifest"
+  },
+  {
+    "file": "path-too-long.klang-package",
+    "says": "A path of 513 characters",
+    "refused": "manifest"
+  },
+  {
+    "file": "climbing-url.klang-package",
+    "says": "A GitHub address that climbs: not one a reader fetches from",
+    "digest": "93649bc651f4d210ea7f33815b22fa6598b90733448460e31e4753252bf1078b",
+    "left": [
+      "way:https://github.com/example/gate/releases/download/%2E%2e/gate.zip"
+    ]
+  },
+  {
+    "file": "source-permission.klang-package",
+    "says": "A way source with a field it doesn't have",
+    "digest": "87dde2f03a68a1b3196c87bb9faaa3e362e966564dd69ce661e7f44964245bff",
+    "left": []
+  },
+  {
+    "file": "twice-named.klang-package",
+    "says": "Two ways left out for the same word: named twice",
+    "digest": "612b76fef822355a3949e2227544b45bab164c1663ad20fb03b0c59ca7db3729",
+    "left": [
+      "way:later",
+      "way:later"
+    ]
+  },
+  {
+    "file": "later-role-ending.klang-package",
+    "says": "A WebP in an unknown role, under another ending",
+    "refused": "unnamed"
+  },
+  {
+    "file": "later-type.klang-package",
+    "says": "A media item of an unknown type, under its own ending",
+    "digest": "a200ec3c42579edf7a25e972f77fc9b91082c38668f701eea030134f4603078e",
+    "left": [
+      "media:audio/flac"
+    ]
+  },
+  {
+    "file": "later-type-absent.klang-package",
+    "says": "A media item of an unknown type that isn't in the file",
+    "digest": "a200ec3c42579edf7a25e972f77fc9b91082c38668f701eea030134f4603078e",
+    "left": [
+      "media:audio/flac"
+    ]
+  },
+  {
+    "file": "later-way-carries.klang-package",
+    "says": "A file carried for a way of an unknown kind: checked by digest and size alone",
+    "digest": "36271ed76227d463a109b8ecf7bd64c2a9e90a494ffbab04ee7872e32857163f",
+    "left": [
+      "way:by-post"
+    ]
+  },
+  {
+    "file": "source-carries.klang-package",
+    "says": "A file carried for a way source, which has none",
+    "refused": "unnamed"
   }
 ]

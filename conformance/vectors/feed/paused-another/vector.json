@@ -1,0 +1,18 @@
+{
+  "says": "A pause of another revision",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/example-eq",
+      "revision": 3,
+      "place": "maker",
+      "expect": {
+        "ok": true,
+        "sha256": "04fac544ea572972f0d10f2457f8ecd7a4e10807dfa350ddcb9440556888b693"
+      }
+    }
+  ]
+}

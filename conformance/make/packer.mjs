@@ -81,13 +81,14 @@ export const installing = (way = readyMade()) => {
 };
 
 /** A whole package as a feed offers it: installing one ready-made file from its maker's address. */
-export function realPackage(id, revision) {
+export function realPackage(id, revision, change = () => {}, carry = false) {
   const m = installing();
   m.id = id;
   m.revision = revision;
   const file = Buffer.from(`the plugin ${id} at ${revision}`);
   m.install[0].files[0].bytes = file.length;
   m.install[0].files[0].sha256 = sha256(file);
-  const made = pack(m);
-  return { id, revision, manifest: made.digest, manifestObject: m, bytes: made.file, file: sha256(file) };
+  change(m);
+  const made = pack(m, carry ? [{ name: `plugin/${sha256(file)}.zip`, bytes: file }] : []);
+  return { id, revision, manifest: made.digest, manifestObject: m, bytes: made.file, file: sha256(file), fileBytes: file };
 }

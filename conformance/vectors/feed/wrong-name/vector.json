@@ -1,0 +1,33 @@
+{
+  "says": "A picture whose name is another file's digest; a path of no form the specification gives",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "lookup",
+      "path": "media/example-audio/example-gate/0000000000000000000000000000000000000000000000000000000000000000.webp",
+      "expect": {
+        "refused": "disagrees"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "lookup",
+      "path": "media/example-audio/example-gate/window.webp",
+      "expect": {
+        "found": false
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "lookup",
+      "path": "catalog/1.json",
+      "expect": {
+        "found": false
+      }
+    }
+  ]
+}

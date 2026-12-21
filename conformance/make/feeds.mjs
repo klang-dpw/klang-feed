@@ -14,7 +14,9 @@ const gate1 = realPackage('example-audio/example-gate', 1);
 const eq3 = realPackage('example-audio/example-eq', 3);
 const comp2 = realPackage('example-audio/example-comp', 2);
 const BASIC = [gate1, eq3, comp2];
-const picture = { path: 'media/example-audio/example-gate/window.webp', bytes: Buffer.from('a picture') };
+const hosted = (folder, id, bytes, ending) => ({ path: `${folder}/${id}/${sha256(bytes)}.${ending}`, bytes });
+const picture = hosted('media', gate1.id, Buffer.from('a picture'), 'webp');
+const EVIL = hosted('media', gate1.id, Buffer.from('evil'), 'webp').path;
 const E = 'packages/example-audio/example-eq/3.klang-package';
 
 /** One vector: `make` writes feed states with `serve(label)` and adds steps with `step(...)`. */
@@ -30,12 +32,12 @@ function vector(name, says, make) {
     now: T0,
     feed(o = {}) { const w = new FeedWriter(work, { now: T0, ...o }); this.w = w; this.root1 = w.root(); return w; },
     serve() { const label = `s${++served}`; cpSync(work, join(dir, label), { recursive: true }); return label; },
-    step(serve, action, expect, o = {}) { steps.push({ serve, at: iso(o.now ?? this.now), action, ...(o.path ? { path: o.path } : {}), ...(o.id ? { id: o.id, revision: o.revision, place: o.place ?? 'maker', ...(o.installed ? { installed: o.installed } : {}) } : {}), expect }); },
+    step(serve, action, expect, o = {}) { steps.push({ serve, at: iso(o.now ?? this.now), action, ...(o.path ? { path: o.path } : {}), ...(o.id ? { id: o.id, revision: o.revision, place: o.place ?? 'maker', ...Object.fromEntries(['installed', 'processor', 'goingBack', 'byItself'].filter((k) => k in o).map((k) => [k, o[k]])) } : {}), expect }); },
     floor: null,
   };
   make(ctx);
   writeFileSync(join(dir, 'root.json'), ctx.root1);
-  writeFileSync(join(dir, 'vector.json'), `${JSON.stringify({ says, floor: ctx.floor, steps }, null, 2)}\n`);
+  writeFileSync(join(dir, 'vector.json'), `${JSON.stringify({ says, floor: ctx.floor, ...(ctx.built ? { built: iso(ctx.built) } : {}), steps }, null, 2)}\n`);
 }
 const basic = (c, o = {}, s = {}) => { c.w.approve({ packages: BASIC, media: [picture], ...o }); c.w.status(s); c.w.publish(); };
 /** The bin that holds a path now. */
@@ -45,7 +47,7 @@ const install = (p) => ({ id: p.id, revision: p.revision });
 vector('good', 'A whole feed: refresh, the catalog, installing, a picture, a path no role names', (c) => {
   c.feed(); basic(c); const s = c.serve();
   c.step(s, 'refresh', { ok: true });
-  c.step(s, 'offered', { offered: [comp2.id, eq3.id, gate1.id].sort() });
+  c.step(s, 'offered', { offered: [comp2.id, eq3.id, gate1.id].sort(), status: 'current' });
   c.step(s, 'install', { ok: true, sha256: sha256(eq3.bytes) }, install(eq3));
   c.step(s, 'lookup', { found: true, sha256: sha256(picture.bytes) }, { path: picture.path });
   c.step(s, 'lookup', { found: false }, { path: 'packages/example-audio/none/1.klang-package' });
@@ -56,10 +58,10 @@ vector('good-ed25519', 'Every role on Ed25519 keys', (c) => {
 });
 vector('status-adds', 'The status role signs a package, a picture and status/other.json: none is found', (c) => {
   c.feed(); c.w.approve({ packages: BASIC });
-  c.w.status({ extra: ['packages/evil/x/1.klang-package', 'media/example-audio/example-gate/evil.webp', 'status/other.json'].map((path) => ({ path, bytes: Buffer.from('evil') })) });
+  c.w.status({ extra: ['packages/evil/x/1.klang-package', EVIL, 'status/other.json'].map((path) => ({ path, bytes: Buffer.from('evil') })) });
   c.w.publish(); const s = c.serve();
   c.step(s, 'lookup', { found: false }, { path: 'packages/evil/x/1.klang-package' });
-  c.step(s, 'lookup', { found: false }, { path: 'media/example-audio/example-gate/evil.webp' });
+  c.step(s, 'lookup', { found: false }, { path: EVIL });
 });
 vector('top-status', 'The approval signs status/now.json itself', (c) => {
   c.feed(); c.w.approve({ packages: BASIC, extraTop: [{ path: 'status/now.json', bytes: Buffer.from('{}') }] }); c.w.status(); c.w.publish();
@@ -134,6 +136,7 @@ vector('mix-and-match-alike', 'The same with two targets of one length', (c) => 
 vector('status-missing', 'The status role signs no status/now.json: installing is refused, browsing is not', (c) => {
   c.feed(); basic(c, {}, { omitNow: true }); const s = c.serve();
   c.step(s, 'refresh', { ok: true });
+  c.step(s, 'offered', { offered: [comp2.id, eq3.id, gate1.id].sort(), status: 'unknown' });
   c.step(s, 'install', { refused: 'status' }, install(gate1));
 });
 vector('status-expires', 'The status expires between two installs', (c) => {
@@ -207,7 +210,7 @@ vector('disagrees', 'The catalog holds a manifest whose digest isn\'t its packag
   const cat = catalogOf(BASIC);
   cat.packages = cat.packages.map((e) => (e.manifest.id === eq3.id ? { ...e, manifest: { ...e.manifest, 'x-changed': true } } : e));
   c.w.approve({ packages: BASIC, catalog: cat }); c.w.status(); c.w.publish();
-  c.step(c.serve(), 'offered', { offered: [comp2.id, gate1.id].sort() });
+  c.step(c.serve(), 'offered', { offered: [comp2.id, gate1.id].sort(), status: 'current' });
 });
 vector('withdrawn', 'A revision withdrawn in the policy, and one withdrawn by status', (c) => {
   c.feed();
@@ -232,7 +235,7 @@ vector('paused-and-floor', 'Status pauses the newest revision; an older one belo
 vector('policy-disagrees', 'The policy offers another revision than the catalog holds: that package is left out', (c) => {
   c.feed(); const policy = policyOf(BASIC, iso(T0)); policy.packages[eq3.id].offered = 2;
   c.w.approve({ packages: BASIC, policy }); c.w.status(); c.w.publish();
-  c.step(c.serve(), 'offered', { offered: [comp2.id, gate1.id].sort() });
+  c.step(c.serve(), 'offered', { offered: [comp2.id, gate1.id].sort(), status: 'current' });
 });
 vector('custom-disagrees', 'A target whose custom names another package, or another manifest than the package has', (c) => {
   c.feed(); c.w.approve({ packages: BASIC, custom: { [eq3.id]: { id: gate1.id }, [comp2.id]: { manifest: gate1.manifest } } }); c.w.status(); c.w.publish(); const s = c.serve();
@@ -253,7 +256,7 @@ vector('offered-or-not', 'What a feed offers: not what is withdrawn or below its
   c.w.approve({ packages: all, policy });
   c.w.status({ now: { paused: [{ id: eq3.id, revision: 3, way: 'maker', reason: 'Gone', since: iso(T0) }], unfit: [{ id: gate1.id, revision: 1, reason: 'A song opens otherwise', since: iso(T0) }] } });
   c.w.publish(); const s = c.serve();
-  c.step(s, 'offered', { offered: [eq3.id, gate1.id].sort() });
+  c.step(s, 'offered', { offered: [eq3.id, gate1.id].sort(), status: 'current' });
   c.step(s, 'install', { refused: 'withdrawn' }, install(comp2));
 });
 vector('withdrawn-file', 'A withdrawal that names the plugin\'s file, not its package', (c) => {
@@ -262,7 +265,7 @@ vector('withdrawn-file', 'A withdrawal that names the plugin\'s file, not its pa
   c.step(s, 'install', { refused: 'withdrawn' }, install(eq3));
 });
 vector('paused-elsewhere', 'A revision paused for one place installs from another; a pause for an unknown package or place changes nothing', (c) => {
-  c.feed(); c.w.approve({ packages: BASIC });
+  c.feed(); c.w.approve({ packages: BASIC, files: [hosted('files', eq3.id, eq3.fileBytes, 'zip')] });
   const p = (id, revision, way) => ({ id, revision, way, reason: 'Unavailable', since: iso(T0) });
   c.w.status({ now: { paused: [p(eq3.id, 3, 'maker'), p('example-audio/nothing', 1, 'maker'), p(gate1.id, 1, 'by-post')] } }); c.w.publish(); const s = c.serve();
   c.step(s, 'install', { refused: 'paused' }, install(eq3));
@@ -273,7 +276,7 @@ vector('older', 'A lower revision than the one installed; the same one is a repa
   c.feed(); basic(c); const s = c.serve();
   c.step(s, 'install', { refused: 'older' }, { ...install(eq3), installed: 4 });
   c.step(s, 'install', { ok: true, sha256: sha256(eq3.bytes) }, { ...install(eq3), installed: 3 });
-  c.step(s, 'install', { refused: 'not-found' }, { id: 'example-audio/nothing', revision: 1 });
+  c.step(s, 'install', { ok: true, sha256: sha256(eq3.bytes) }, { ...install(eq3), installed: 4, goingBack: true });
 });
 
 // The shape (§1.1), root by root (§1.3).
@@ -327,6 +330,152 @@ vector('package-changed', 'A package file other than its target\'s digest', (c) 
   c.w.overwrite(`packages/${at}`, changed);
   c.step(c.serve(), 'install', { refused: 'digest' }, install(eq3));
 });
+
+// Settled by the second outside review: installing (§5.6).
+vector('not-offered', 'A revision the policy names nowhere, though a bin signs it; one it names and no bin signs; a package it doesn\'t know', (c) => {
+  c.feed(); const eq2 = realPackage(eq3.id, 2); const policy = policyOf([gate1, eq2, eq3, comp2], iso(T0), { [eq3.id]: 1 });
+  policy.packages[eq3.id].earlier = [1];
+  c.w.approve({ packages: [gate1, eq2, eq3, comp2], policy }); c.w.status(); c.w.publish(); const s = c.serve();
+  c.step(s, 'install', { refused: 'not-offered' }, install(eq2));
+  c.step(s, 'install', { refused: 'not-found' }, { id: eq3.id, revision: 1 });
+  c.step(s, 'install', { refused: 'not-offered' }, { id: 'example-audio/nothing', revision: 1 });
+});
+vector('places', 'The four places of a file: each only where the package or the feed has it, for the Mac\'s processor', (c) => {
+  const one = (name, change, carry) => realPackage(`example-audio/${name}`, 1, change, carry);
+  const own = { basis: 'own', reference: null, source: null };
+  const linked = one('linked'), carried = one('carried', (m) => { m.install[0].files[0].url = null; m.install[0].permission = own; }, true);
+  const intel = one('intel', (m) => { m.install[0].files[0].for = ['x86_64']; m.install[0].signing[0].for = ['x86_64']; });
+  const built = one('built', (m) => { m.install = [{ how: 'source', data: [], repository: 'https://example.org/gate', commit: 'a'.repeat(40), recipe: { system: 'cmake', minimum: '3.20', options: {}, targets: ['Gate'] } }]; });
+  const all = [linked, carried, intel, built];
+  c.feed(); c.w.approve({ packages: all, files: [hosted('files', linked.id, linked.fileBytes, 'zip')] }); c.w.status(); c.w.publish(); const s = c.serve();
+  const ok = (p) => ({ ok: true, sha256: sha256(p.bytes) }), none = { refused: 'no-way' };
+  for (const [p, places] of [[linked, ['maker', 'feed']], [carried, ['package']], [built, ['source']], [intel, []]])
+    for (const place of ['maker', 'feed', 'package', 'source']) c.step(s, 'install', places.includes(place) ? ok(p) : none, { ...install(p), place });
+  c.step(s, 'install', ok(intel), { ...install(intel), processor: 'x86_64' });
+});
+vector('withdrawn-any-way', 'A withdrawal of the source a package names refuses the revision, whichever way is used', (c) => {
+  const src = sha256(Buffer.from('source')); const p = realPackage('example-audio/open', 1, (m) => { m.install[0].permission = { basis: 'licence', reference: null, source: { sha256: src, bytes: 6, archive: 'zip' } }; });
+  c.feed(); c.w.approve({ packages: [p] }); c.w.status({ now: { withdrawn: [{ sha256: src, reason: 'Found harmful', since: iso(T0) }] } }); c.w.publish();
+  c.step(c.serve(), 'install', { refused: 'withdrawn' }, install(p));
+});
+vector('withdrawn-left-out', 'A withdrawal of a file that only a way of a later kind names', (c) => {
+  const file = sha256(Buffer.from('crate')); const p = realPackage('example-audio/later', 1, (m) => { m.install.push({ how: 'by-post', files: [{ sha256: file, bytes: 5 }] }); });
+  c.feed(); c.w.approve({ packages: [p] }); c.w.status({ now: { withdrawn: [{ sha256: file, reason: 'Found harmful', since: iso(T0) }] } }); c.w.publish();
+  c.step(c.serve(), 'install', { refused: 'withdrawn' }, install(p));
+});
+vector('withdrawal-remembered', 'The online role takes a withdrawal back: a reader that saw it remembers, until a newer approval', (c) => {
+  c.feed(); c.w.approve({ packages: BASIC });
+  c.w.status({ now: { withdrawn: [{ sha256: eq3.manifest, reason: 'Found harmful', since: iso(T0) }] } }); c.w.publish(); const s1 = c.serve();
+  c.w.status(); c.w.publish(); const s2 = c.serve();
+  basic(c); const s3 = c.serve();
+  c.step(s1, 'offered', { offered: [comp2.id, gate1.id].sort(), status: 'current' });
+  c.step(s2, 'offered', { offered: [comp2.id, gate1.id].sort(), status: 'current' });
+  c.step(s2, 'install', { refused: 'withdrawn' }, install(eq3));
+  c.step(s3, 'install', { ok: true, sha256: sha256(eq3.bytes) }, install(eq3));
+});
+vector('withdrawal-hidden', 'The host drops the status file: what an earlier one withdrew stays away, and nothing installs', (c) => {
+  c.feed(); c.w.approve({ packages: BASIC });
+  c.w.status({ now: { withdrawn: [{ sha256: sha256(eq3.bytes), reason: 'Found harmful', since: iso(T0) }] } }); c.w.publish(); const s1 = c.serve();
+  c.w.status(); c.w.publish(); c.w.remove('2.status.json'); const s2 = c.serve();
+  c.step(s1, 'offered', { offered: [comp2.id, gate1.id].sort(), status: 'current' });
+  c.step(s2, 'offered', { offered: [comp2.id, gate1.id].sort(), status: 'unknown' });
+  c.step(s2, 'install', { refused: 'missing' }, install(gate1));
+});
+vector('by-itself', 'An update installs by itself only as the policy, the status and the package allow', (c) => {
+  const v = (name, change) => [realPackage(`example-audio/${name}`, 1), realPackage(`example-audio/${name}`, 2, change)];
+  const [fit1, fit2] = v('fit'), [ask1, ask2] = v('asks', (m) => { m.release.askFirst = 'Songs sound different'; });
+  const [terms1, terms2] = v('terms', (m) => { m.licence.mustAccept = true; }), [odd1, odd2] = v('unfit');
+  const all = [fit1, fit2, ask1, ask2, terms1, terms2, odd1, odd2]; const policy = policyOf(all, iso(T0));
+  for (const id of [fit1.id, ask1.id, terms1.id, odd1.id]) policy.packages[id].byItself = [{ revision: 2, from: [1], for: ['arm64'] }];
+  c.feed(); c.w.approve({ packages: all, policy });
+  c.w.status({ now: { unfit: [{ id: odd1.id, revision: 2, reason: 'Crashes a host', since: iso(T0) }] } }); c.w.publish(); const s = c.serve();
+  const by = { installed: 1, byItself: true }, ask = { refused: 'ask' };
+  c.step(s, 'install', { ok: true, sha256: sha256(fit2.bytes) }, { ...install(fit2), ...by });
+  c.step(s, 'install', ask, { ...install(fit2), ...by, processor: 'x86_64' });
+  c.step(s, 'install', ask, { ...install(fit1), ...by });
+  for (const p of [ask2, terms2, odd2]) c.step(s, 'install', ask, { ...install(p), ...by });
+  c.step(s, 'install', { ok: true, sha256: sha256(odd2.bytes) }, { ...install(odd2), installed: 1 });
+});
+vector('paused-another', 'A pause of another revision', (c) => {
+  c.feed(); c.w.approve({ packages: BASIC }); c.w.status({ now: { paused: [{ id: eq3.id, revision: 2, way: 'maker', reason: 'Gone', since: iso(T0) }] } }); c.w.publish();
+  c.step(c.serve(), 'install', { ok: true, sha256: sha256(eq3.bytes) }, install(eq3));
+});
+vector('wrong-name', 'A picture whose name is another file\'s digest; a path of no form the specification gives', (c) => {
+  const at = `media/${gate1.id}/${'0'.repeat(64)}.webp`;
+  c.feed(); basic(c, { media: [{ path: at, bytes: picture.bytes }, { path: `media/${gate1.id}/window.webp`, bytes: picture.bytes }] }); const s = c.serve();
+  c.step(s, 'lookup', { refused: 'disagrees' }, { path: at });
+  c.step(s, 'lookup', { found: false }, { path: `media/${gate1.id}/window.webp` });
+  c.step(s, 'lookup', { found: false }, { path: 'catalog/1.json' });
+});
+
+// Files that aren't there, or aren't what they should be (§6).
+for (const [name, gone] of [['timestamp', 'timestamp.json'], ['snapshot', '1.snapshot.json'], ['approval', '1.targets.json']])
+  vector(`missing-${name}`, `The host has no ${gone}`, (c) => { c.feed(); basic(c); c.w.remove(gone); c.step(c.serve(), 'refresh', { refused: 'missing' }); });
+vector('missing-package', 'The host doesn\'t have a package it names', (c) => {
+  c.feed(); basic(c); c.w.remove(`../targets/packages/${eq3.id}/${sha256(eq3.bytes)}.3.klang-package`); c.step(c.serve(), 'install', { refused: 'missing' }, install(eq3));
+});
+for (const path of ['catalog/1.json', 'policy.json', 'bins/index.json'])
+  vector(`without-${path.split(/[/.]/)[0]}`, `The approval signs no ${path}`, (c) => { c.feed(); basic(c, { without: [path] }); c.step(c.serve(), 'refresh', { refused: 'missing' }); });
+vector('timestamp-not-json', 'A timestamp that isn\'t JSON', (c) => { c.feed(); c.w.approve({ packages: BASIC }); c.w.status(); c.w.publish({ badTimestamp: Buffer.from('<html>') }); c.step(c.serve(), 'refresh', { refused: 'malformed' }); });
+vector('root-loose', 'A root without consistent snapshots', (c) => { c.feed(); c.w.v.root = 0; c.root1 = c.w.root({ consistent: false }); basic(c); c.step(c.serve(), 'refresh', { refused: 'malformed' }); });
+vector('two-digests', 'A package target with another digest beside its SHA-256', (c) => {
+  c.feed(); basic(c, { hashes: { [E]: { sha512: 'f'.repeat(128) } } }); c.step(c.serve(), 'install', { refused: 'malformed' }, install(eq3));
+});
+vector('snapshot-drops', 'A snapshot that drops a name it had', (c) => {
+  c.feed(); basic(c); const s1 = c.serve(); c.w.status(); c.w.publish({ drop: ['bin-0.json'] }); const s2 = c.serve();
+  c.step(s1, 'refresh', { ok: true }); c.step(s2, 'refresh', { refused: 'version' });
+});
+const policyWith = (o) => ({ ...policyOf(BASIC, iso(T0)), ...o });
+for (const [name, says, o, refused] of [
+  ['policy-newer', 'A policy of another version', { format: 'klang-policy/2' }, 'newer'],
+  ['policy-requires', 'A policy that requires a word no reader knows', { requires: ['a-later-rule'] }, 'newer'],
+  ['policy-malformed', 'A policy without its withdrawals', { withdrawn: undefined }, 'malformed'],
+  ['policy-hidden-text', 'A withdrawal whose text turns itself around', { withdrawn: [{ sha256: '0'.repeat(64), id: null, revision: null, say: 'safe \u202e not', at: iso(T0) }] }, 'malformed'],
+]) vector(name, says, (c) => { c.feed(); basic(c, { policy: policyWith(o) }); c.step(c.serve(), 'install', { refused }, install(gate1)); });
+vector('policy-more', 'A policy with a member no reader knows', (c) => { c.feed(); basic(c, { policy: policyWith({ mood: 'calm', requires: [] }) }); c.step(c.serve(), 'install', { ok: true, sha256: sha256(gate1.bytes) }, install(gate1)); });
+vector('status-newer', 'A status of another version', (c) => { c.feed(); basic(c, {}, { now: { format: 'klang-status/2' } }); c.step(c.serve(), 'install', { refused: 'newer' }, install(gate1)); });
+vector('index-malformed', 'A bin index without the plugins role', (c) => { c.feed(); basic(c, { index: ({ plugins, ...rest }) => rest }); c.step(c.serve(), 'refresh', { refused: 'malformed' }); });
+vector('catalog-malformed', 'A catalog without its packages', (c) => { c.feed(); basic(c, { catalog: { format: 'klang-catalog/1', part: 1 } }); c.step(c.serve(), 'offered', { refused: 'malformed' }); });
+
+// The rest of the shape (§1.1, §3.1).
+vector('not-terminating', 'A status delegation that doesn\'t end the search', (c) => { c.feed(); basic(c, { terminating: false }); c.step(c.serve(), 'refresh', { refused: 'delegations' }); });
+vector('bin-delegates', 'A bin that delegates further', (c) => { c.feed(); basic(c, { binDelegates: true }); c.step(c.serve(), 'install', { refused: 'delegations' }, install(gate1)); });
+vector('status-delegates', 'A status role that delegates further', (c) => { c.feed(); basic(c, {}, { delegates: true }); c.step(c.serve(), 'install', { refused: 'delegations' }, install(gate1)); });
+for (const folder of ['media', 'files']) vector(`top-${folder}`, `The approval signs a path of ${folder}/ at the top`, (c) => {
+  c.feed(); basic(c, { extraTop: [hosted(folder, gate1.id, Buffer.from('x'), 'zip')] }); c.step(c.serve(), 'refresh', { refused: 'top' });
+});
+vector('too-many-bins', 'A plugins role of 2^15 bins', (c) => { c.feed(); basic(c, { plugins: { succinct: { bit_length: 15 } } }); c.step(c.serve(), 'install', { refused: 'delegations' }, install(gate1)); });
+vector('held-plugins', 'A reader holds plugins; the approval signs another at the same version; the online snapshot keeps naming the old one', (c) => {
+  c.feed(); basic(c); const s1 = c.serve(); const length = c.w.read('1.plugins.json').length;
+  basic(c, { index: (x) => ({ ...x, plugins: { version: 1, signed: '0'.repeat(64) } }) }); const s2 = c.serve(); void length;
+  c.step(s1, 'install', { ok: true, sha256: sha256(gate1.bytes) }, install(gate1));
+  c.step(s2, 'install', { refused: 'bins' }, install(gate1));
+});
+
+// Clocks and keys (§5.1).
+vector('before-built', 'A clock earlier than the reader\'s own build', (c) => {
+  c.feed(); basic(c); c.built = T0 + DAY; const s = c.serve();
+  c.step(s, 'refresh', { refused: 'clock' }); c.step(s, 'refresh', { ok: true }, { now: T0 + DAY });
+});
+vector('clock-status', 'A stored status beyond the ceiling, after the clock went back', (c) => {
+  c.feed(); c.w.approve({ packages: BASIC }); c.w.status(); c.w.publish({ timestampExpires: iso(T0 + 5 * DAY), snapshotExpires: iso(T0 + 5 * DAY) }); const s = c.serve();
+  c.step(s, 'install', { ok: true, sha256: sha256(gate1.bytes) }, install(gate1));
+  c.step(s, 'refresh', { ok: true }, { now: T0 - 2 * DAY });
+  c.step(s, 'install', { refused: 'clock' }, { ...install(gate1), now: T0 - 2 * DAY });
+});
+vector('clock-ahead-recovered', 'A thief\'s long-lasting files, stored while the clock ran ahead; root and a new approval replace the online key, and the feed reads again', (c) => {
+  const w = c.feed(); basic(c); const s1 = c.serve(); const far = iso(T0 + 40 * DAY);
+  w.status({ expires: far }); w.publish({ timestampExpires: far, snapshotExpires: far }); const thief = c.serve();
+  w.onlineKey = makeKey('ed25519'); w.root(); w.approve({ packages: BASIC }); w.status(); w.publish(); const s3 = c.serve();
+  c.step(thief, 'install', { ok: true, sha256: sha256(gate1.bytes) }, { ...install(gate1), now: T0 + 35 * DAY });
+  c.step(s1, 'refresh', { refused: 'clock' });
+  c.step(s3, 'install', { ok: true, sha256: sha256(gate1.bytes) }, install(gate1));
+});
+for (const [name, says, make, action] of [
+  ['snapshot', 'A snapshot over 4 MiB', (c) => { c.w.approve({ packages: BASIC }); c.w.status(); c.w.publish({ snapshotPad: 4_200_000 }); }, 'refresh'],
+  ['bins-index', 'A bin index over 4 MiB', (c) => basic(c, { index: (x) => ({ ...x, pad: 'x'.repeat(4_200_000) }) }), 'refresh'],
+  ['status', 'A status/now.json over 1 MiB', (c) => basic(c, {}, { now: { pad: 'x'.repeat(1_100_000) } }), 'install'],
+]) vector(`too-large-${name}`, says, (c) => { c.feed(); make(c); c.step(c.serve(), action, { refused: 'too-large' }, action === 'install' ? install(gate1) : {}); });
 
 rmSync(WORK, { recursive: true, force: true });
 console.log('feed vectors made');

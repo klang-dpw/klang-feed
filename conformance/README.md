@@ -18,6 +18,7 @@ npm run vectors                     # make the vectors again (see make/all.mjs a
 
 ```json
 { "says": "…", "floor": { "version": 2, "signed": "<digest of targets' signed body>" } | null,
+  "built": "<optional: when the reader was built, §5>",
   "steps": [ { "serve": "s1", "at": "2030-01-01T00:00:00Z", "action": "install",
                "id": "example-audio/example-eq", "revision": 3, "place": "maker", "expect": { "ok": true, "sha256": "…" } } ] }
 ```
@@ -28,12 +29,12 @@ A reader keeps one trust store for all the steps of a vector, and reads each ste
 | Action | Answer |
 | --- | --- |
 | `refresh` | `{ "ok": true }` |
-| `offered` | `{ "offered": [ids, sorted] }`: what the feed offers (§3.1) |
-| `install` | `{ "ok": true, "sha256": "<the package file's digest>" }`, by the steps of §5.6. `place` is where its files would come from; `installed`, where given, the revision the Mac has |
+| `offered` | `{ "offered": [ids, sorted], "status": "current" }`: what the feed offers (§3.1); `"unknown"` where its status can't be used |
+| `install` | `{ "ok": true, "sha256": "<the package file's digest>" }`, by the steps of §5.6. `place` is where its files come from. Where given: `installed`, the revision the Mac has; `processor` (else `arm64`); `goingBack`, a person chose it; `byItself`, nobody did |
 | `lookup` | `{ "found": true, "sha256": "…" }` or `{ "found": false }`, for a path of a plugin's files |
 
 Any of them may answer `{ "refused": "<kind>" }`, a kind of [klang-feed/1 §6](../spec/feed/klang-feed-1.md#6--problems).
-Every step's answer must equal the expected one exactly.
+Every step's answer must equal the expected one exactly: each vector has one fault, so one kind is right.
 
 Feed vectors use test keys and a clock in 2030; their private keys are thrown away when they are made.
 

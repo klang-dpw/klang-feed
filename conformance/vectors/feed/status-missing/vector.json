@@ -13,6 +13,19 @@
     {
       "serve": "s1",
       "at": "2030-01-01T00:00:00Z",
+      "action": "offered",
+      "expect": {
+        "offered": [
+          "example-audio/example-comp",
+          "example-audio/example-eq",
+          "example-audio/example-gate"
+        ],
+        "status": "unknown"
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
       "action": "install",
       "id": "example-audio/example-gate",
       "revision": 1,

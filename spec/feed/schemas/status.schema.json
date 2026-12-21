@@ -46,7 +46,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 600,
-            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f<>\\u2028\\u2029]+$"
+            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
           },
           "since": {
             "type": "string",
@@ -73,7 +73,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 600,
-            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f<>\\u2028\\u2029]+$"
+            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
           },
           "since": {
             "type": "string",
@@ -106,7 +106,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 600,
-            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f<>\\u2028\\u2029]+$"
+            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
           },
           "since": {
             "type": "string",
@@ -114,6 +114,13 @@
           }
         }
       }
+    },
+    "requires": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Words a reader must know to use this file; none is defined in version 1 (§3)"
     }
   }
 }
