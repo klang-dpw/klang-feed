@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -98,8 +98,17 @@ test('a Mac is checked against the disk, the feed and the maker’s own files', 
   rmSync(join(studio.out, 'targets/status'), { recursive: true });
   assert.match((await check()).unchecked.join(), /withdrawn since can’t be said/);
 
+  // By the program: 0 all was looked at and is right, 1 something is wrong, 2 something couldn't be looked at.
   const receipts = join(studio.top, 'receipts');
   mkdirSync(receipts);
+  const main = join(import.meta.dirname, '../src/main.ts');
+  const run = (...args: string[]) =>
+    spawnSync(
+      process.execPath,
+      ['--conditions=source', main, '--receipts', receipts, '--feed', studio.out, ...args],
+      { encoding: 'utf8' },
+    );
+  assert.strictEqual(run().status, 2);
   writeFileSync(join(receipts, 'a.json'), JSON.stringify(receipt));
   writeFileSync(
     join(receipts, 'b.json'),
@@ -113,4 +122,7 @@ test('a Mac is checked against the disk, the feed and the maker’s own files', 
       ['b.json', false],
     ],
   );
+  const said = run('--library', library, '--quick');
+  assert.strictEqual(said.status, 1);
+  assert.match(said.stdout, /✗ b\.json is no receipt/);
 });

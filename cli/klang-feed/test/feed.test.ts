@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import {
+  chmodSync,
   cpSync,
   existsSync,
   readdirSync,
@@ -15,13 +16,14 @@ import { describe, test } from 'node:test';
 import { promisify } from 'node:util';
 import { type Ask, FeedProblem } from '@klang-feed/feed';
 import { type Body, bodyOf, makeKey, pemSigner, standsFor } from '@klang-feed/feed/write';
-import { ONE } from '../../../packages/package/test/examples.ts';
+import { digestOf, ONE } from '../../../packages/package/test/examples.ts';
 import { add } from '../src/add.ts';
-import { prepare, sign } from '../src/approve.ts';
+import { prepare, sign, sourceOf } from '../src/approve.ts';
 import { decide } from '../src/decide.ts';
 import { doubtsOf, servedWrongly } from '../src/doubt.ts';
 import { facts } from '../src/facts.ts';
 import { look } from '../src/look.ts';
+import { statusOf } from '../src/publish.ts';
 import { nextRoot, signRoot } from '../src/roots.ts';
 import { Reports } from '../src/validate/index.ts';
 import { DAY, Studio } from './studio.ts';
@@ -185,6 +187,59 @@ describe('taking away', () => {
     assert.match(await says(decide(studio.folder, 'withdraw', ['acme/gate', '1'], {})), /Say why/);
   });
 
+  test('by what validation found, and what is not to install by itself', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await studio.approve();
+    const [approval] = await studio.folder.approvals();
+    if (!approval) throw new Error('lost');
+    const since = '2027-01-10T08:00:00Z';
+    const unfit = [{ id: 'acme/gate', revision: 1, reason: 'It asks first', since }];
+    await studio.folder.decide((was) => ({ ...was, unfit }));
+    const reports = new Reports(join(studio.top, 'reports'));
+    const found = (check: string, held = false) =>
+      reports.keep({
+        ...{ format: 'klang-report/1', package: 'acme/gate', revision: 1, digest: 'a'.repeat(64) },
+        ...{ at: since, tool: { name: 'x', version: '1' }, levels: [1, 2, 3, 6], held },
+        checks: [
+          {
+            ...{ check, about: null, outcome: 'stops', expected: null, found: null, since },
+            ...{ at: since, tries: 3, mark: null, compared: null },
+          },
+        ],
+      } as unknown as Parameters<typeof reports.keep>[0]);
+    const status = () => statusOf(studio.folder, approval, reports);
+    await found('file.gone');
+    assert.deepStrictEqual(await status(), {
+      paused: [
+        { id: 'acme/gate', revision: 1, way: 'maker', reason: 'Validation: file.gone', since },
+      ],
+      ...{ withdrawn: [], unfit },
+    });
+    // What was so when it was approved, and what the brake holds back, take nothing from anybody.
+    await found('licence.other');
+    assert.deepStrictEqual((await status()).paused, []);
+    await found('file.gone', true);
+    assert.deepStrictEqual((await status()).paused, []);
+  });
+
+  test('a withdrawal takes the package, its manifest and its files', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    // Two revisions of one file: whoever has either has the harm.
+    for (const revision of [1, 2]) await studio.add('acme/gate', revision, 'the same');
+    await studio.add('acme/echo', 1);
+    await studio.approve();
+    await studio.publish();
+    await decide(studio.folder, 'withdraw', ['acme/gate', '2'], { why: 'Harm' });
+    const { withdrawn } = await studio.folder.decisions();
+    const file = digestOf(readFileSync(studio.zip('the same')));
+    assert.ok(withdrawn.some(({ sha256 }) => sha256 === file));
+    await studio.approve();
+    assert.strictEqual((await studio.publish()).offered, 1);
+  });
+
   test('a withdrawal by status, then for ever, and the one before is offered again', async () => {
     using studio = new Studio();
     await studio.begin();
@@ -210,6 +265,49 @@ describe('taking away', () => {
 });
 
 describe('an approval', () => {
+  test('says what is decided beside the packages, and is signed by its own key alone', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    for (const revision of [1, 2]) await studio.add('acme/gate', revision);
+    const byItself = [
+      { id: 'acme/gate', revision: 2, from: [1], for: ['arm64' as const], why: 'The same ports' },
+    ];
+    await studio.folder.decide((was) => ({ ...was, floors: { 'acme/gate': 2 }, byItself }));
+    const lines = await studio.approve();
+    assert.ok(lines.includes('  acme/gate, floor: 1 → 2'));
+    assert.ok(lines.includes('  acme/gate, installs by itself: none → 2 over 1 on arm64'));
+    assert.ok(lines.some((line) => /^ {4}served by this feed: [0-9a-f]{64}, \d+ bytes/.test(line)));
+    // Below the floor it is offered to nobody, and shown to nobody.
+    assert.ok(!lines.some((line) => /revision 1/.test(line)));
+    rmSync(studio.folder.folderOf('acme/gate', 1), { recursive: true });
+    await studio.folder.decide((was) => ({ ...was, floors: {} }));
+    assert.match(await says(studio.approve()), /floor of acme\/gate was 2, and never goes down/);
+    await studio.folder.decide((was) => ({ ...was, floors: { 'acme/gate': 2 } }));
+    rmSync(studio.folder.folderOf('acme/gate', 2), { recursive: true });
+    await studio.folder.decide((was) => ({ ...was, floors: {} }));
+    assert.match(await says(studio.approve()), /leaves the feed: keep its floor, 2/);
+
+    const prepared = await studio.folder
+      .decide((was) => ({ ...was, floors: { 'acme/gate': 2 } }))
+      .then(() => prepare(studio.folder, { at: studio.at, source: null }));
+    assert.match(
+      await says(sign(studio.folder, prepared, [studio.keys.root])),
+      /not the key this feed’s root names/,
+    );
+    assert.strictEqual((await studio.folder.approvals()).length, 1);
+    // One whose file is called another version than it is: somebody moved it.
+    const at = join(studio.folder.path, 'feed/approvals/1');
+    cpSync(join(at, '1.targets.json'), join(at, '2.targets.json'));
+    assert.match(await says(studio.folder.approvals()), /another version than its name/);
+  });
+
+  test('is made of what is committed', async () => {
+    using studio = new Studio();
+    await studio.begin('https://example.org/acme/feed');
+    execFileSync('git', ['-C', studio.folder.path, 'init', '-q']);
+    assert.match(await says(sourceOf(studio.folder)), /Commit these first[\s\S]*feed\//);
+  });
+
   test('is made again from the commit it names, whatever lies in the folder since', async () => {
     using studio = new Studio();
     await studio.begin('https://example.org/acme/feed');
@@ -347,6 +445,8 @@ describe('what a signature says yes to', () => {
     cpSync(studio.folder.folderOf('acme/gate', 1), draft, { recursive: true });
     assert.match(await says(add(studio.folder, draft)), /nobody could install it/);
     assert.strictEqual((await studio.folder.revisions()).length, 1);
+    await studio.approve();
+    assert.match(await says(studio.publish()), /files\/ hasn’t it/);
   });
 });
 
@@ -516,5 +616,8 @@ test('the command makes a feed, keeps its keys from others, and says what is wro
   );
   assert.match((await run('approve', '--yes')).said, /! the online key is another: /);
   assert.match((await run('publish', '--to', studio.out)).said, /Approval 2 is out/);
+  // A key that others on the Mac can read is theirs, too.
+  chmodSync(join(studio.top, 'keys', feed, 'online.pem'), 0o644);
+  assert.match((await run('publish', '--to', studio.out)).said, /Others on this Mac can read/);
   assert.ok(!existsSync(join(studio.folder.path, 'keys')));
 });
