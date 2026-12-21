@@ -5,7 +5,8 @@ Loads one plug-in (an Audio Unit version 2, a VST3 or a CLAP), plays through it,
 ```sh
 make -C host
 host/build/klang-test-host describe Gate.vst3                                      # its native IDs, names, versions
-host/build/klang-test-host play Gate.vst3 abcdef019182faeb54696c7267743132         # and one of them, tried
+host/build/klang-test-host play Gate.vst3 abcdef019182faeb54696c7267743132 before/ # and one of them, tried
+host/build/klang-test-host after New/Gate.vst3 abcdef019182faeb54696c7267743132 before/
 ```
 
 It takes a bundle where it lies: nothing has to be installed. **It runs the plug-in's code as you**, like a DAW. For a
@@ -20,6 +21,10 @@ One process tries one plug-in and ends, so a crash or a hang is an answer: whoev
 4. sets every control away from its usual place, saves its settings, opens them in another one, and says whether they
    came back (`state`): `kept`, whether they are others than a new one saves, as else nothing was saved; `same`, saved
    again they are the same bytes; and `lost`, which controls are elsewhere.
+
+With a folder, `play` leaves the sound of step 1 and the settings of step 4 in it, and says where each control was
+(`values`). `after` is for another version of the plug-in: it says how far its sound is from that one's (`apart`, in dB),
+whether it opens those settings, and where its controls are then.
 
 **It reports, and judges nothing.** What stops a plug-in from being offered is for whoever asks. And it finds
 accidents, never malice: a plug-in runs in the process that writes the answer, so one that wants to can write it itself.

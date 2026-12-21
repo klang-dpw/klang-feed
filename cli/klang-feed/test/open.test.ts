@@ -16,37 +16,8 @@ import { ONE, PICTURE } from '../../../packages/package/test/examples.ts';
 import { make } from '../src/made.ts';
 import { keepPage, whoseIn, writePages, wrongInOpen } from '../src/open.ts';
 import { listPage, pluginPage } from '../src/pages.ts';
-import { Studio } from './studio.ts';
+import { at, change, opened, PUBLISHER, propose, type Studio, WHO } from './studio.ts';
 
-const WHO = {
-  ...{ format: 'klang-publisher/1', name: 'Example Audio', curates: false, website: null },
-  ...{ accounts: ['acme-dev'], teams: ['ABCDE12345'], domain: null, contact: null },
-} as const;
-const PUBLISHER = 'publishers/acme/publisher.json';
-const at = (studio: Studio, path: string) => join(studio.folder.path, path);
-const change = (path: string, by: (text: string) => string) =>
-  writeFileSync(path, by(readFileSync(path, 'utf8')));
-
-/** Adds a revision as somebody proposes it: its file lies at an address, and not in the folder. */
-async function propose(studio: Studio, id: string, revision: number): Promise<void> {
-  await studio.add(id, revision);
-  const folder = studio.folder.folderOf(id, revision);
-  change(join(folder, 'hosted.json'), (text) =>
-    text.replace('"from": null', '"from": "https://acme.example/gate.zip"'),
-  );
-}
-/** A feed others send packages to, with one of Acme's. */
-async function opened(): Promise<Studio> {
-  const studio = new Studio();
-  await studio.begin();
-  change(at(studio, 'feed/feed.json'), (text) =>
-    JSON.stringify({ ...JSON.parse(text), open: true, reserved: ['official'] }),
-  );
-  await propose(studio, 'acme/gate', 1);
-  writeFileSync(at(studio, PUBLISHER), JSON.stringify(WHO));
-  await writePages(studio.folder);
-  return studio;
-}
 const wrongIn = async (studio: Studio) => (await wrongInOpen(studio.folder)).join('\n');
 
 describe('a feed that others send packages to', () => {

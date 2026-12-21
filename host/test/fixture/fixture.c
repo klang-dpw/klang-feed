@@ -1,4 +1,5 @@
 // A CLAP of plug-ins for the host's tests: some that are right, each in a way of its own, and some that go wrong in one.
+// Built twice: with NEXT it is the version after, in which some that were right are changed, each in one way.
 #include <clap/clap.h>
 #include <math.h>
 #include <pthread.h>
@@ -7,35 +8,40 @@
 #include <string.h>
 #include <unistd.h>
 
-enum { RIGHT, FORGETS, BROKEN, CRASHES, HANGS, REFUSES, EMPTY, LATE, MIDI, COUNT };
+enum { RIGHT, FORGETS, BROKEN, CRASHES, HANGS, REFUSES, EMPTY, LATE, MIDI, SILENT, LOUDER, RENAMED, DELAYED, NARROW, UPSET,
+  GONE, COUNT };
+#ifdef NEXT
+static const bool next = true;
+#else
+static const bool next = false;
+#endif
 static const char* const effect[] = {CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUGIN_FEATURE_STEREO, NULL};
 #define ONE(id) {CLAP_VERSION_INIT, "org.example." id, "Example " id, "Acme", "", "", "", "1.2.3", "", effect}
 static const clap_plugin_descriptor_t each[COUNT] = {ONE("right"), ONE("forgets"), ONE("broken"), ONE("crashes"), ONE("hangs"), ONE("refuses"),
-  ONE("empty"), ONE("late"), ONE("midi")};
+  ONE("empty"), ONE("late"), ONE("midi"), ONE("silent"), ONE("louder"), ONE("renamed"), ONE("delayed"), ONE("narrow"), ONE("upset"), ONE("gone")};
 
 typedef struct { clap_plugin_t plugin; int kind; double gain, later; bool held; const clap_host_t* host; } Self;
 static Self* of(const clap_plugin_t* plugin) { return plugin->plugin_data; }
 
 static uint32_t ports(const clap_plugin_t* p, bool in) { return (void)p, (void)in, 1; }
 static bool port(const clap_plugin_t* p, uint32_t i, bool in, clap_audio_port_info_t* info) {
-  (void)p, (void)in;
+  (void)in;
   memset(info, 0, sizeof *info);
-  info->channel_count = 2;
-  info->port_type = CLAP_PORT_STEREO;
+  info->channel_count = next && of(p)->kind == NARROW ? 1 : 2;
+  info->port_type = info->channel_count == 1 ? CLAP_PORT_MONO : CLAP_PORT_STEREO;
   return i == 0;
 }
 static const clap_plugin_audio_ports_t audio = {ports, port};
 static uint32_t count(const clap_plugin_t* p) { return (void)p, 1; }
 static bool info(const clap_plugin_t* p, uint32_t i, clap_param_info_t* into) {
-  (void)p;
   memset(into, 0, sizeof *into);
-  into->id = 7;
+  into->id = next && of(p)->kind == RENAMED ? 8 : 7;
   into->flags = CLAP_PARAM_IS_AUTOMATABLE;
   strcpy(into->name, "Gain");
   into->max_value = 2, into->default_value = 1;
   return i == 0;
 }
-static bool value(const clap_plugin_t* p, clap_id id, double* into) { return *into = of(p)->gain, id == 7; }
+static bool value(const clap_plugin_t* p, clap_id id, double* into) { return *into = of(p)->gain, id == 7 || id == 8; }
 static bool to_text(const clap_plugin_t* p, clap_id id, double v, char* into, uint32_t size) { return (void)p, (void)id, snprintf(into, size, "%g", v) > 0; }
 static bool to_value(const clap_plugin_t* p, clap_id id, const char* text, double* into) { return (void)p, (void)id, *into = atof(text), true; }
 static void take(const clap_plugin_t* p, const clap_input_events_t* in) {
@@ -54,6 +60,7 @@ static bool save(const clap_plugin_t* p, const clap_ostream_t* to) {
 static bool load(const clap_plugin_t* p, const clap_istream_t* from) {
   double gain;
   if (of(p)->kind == REFUSES || from->read(from, &gain, 8) != 8) return false;
+  if (next && of(p)->kind == UPSET) gain = 1;
   if (of(p)->kind == LATE) of(p)->later = gain, of(p)->host->request_callback(of(p)->host);
   else if (of(p)->kind != FORGETS) of(p)->gain = gain;
   return true;
@@ -74,6 +81,8 @@ static bool note(const clap_plugin_t* p, uint32_t i, bool in, clap_note_port_inf
 }
 static const clap_plugin_note_ports_t note_ports = {notes, note};
 static const clap_plugin_state_t state = {save, load};
+static uint32_t delay(const clap_plugin_t* p) { return next && of(p)->kind == DELAYED ? 64 : 0; }
+static const clap_plugin_latency_t latency = {delay};
 
 static bool yes(const clap_plugin_t* p) { return (void)p, true; }
 static void none(const clap_plugin_t* p) { (void)p; }
@@ -86,20 +95,22 @@ static clap_process_status process(const clap_plugin_t* p, const clap_process_t*
   while (of(p)->kind == HANGS) sleep(1);
   // One that plays notes, told in MIDI alone, and breaks when its control moves under one.
   const float tone = !of(p)->held ? 0 : of(p)->gain == 2 ? NAN : 0.5f;
-  for (int channel = 0; channel < 2; channel++)
+  const float also = of(p)->kind == SILENT ? 0 : next && of(p)->kind == LOUDER ? 1.1f : 1;
+  for (uint32_t channel = 0; channel < block->audio_outputs[0].channel_count; channel++)
     for (uint32_t i = 0; i < block->frames_count; i++)
       block->audio_outputs[0].data32[channel][i] = of(p)->kind == MIDI ? tone :
-          of(p)->kind == BROKEN && i == 3 ? NAN : block->audio_inputs[0].data32[channel][i] * (float)of(p)->gain;
+          of(p)->kind == BROKEN && i == 3 ? NAN : block->audio_inputs[0].data32[channel][i] * (float)of(p)->gain * also;
   return CLAP_PROCESS_CONTINUE;
 }
 static const void* extension(const clap_plugin_t* p, const char* id) {
   (void)p;
   if (!strcmp(id, CLAP_EXT_AUDIO_PORTS)) return &audio;
   if (!strcmp(id, CLAP_EXT_PARAMS)) return &params;
+  if (!strcmp(id, CLAP_EXT_LATENCY)) return &latency;
   if (!strcmp(id, CLAP_EXT_NOTE_PORTS) && of(p)->kind == MIDI) return &note_ports;
   return strcmp(id, CLAP_EXT_STATE) ? NULL : &state;
 }
-static uint32_t plugins(const clap_plugin_factory_t* f) { return (void)f, COUNT; }
+static uint32_t plugins(const clap_plugin_factory_t* f) { return (void)f, next ? GONE : COUNT; }
 static const clap_plugin_descriptor_t* descriptor(const clap_plugin_factory_t* f, uint32_t i) { return (void)f, i < COUNT ? &each[i] : NULL; }
 static const clap_plugin_t* create(const clap_plugin_factory_t* f, const clap_host_t* host, const char* id) {
   (void)f;

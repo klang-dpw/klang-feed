@@ -21,6 +21,15 @@ const say = z
 const DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 /** A check whose word a person may overrule. */
 const warning = z.string().check(z.refine(canAccept, 'is no check that only warns'));
+/** A person's name on GitHub, or an App's, which ends in `[bot]`. */
+const account = z
+  .string()
+  .check(
+    z.regex(
+      /^[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}(?:\[bot\])?$/,
+      'is no name on GitHub, which has no @',
+    ),
+  );
 const place = z.enum(['maker', 'feed', 'package', 'source']);
 
 /** `feed/feed.json`. Strict, as a person writes it: a word that is misspelled would do nothing without a word. */
@@ -41,6 +50,8 @@ export const settings = z.strictObject({
   licences: z._default(z.array(z.string()), []),
   /** Others send packages to it, so everybody a package is from is named, and each plugin has a page (open.ts). */
   open: z._default(z.boolean(), false),
+  /** Who keeps it, and what looks for new releases of its plugins, by their names on GitHub: they may propose anything. */
+  accounts: z._default(z.array(account), []),
   /** Names that no publisher of it may have. */
   reserved: z._default(z.array(z.string()), []),
   /** Which feed this is, once it has begun: without its roots it is damaged then, and not new. */
@@ -110,13 +121,7 @@ export const publisher = z
     curates: z.boolean(),
     website: z.nullable(z.string().check(z.refine(isAddress, 'is no https address'))),
     /** Who may change what lies in its folder, by their names on GitHub. */
-    accounts: z.array(
-      z
-        .string()
-        .check(
-          z.regex(/^[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}$/, 'is no name on GitHub, which has no @'),
-        ),
-    ),
+    accounts: z.array(account),
     /** The Apple Developer teams that sign its plugins. */
     teams: z.array(z.string().check(z.regex(/^[A-Z0-9]{10}$/, 'is no team, as ABCDE12345'))),
     /** A domain it has shown to be its own, and when; null: none. */

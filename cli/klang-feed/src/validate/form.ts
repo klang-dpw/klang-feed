@@ -1,5 +1,6 @@
 /** Level 1: what can be wrong with a package, and between packages, without asking anyone. */
-import { componentKey, onDisk } from '@klang-feed/package';
+import { componentKey, type KlangPackage, onDisk } from '@klang-feed/package';
+import { fallsShort } from '@klang-feed/verify';
 import type { Made } from '../made.ts';
 import type { Look } from './report.ts';
 
@@ -80,7 +81,50 @@ function wordsOf({ manifest }: Made, others: ReturnType<ReturnType<typeof owners
 /** One that can't be read or packed: nothing else can be asked of it. */
 export const unshaped = (error: unknown): Look => wrong('form.schema', null, words(error));
 
-export function form(entry: Made, others: ReturnType<typeof owners>): Look[] {
+type Signing = Extract<KlangPackage['install'][number], { how: 'ready-made' }>['signing'][number];
+/** What somebody who has the revision before would lose, or should be told of: by what both say, which others measure. */
+function against({ manifest }: Made, before: KlangPackage | null): Look[] {
+  if (!before) return [];
+  const idsOf = ({ contents }: KlangPackage) =>
+    new Map(
+      contents.bundles.flatMap(({ format, components }) =>
+        components.map(({ nativeId, name }) => [componentKey(format, nativeId), name] as const),
+      ),
+    );
+  const now = idsOf(manifest);
+  const lost = [...idsOf(before)]
+    .filter(([id]) => !now.has(id))
+    .map(([id, name]) =>
+      wrong('id.lost', id, `${name} is gone: projects that use it will miss it`),
+    );
+  const signed = ({ install }: KlangPackage) =>
+    install.flatMap((way) => (way.how === 'ready-made' ? way.signing : []));
+  const changed = signed(before).flatMap((was) =>
+    was.for.flatMap((each) => {
+      const is = signed(manifest).find(
+        (one) => one.bundle === was.bundle && one.for.includes(each),
+      );
+      const falls = is && fallsShort(was, is);
+      return falls
+        ? [
+            {
+              ...wrong('signer.changed', `${was.bundle}, ${each}`, signer(is)),
+              expected: signer(was),
+            },
+          ]
+        : [];
+    }),
+  );
+  return [...told('id.lost', lost), ...told('signer.changed', changed)];
+}
+const signer = ({ level, team }: Signing) => `${level}${team ? `, team ${team}` : ''}`;
+
+/** `before`: what people may have of it now, or the revision before. */
+export function form(
+  entry: Made,
+  others: ReturnType<typeof owners>,
+  before: KlangPackage | null,
+): Look[] {
   const { manifest } = entry;
   const shared = others(entry);
   const doubled = shared
@@ -100,5 +144,6 @@ export function form(entry: Made, others: ReturnType<typeof owners>): Look[] {
     ...told('form.duplicate', doubled),
     ...told('form.words', wordsOf(entry, shared)),
     ...told('form.picture', pictures),
+    ...against(entry, before),
   ];
 }

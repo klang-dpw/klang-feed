@@ -20,6 +20,7 @@ export { type Answer, type RunOptions, run } from './run.ts';
 export {
   architecturesOf,
   asPackageSays,
+  fallsShort,
   manifestSigner,
   markAsDownloaded,
   type Signed,

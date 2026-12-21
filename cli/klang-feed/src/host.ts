@@ -5,6 +5,7 @@
 import { execFile } from 'node:child_process';
 import { access } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { Architecture } from '@klang-feed/package';
 import { Wrong } from './folder.ts';
 
 export interface Described {
@@ -47,7 +48,18 @@ export interface Played {
     readonly same?: boolean;
     /** The controls that weren't where they had been. */
     readonly lost?: readonly string[];
+    /** Where each control was when they were saved, where they were left for the next version. */
+    readonly values?: Readonly<Record<string, number>>;
   };
+}
+/** A plug-in held against what the version before it left. */
+export interface After {
+  /** Of the sound that was left. */
+  readonly channels: number;
+  /** How far its own sound is from that. */
+  readonly apart: number;
+  readonly opens: boolean;
+  readonly values: Readonly<Record<string, number>>;
 }
 /**
  * `crashed` and `hung` are the plug-in's doing: the host itself ends, and says why it couldn't. None of it is evidence
@@ -60,15 +72,34 @@ export type Trial<T> =
 export class TestHost {
   readonly program: string;
   readonly longestMs: number;
-  constructor(program: string, longestMs = 120_000) {
+  /** Which of its two kinds of code it is run as: that is the plug-in's code it loads. */
+  readonly as: Architecture | null;
+  constructor(program: string, longestMs = 120_000, as: Architecture | null = null) {
     this.program = program;
     this.longestMs = longestMs;
+    this.as = as;
   }
+  /** The kinds of code this Mac runs: its own, and on Apple silicon Intel's too, where Rosetta is there. */
+  async runs(): Promise<Architecture[]> {
+    const can = (each: Architecture) =>
+      new Promise<boolean>((resolve) =>
+        execFile('/usr/bin/arch', [`-${each}`, '/usr/bin/true'], (error) => resolve(!error)),
+      );
+    const all = ['arm64', 'x86_64'] as const;
+    const run = await Promise.all(all.map(can));
+    return all.filter((_, index) => run[index]);
+  }
+  asOn = (architecture: Architecture): TestHost =>
+    new TestHost(this.program, this.longestMs, architecture);
   describe(bundle: string): Promise<Trial<Described>> {
     return this.#ask(['describe', bundle]);
   }
-  play(bundle: string, nativeId: string): Promise<Trial<Played>> {
-    return this.#ask(['play', bundle, nativeId]);
+  /** `leave`: a folder for its sound and settings, for the next version to be held against. */
+  play(bundle: string, nativeId: string, leave?: string): Promise<Trial<Played>> {
+    return this.#ask(['play', bundle, nativeId, ...(leave ? [leave] : [])]);
+  }
+  after(bundle: string, nativeId: string, left: string): Promise<Trial<After>> {
+    return this.#ask(['after', bundle, nativeId, left]);
   }
   #ask<T>(words: readonly string[]): Promise<Trial<T>> {
     return new Promise((resolve, reject) => {
@@ -77,7 +108,10 @@ export class TestHost {
         killSignal: 'SIGKILL',
         maxBuffer: 64 << 20,
       } as const;
-      execFile(this.program, words, limits, (error, stdout) => {
+      const [program, ...all] = this.as
+        ? ['/usr/bin/arch', `-${this.as}`, this.program, ...words]
+        : [this.program, ...words];
+      execFile(program as string, all, limits, (error, stdout) => {
         if (error?.code === 'ENOENT')
           return reject(new Error(`There is no test host at ${this.program}.`));
         if (error?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')

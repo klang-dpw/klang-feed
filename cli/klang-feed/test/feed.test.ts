@@ -27,7 +27,8 @@ import {
 } from '@klang-feed/feed/write';
 import { digestOf, ONE } from '../../../packages/package/test/examples.ts';
 import { add } from '../src/add.ts';
-import { prepare, sign, sourceOf } from '../src/approve.ts';
+import { prepare, sign } from '../src/approve.ts';
+import { sourceOf } from '../src/commit.ts';
 import { decide } from '../src/decide.ts';
 import { doubtsOf, servedWrongly } from '../src/doubt.ts';
 import { facts } from '../src/facts.ts';

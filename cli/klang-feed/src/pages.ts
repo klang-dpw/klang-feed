@@ -41,7 +41,7 @@ const ORIGIN = {
 const KIND = { effect: 'Effect', instrument: 'Instrument', midi: 'MIDI' } as const;
 
 /** Their words, as text: what would be Markdown, HTML, a formula or an address to click in them is none here. */
-const text = (said: string) =>
+export const text = (said: string) =>
   said
     .replace(/[\\`*_[\]|~$]|&(?=#?\w+;)|:(?=\/\/)|(?<=www)\./gi, '\\$&')
     // GitHub looks for these in the finished text, where no escape is left: a space without width parts them.
@@ -51,7 +51,7 @@ const text = (said: string) =>
     .replace(/^(\s*)([-+=#]|\d+(?=[.)](?:\s|$)))/gm, (_, space, mark) =>
       /\d/.test(mark) ? `${space}${mark}\\` : `${space}\\${mark}`,
     );
-const code = (said: string) => `\`${said.replace(/[`\n]/g, '’').replaceAll('|', '¦')}\``;
+export const code = (said: string) => `\`${said.replace(/[`\n]/g, '’').replaceAll('|', '¦')}\``;
 const link = (said: string, to: string) => `[${text(said)}](<${to.replaceAll('|', '%7C')}>)`;
 const linked = (to: string) => link(to.replace(/^https:\/\//, ''), to);
 const row = (cells: readonly string[]) => `| ${cells.join(' | ')} |`;

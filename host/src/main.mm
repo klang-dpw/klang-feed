@@ -2,7 +2,12 @@
 // for one plug-in and ends, so one that crashes or hangs takes nothing with it: whoever starts it sees how it ended.
 //
 //   klang-test-host describe <bundle>            what the bundle holds
-//   klang-test-host play <bundle> <native ID>    loads it, plays, moves every control, saves and opens its settings
+//   klang-test-host play <bundle> <native ID> [<folder>]
+//                                                loads it, plays, moves every control, saves and opens its settings;
+//                                                and leaves its sound and its settings in the folder
+//   klang-test-host after <bundle> <native ID> <folder>
+//                                                the version after the one that left them: whether it opens those
+//                                                settings, and how far its sound is from that
 #include "host.h"
 #import <Foundation/Foundation.h>
 #include <cmath>
@@ -122,7 +127,25 @@ NSArray* described(Bundle& bundle) {
   return all;
 }
 
-NSDictionary* tried(Bundle& bundle, const std::string& nativeId) {
+// What one version leaves for the next to be held against: its sound as it comes, channel after channel, and its settings.
+NSString* soundIn(const std::string& folder) { return [text(folder) stringByAppendingPathComponent:@"sound.f32"]; }
+NSString* settingsIn(const std::string& folder) { return [text(folder) stringByAppendingPathComponent:@"settings"]; }
+void leave(NSData* what, NSString* at) {
+  if (![what writeToFile:at atomically:YES]) throw Problem("Its sound and settings can't be written.");
+}
+NSData* left(NSString* at) {
+  NSData* what = [NSData dataWithContentsOfFile:at];
+  if (!what) throw Problem("Nothing was left there to be held against.");
+  return what;
+}
+NSDictionary* valuesOf(Instance& of, const std::vector<Parameter>& parameters) {
+  NSMutableDictionary* all = [NSMutableDictionary dictionary];
+  for (size_t i = 0; i < parameters.size(); i++)
+    if (parameters[i].moves) all[text(parameters[i].id)] = number(of.get(i));
+  return all;
+}
+
+NSDictionary* tried(Bundle& bundle, const std::string& nativeId, const std::string& folder) {
   auto first = bundle.make(nativeId, kRate, kFrames);
   breathe(*first);
   const auto parameters = first->parameters();
@@ -138,6 +161,11 @@ NSDictionary* tried(Bundle& bundle, const std::string& nativeId) {
   Level level;
   const Sound out = played(*first, in);
   level.add(out, int(kLength));
+  if (!folder.empty()) {
+    NSMutableData* sound = [NSMutableData data];
+    for (const auto& channel : out) [sound appendBytes:channel.data() length:channel.size() * sizeof(float)];
+    leave(sound, soundIn(folder));
+  }
   // Now, and not once every control was at its ends: that is another delay.
   breathe(*first);
   const double delay = first->latency();
@@ -197,6 +225,10 @@ NSDictionary* tried(Bundle& bundle, const std::string& nativeId) {
   breathe(*first, 0.5);  // what a plug-in saves follows its controls on a timer
   try {
     const auto saved = first->save();
+    if (!folder.empty()) {
+      leave([NSData dataWithBytes:saved.data() length:saved.size()], settingsIn(folder));
+      state[@"values"] = valuesOf(*first, parameters);
+    }
     auto other = bundle.make(nativeId, kRate, kFrames);
     other->parameters();
     breathe(*other);
@@ -235,6 +267,39 @@ NSDictionary* tried(Bundle& bundle, const std::string& nativeId) {
     @"state" : state,
   };
 }
+NSDictionary* after(Bundle& bundle, const std::string& nativeId, const std::string& folder) {
+  NSMutableDictionary* said = [NSMutableDictionary dictionary];
+  {
+    auto fresh = bundle.make(nativeId, kRate, kFrames);
+    breathe(*fresh);
+    const Sound out = played(*fresh, material(fresh->inputs));
+    NSData* before = left(soundIn(folder));
+    const size_t channels = before.length / sizeof(float) / kLength;
+    const float* was = static_cast<const float*>(before.bytes);
+    double differs = 0;
+    for (size_t channel = 0; channel < std::min(channels, out.size()); channel++)
+      for (size_t i = 0; i < kLength; i++)
+        differs = std::max(differs, std::fabs(double(out[channel][i]) - was[channel * kLength + i]));
+    said[@"channels"] = @(channels);
+    said[@"apart"] = decibels(differs);
+  }
+  auto other = bundle.make(nativeId, kRate, kFrames);
+  const auto parameters = other->parameters();
+  breathe(*other);
+  NSData* settings = left(settingsIn(folder));
+  const auto* bytes = static_cast<const uint8_t*>(settings.bytes);
+  const std::vector<uint8_t> were(bytes, bytes + settings.length);
+  said[@"opens"] = @(other->load(were));
+  // As long as one of its own is given, or until it saves the very same.
+  const Sound in = material(other->inputs);
+  for (int tries = 0; tries < 20; tries++) {
+    breathe(*other, 0.1);
+    onItsOwnThread([&] { Block(*other).play(in, 0); });
+    if (other->save() == were) break;
+  }
+  said[@"values"] = valuesOf(*other, parameters);
+  return said;
+}
 std::unique_ptr<Bundle> opened(const std::string& path) {
   const std::string ending = text(path).pathExtension.lowercaseString.UTF8String;
   if (ending == "component") return openAudioUnit(path);
@@ -247,8 +312,11 @@ std::unique_ptr<Bundle> opened(const std::string& path) {
 int main(int count, const char** words) {
   @autoreleasepool {
     const std::string command = count > 2 ? words[1] : "";
-    if (!(command == "describe" && count == 3) && !(command == "play" && count == 4)) {
-      fputs("klang-test-host describe <bundle>\nklang-test-host play <bundle> <native ID>\n", stderr);
+    if (!(command == "describe" && count == 3) && !(command == "play" && (count == 4 || count == 5)) &&
+        !(command == "after" && count == 5)) {
+      fputs("klang-test-host describe <bundle>\nklang-test-host play <bundle> <native ID> [<folder>]\n"
+            "klang-test-host after <bundle> <native ID> <folder>\n",
+            stderr);
       return 2;
     }
     // What a plug-in prints is not the answer: that goes out by a way of its own.
@@ -266,7 +334,8 @@ int main(int count, const char** words) {
       auto bundle = opened(words[2]);
       said[@"format"] = text(bundle->format());
       if (command == "describe") said[@"components"] = described(*bundle);
-      else [said addEntriesFromDictionary:tried(*bundle, words[3])];
+      else if (command == "after") [said addEntriesFromDictionary:after(*bundle, words[3], words[4])];
+      else [said addEntriesFromDictionary:tried(*bundle, words[3], count == 5 ? words[4] : "")];
     } catch (const std::exception& problem) {
       said[@"problem"] = text(problem.what());
       code = 1;

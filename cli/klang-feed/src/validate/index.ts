@@ -1,19 +1,25 @@
 /**
  * Validation: every package of a feed's folder looked at, held against its last report, and written down. One set of
- * checks, whoever asks: a person, a pull request, the daily job, an approval. It only reads and compares; nothing that
- * is downloaded is opened here.
+ * checks, whoever asks: a person, a pull request, the daily job, an approval. It only reads and compares; what is
+ * downloaded is opened only where somebody says so (`open`), and never run.
  */
-import { readdir, readFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Place } from '@klang-feed/feed';
-import type { KlangPackage } from '@klang-feed/package';
+import type { Architecture, KlangPackage, PackageFile } from '@klang-feed/package';
 import * as z from 'zod/mini';
+import { bring } from '../bring.ts';
 import { type FeedFolder, place as put, type Revision, Wrong } from '../folder.ts';
+import type { TestHost } from '../host.ts';
 import { digestsOf, type Made, make } from '../made.ts';
+import { CHECKS, levelOnMac } from './checks.ts';
+import { contents } from './contents.ts';
 import { files } from './files.ts';
 import { form, owners, unshaped } from './form.ts';
 import { createGitHub } from './github.ts';
 import { links, project } from './links.ts';
+import { type Bringing, MAC } from './opened.ts';
 import {
   accepting,
   before,
@@ -29,6 +35,7 @@ import {
 } from './report.ts';
 import { rights } from './rights.ts';
 import { NotNow, reason, type Web } from './web.ts';
+import { works } from './works.ts';
 
 const said = z.nullable(z.string());
 /** As much of a report as is counted with (spec/report). */
@@ -97,6 +104,8 @@ interface Subject extends Revision {
   /** This very revision was looked at before, not only one before it. */
   readonly known: boolean;
   readonly looks: Look[];
+  /** What people have of it, or the revision before: what an update would take the place of. */
+  readonly before: Made | null;
   /** Levels that could not be run to their end, each with why. Their last results stand, and it isn't published. */
   readonly failed: Map<number, string>;
 }
@@ -154,12 +163,17 @@ export async function validate(o: {
   readonly ids?: readonly string[] | undefined;
   /** Only these revisions, also where they are neither the newest nor offered. */
   readonly only?: readonly Named[] | undefined;
+  /** The files are brought and opened too, on a Mac (level 4). It takes the web, but for what the feed's folder has. */
+  readonly open?: boolean | undefined;
+  /** What was opened, and nothing speaks against, is run in it too, as whoever asks (level 5). */
+  readonly host?: TestHost | undefined;
   /** Everything is looked at now, and nothing passes for having passed before. */
   readonly anew?: boolean;
   readonly token?: string | undefined;
 }): Promise<Validated> {
   const { folder, now, web, reports: kept } = o;
   const [{ accepted, paused }, { licences }] = [await folder.decisions(), await folder.settings()];
+  const revisions = await folder.revisions();
   const all = await Promise.all(
     (await subjectsOf(folder, o.offered, o.only)).map(async (each): Promise<Subject> => {
       const looks: Look[] = [];
@@ -173,7 +187,13 @@ export async function validate(o: {
         known && !o.anew
           ? own
           : aged(own ?? (await kept?.beforeOf(each.id, each.revision)) ?? null);
-      return { ...each, made, known, last, looks, failed: new Map() };
+      const earlier = revisions.filter(
+        ({ id, revision }) => id === each.id && revision < each.revision,
+      );
+      const out = o.offered.get(each.id);
+      const was = earlier.find(({ revision }) => revision === out) ?? earlier.at(-1);
+      const before = was ? await make(folder, was).catch(() => null) : null;
+      return { ...each, made, before, known, last, looks, failed: new Map() };
     }),
   );
   // Two revisions of one package may well be alike.
@@ -181,7 +201,8 @@ export async function validate(o: {
     all.flatMap(({ made }) => made ?? []),
     o.offered,
   );
-  for (const { made, looks } of all) if (made) looks.push(...form(made, others));
+  for (const { made, before, looks } of all)
+    if (made) looks.push(...form(made, others, before?.manifest ?? null));
   const unknown = o.ids?.filter((id) => !all.some((each) => each.id === id)) ?? [];
   if (unknown.length) throw new Wrong(`This feed has no ${unknown.join(', ')}.`);
   const subjects = all.filter(
@@ -189,18 +210,18 @@ export async function validate(o: {
       (!o.ids || o.ids.includes(id)) && (!o.only || isOne(o.only, { id, revision })),
   );
 
+  /** What goes wrong with one is that one's alone. */
+  const run = async (each: Subject, level: number, look: () => Promise<Look[]>) => {
+    try {
+      each.looks.push(...(await look()));
+    } catch (error) {
+      each.failed.set(level, reason(error));
+    }
+  };
   if (web) {
     const github = createGitHub(web, o.token);
     const askOf = ({ last }: Subject) => ({ web, github, now, last, licences });
     const whole = subjects.flatMap((each) => (each.made ? [{ each, made: each.made }] : []));
-    /** What goes wrong with one is that one's alone. */
-    const run = async (each: Subject, level: number, look: () => Promise<Look[]>) => {
-      try {
-        each.looks.push(...(await look()));
-      } catch (error) {
-        each.failed.set(level, reason(error));
-      }
-    };
     await Promise.all(
       whole.map(async ({ each, made }) => {
         await run(each, 2, () => links(made, askOf(each)));
@@ -222,16 +243,45 @@ export async function validate(o: {
     for (const { made, last, looks } of subjects)
       if (made) looks.push(...(await rights(made, { github: NOBODY, last, now, licences })));
 
+  // One after the other: a plugin can take gigabytes, and what was opened is gone before the next is.
+  const { open, host } = o;
+  const runs = host ? await host.runs() : [];
+  if (open || host)
+    for (const each of subjects) {
+      const { made, before, known, last } = each;
+      if (!made) continue;
+      await onThisMac(folder, web, async (bringing) => {
+        const of = async (one: Made) => ({ manifest: one.manifest, ...(await bringing(one)) });
+        await run(each, 4, async () => contents(await of(made)));
+        if (!host) return;
+        await run(each, 5, async () => {
+          if (each.failed.has(4) || each.looks.some(isRefused))
+            throw new NotNow('nothing of it was run, as its files are not what it says');
+          const looks = await works(await of(made), before && (await of(before)), { host, runs });
+          return [...looks, ...untried(made.manifest, runs, known ? last : null)];
+        });
+      });
+    }
+
   const ran = subjects.map((each) => {
     const { id, revision, made, known, last, looks, failed } = each;
     const offered = o.offered.get(id) === revision;
     const seen = looks.map((look) =>
       settled(look, before(last, look.check, look.about), now, offered),
     );
-    const rest = (made ? notDue(made.manifest, last, looks) : []).filter(
-      ({ outcome }) => !o.anew || outcome !== 'passes',
-    );
-    const levels = !made ? [1] : web ? LEVELS.filter((level) => !failed.has(level)) : [1];
+    // What a Mac found is of this very package and its files, by their digests: it stands until one looks again, and
+    // what one kind of Mac found says nothing of the other.
+    const did = (level: 4 | 5) => Boolean(level === 4 ? open || host : host) && !failed.has(level);
+    const stands = (level: 4 | 5) => known && (last?.levels.includes(level) ?? false);
+    const rest = (made ? notDue(made.manifest, last, looks) : []).filter((one) => {
+      const level = levelOnMac(one.check);
+      if (level === null) return !o.anew || one.outcome !== 'passes';
+      return stands(level) && (!did(level) || (level === 5 && !isOf(runs, one)));
+    });
+    const levels = [
+      ...(!made ? [1] : web ? LEVELS.filter((level) => !failed.has(level)) : [1]),
+      ...([4, 5] as const).filter((level) => made && (did(level) || stands(level))),
+    ].sort();
     const report: Report = {
       ...{ format: 'klang-report/1', package: id, revision, digest: made?.digest ?? NONE },
       ...{ at: timeOf(now), tool: TOOL, held: false, levels },
@@ -262,6 +312,46 @@ export async function validate(o: {
 }
 export const brake = (held: readonly string[]): string =>
   `${held.length} packages broke at once, so none of them is paused: look at your line and at GitHub first. Who is sure that they did break pauses them.`;
+/** A place to work on makers' files, and the way to them, gone with what was opened there. */
+async function onThisMac(
+  folder: FeedFolder,
+  web: Web | null,
+  look: (bringing: (made: Made) => Promise<Bringing>) => Promise<void>,
+): Promise<void> {
+  const work = await mkdtemp(join(tmpdir(), 'klang-feed-open-'));
+  try {
+    await look(async (made) => {
+      const hosted = await folder.hosted(made);
+      const from = ({ sha256, url }: PackageFile) =>
+        url ?? hosted.find((each) => each.sha256 === sha256)?.from ?? null;
+      return { work, bring: (file) => bring(folder, { ...file, from: from(file) }, { web, work }) };
+    });
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+}
+/** What level 4 found that keeps everybody from running it. */
+const isRefused = ({ check, saw, mayPass }: Look) =>
+  saw === 'wrong' && !mayPass && levelOnMac(check) === 4 && CHECKS[check] === 'stops';
+/** Whether a result is about a kind of code that this Mac ran. */
+const isOf = (runs: readonly Architecture[], { about }: Pick<Result, 'about'>) =>
+  runs.some((each) => about?.endsWith(MAC[each]));
+/** The kinds of Mac a package is for, and that nobody has tried it on. */
+function untried(
+  manifest: KlangPackage,
+  runs: readonly Architecture[],
+  last: Report | null,
+): Look[] {
+  const files = manifest.install.flatMap((way) => (way.how === 'ready-made' ? way.files : []));
+  return (['arm64', 'x86_64'] as const)
+    .filter((each) => files.some((file) => file.for.includes(each)))
+    .map((each): Look => {
+      const [check, about] = ['works.untried', MAC[each]] as const;
+      const was = last?.checks.some((one) => one.check === 'works.loads' && isOf([each], one));
+      if (runs.includes(each) || was) return { check, about, saw: 'right' };
+      return { check, about, saw: 'wrong', found: 'nobody has tried it on one' };
+    });
+}
 /** GitHub, when nobody is asked. */
 const NOBODY = {
   project: async () => {
@@ -301,6 +391,8 @@ function notDue(manifest: KlangPackage, last: Report | null, looks: readonly Loo
       !seen.has(thing(each)) &&
       !each.check.startsWith('form.') &&
       (each.about === null ||
+        // Of the very same package: whoever calls knows.
+        levelOnMac(each.check) !== null ||
         (each.check === 'tag.moved'
           ? each.about.endsWith(` ${manifest.release?.tag}`)
           : whole.includes(JSON.stringify(each.about)))),

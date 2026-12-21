@@ -11,16 +11,41 @@ export const CHECKS = {
   'link.moved': 'notes',
   'link.hollow': 'warns',
   'repository.archived': 'warns',
+  'id.lost': 'warns',
+  'signer.changed': 'warns',
   'file.gone': 'stops',
   'file.changed': 'stops',
   'tag.moved': 'stops',
   'release.newer': 'notes',
+  'bundle.missing': 'stops',
+  'bundle.unsafe': 'stops',
+  'bundle.signature': 'stops',
+  'bundle.platform': 'stops',
+  'bundle.measured': 'stops',
+  'bundle.more': 'notes',
+  'id.wrong': 'stops',
+  'works.loads': 'stops',
+  'works.sounds': 'stops',
+  'works.silent': 'warns',
+  'works.keeps': 'warns',
+  'works.state': 'warns',
+  'works.controls': 'warns',
+  'works.channels': 'warns',
+  'works.delay': 'notes',
+  'works.same-sound': 'notes',
+  'works.untried': 'warns',
   'rights.licence': 'stops',
   'rights.agreement': 'stops',
   'rights.hosting': 'stops',
   'rights.credit': 'warns',
 } as const satisfies Record<string, Outcome>;
 export type Check = keyof typeof CHECKS;
+/**
+ * What takes a Mac: opening a maker's files (4), and running what is in them (5). What it found stays true of a package
+ * for as long as that is the same.
+ */
+export const levelOnMac = (check: string): 4 | 5 | null =>
+  check.startsWith('bundle.') ? 4 : check.startsWith('works.') || check === 'id.wrong' ? 5 : null;
 /** What a person may take as it is: a warning, and a licence only where GitHub can't tell which it is. */
 export const canAccept = (check: string): boolean =>
   check === 'rights.licence' ||

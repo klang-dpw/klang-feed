@@ -19,6 +19,7 @@ import {
   storedAt,
 } from '@klang-feed/feed/write';
 import { again } from './approve.ts';
+import { bring } from './bring.ts';
 import { BY_VALIDATION } from './documents.ts';
 import { type Approval, type FeedFolder, Wrong } from './folder.ts';
 import { type Made, picturesOf } from './made.ts';
@@ -26,7 +27,7 @@ import { policyOf, signedSoFar } from './offer.ts';
 import { begunBy, unknownIn } from './pauses.ts';
 import type { Reports } from './validate/index.ts';
 import { pausesOf } from './validate/report.ts';
-import { reason, type Web } from './validate/web.ts';
+import type { Web } from './validate/web.ts';
 
 const streamOf = (bytes: Uint8Array<ArrayBuffer>) => async () => new Blob([bytes]).stream();
 
@@ -123,7 +124,10 @@ export async function publishTo(
         // What is out was compared when it went out, and lies there whole: it is only renewed.
         ...(same
           ? await stored(o.source, approval, signal)
-          : await remade(folder, approval, (each) => fileOf(folder, each, { web: o.web, work }))),
+          : await remade(folder, approval, async (each) => {
+              const path = await bring(folder, each, { web: o.web, work });
+              return Readable.toWeb(createReadStream(path)) as ReadableStream<Uint8Array>;
+            })),
       },
       ...{ store: o.store, source: o.source, online: o.online, signal },
       status: {
@@ -193,25 +197,6 @@ function filesOf(made: Made, opened: Open) {
     return [path, { sha256, open }] as const;
   });
 }
-/** A file the feed serves: out of its folder, or from where it is. The store compares its digest. */
-async function fileOf(
-  folder: FeedFolder,
-  { sha256, bytes, archive, from }: Served,
-  { web, work }: { readonly web: Web | null; readonly work: string },
-): Promise<ReadableStream<Uint8Array>> {
-  const path = folder.fileAt(sha256, archive);
-  if (await stat(path).catch(() => null))
-    return Readable.toWeb(createReadStream(path)) as ReadableStream<Uint8Array>;
-  if (!from || !web)
-    throw new Wrong(`The feed is to serve ${sha256}.${archive}, and files/ hasn’t it.`);
-  const into = join(work, sha256);
-  // As validation asks: never on the publisher's own network, and no byte more than was approved.
-  await web.digest(from, bytes, into).catch((error: unknown) => {
-    throw new Wrong(`${from} can’t be had: ${reason(error)}`);
-  });
-  return Readable.toWeb(createReadStream(into)) as ReadableStream<Uint8Array>;
-}
-
 /** The documents of the approval that is out, from the store. Its plugins' files are there already. */
 async function stored(
   source: FeedSource,

@@ -273,7 +273,8 @@ export class FeedFolder {
         const targets = roles.get('targets');
         if (!targets || bodyOf(targets).version !== number)
           throw new Wrong(`feed/approvals/${number} holds no approval ${number}.`);
-        const policy = await bytesAt(join(at, 'policy.json'));
+        const policy = await orNull(bytesAt(join(at, 'policy.json')));
+        if (!policy) throw new Wrong(`feed/approvals/${number} has no policy.json.`);
         const { targets: named } = bodyOf(targets) as unknown as {
           targets: Record<string, { hashes: { sha256: string } }>;
         };
@@ -350,6 +351,8 @@ export class FeedFolder {
     const digests = all.map(digestOf);
     return new Map(digests.map((digest, index) => [digest, names[index] as string]));
   }
+  /** The names of the publishers' folders. */
+  publishers = (): Promise<string[]> => foldersIn(join(this.path, 'publishers'));
   /** Who answers for a publisher's packages; null: nobody says. */
   publisher = (name: string): Promise<Publisher | null> =>
     this.#json(`publishers/${name}/publisher.json`, publisher);

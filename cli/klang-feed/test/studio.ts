@@ -8,8 +8,10 @@ import { makeKey, pemSigner } from '@klang-feed/feed/write';
 import { type KlangPackage, writeManifest, writePackage } from '@klang-feed/package';
 import { digestOf, ONE, PICTURE } from '../../../packages/package/test/examples.ts';
 import { add } from '../src/add.ts';
-import { prepare, type Source, sign } from '../src/approve.ts';
+import { prepare, sign } from '../src/approve.ts';
+import type { Source } from '../src/commit.ts';
 import { FeedFolder } from '../src/folder.ts';
+import { writePages } from '../src/open.ts';
 import { folderPlace, publishTo } from '../src/publish.ts';
 import { firstRoot } from '../src/roots.ts';
 
@@ -95,4 +97,35 @@ export class Studio {
       feed: openFeed({ root, source, trust, clock: () => this.at, floor: null, built: null }),
     };
   }
+}
+
+/** A maker with a folder of its own, in a feed that others send packages to. */
+export const WHO = {
+  ...{ format: 'klang-publisher/1', name: 'Example Audio', curates: false, website: null },
+  ...{ accounts: ['acme-dev'], teams: ['ABCDE12345'], domain: null, contact: null },
+} as const;
+export const PUBLISHER = 'publishers/acme/publisher.json';
+export const at = (studio: Studio, path: string) => join(studio.folder.path, path);
+export const change = (path: string, by: (text: string) => string) =>
+  writeFileSync(path, by(readFileSync(path, 'utf8')));
+
+/** Adds a revision as somebody proposes it: its file lies at an address, and not in the folder. */
+export async function propose(studio: Studio, id: string, revision: number): Promise<void> {
+  await studio.add(id, revision);
+  const folder = studio.folder.folderOf(id, revision);
+  change(join(folder, 'hosted.json'), (text) =>
+    text.replace('"from": null', '"from": "https://acme.example/gate.zip"'),
+  );
+}
+/** A feed others send packages to, with one of Acme's. */
+export async function opened(): Promise<Studio> {
+  const studio = new Studio();
+  await studio.begin();
+  change(at(studio, 'feed/feed.json'), (text) =>
+    JSON.stringify({ ...JSON.parse(text), open: true, reserved: ['official'] }),
+  );
+  await propose(studio, 'acme/gate', 1);
+  writeFileSync(at(studio, PUBLISHER), JSON.stringify(WHO));
+  await writePages(studio.folder);
+  return studio;
 }

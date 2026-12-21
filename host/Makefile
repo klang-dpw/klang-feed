@@ -18,7 +18,14 @@ $(FIXTURE)/Contents/MacOS/Fixture: test/fixture/fixture.c test/fixture/Info.plis
 	cp test/fixture/Info.plist $(FIXTURE)/Contents/Info.plist
 	clang -std=c11 -O1 -Wall -Wextra -Werror $(addprefix -arch ,$(ARCHS)) -bundle -isystem vendor/clap/include $< -o $@.$$$$ \
 	  && mv $@.$$$$ $@
-all: $(OUT)/klang-test-host $(FIXTURE)/Contents/MacOS/Fixture
+# And the version after it.
+NEXT := $(OUT)/next/Fixture.clap
+$(NEXT)/Contents/MacOS/Fixture: test/fixture/fixture.c test/fixture/Info.plist Makefile
+	@mkdir -p $(dir $@)
+	cp test/fixture/Info.plist $(NEXT)/Contents/Info.plist
+	clang -std=c11 -O1 -Wall -Wextra -Werror -DNEXT $(addprefix -arch ,$(ARCHS)) -bundle -isystem vendor/clap/include $< -o $@.$$$$ \
+	  && mv $@.$$$$ $@
+all: $(OUT)/klang-test-host $(FIXTURE)/Contents/MacOS/Fixture $(NEXT)/Contents/MacOS/Fixture
 
 clean:
 	rm -rf $(OUT)

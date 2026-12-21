@@ -23,7 +23,7 @@ const MARKED =
 const factsOf = ({ format: _, id: _id, revision: _revision, ...says }: KlangPackage) => facts(says);
 
 /** Everything a package's manifest says, or what it says otherwise than the one before. */
-function against(one: Made, before: Made | null): string[] {
+export function saysOtherwise(one: Made, before: Made | null): string[] {
   const lines: string[] = [];
   const says = factsOf(one.manifest);
   const said = before && factsOf(before.manifest);
@@ -85,7 +85,7 @@ export function changesOf(
       );
       if (old && !out && !previous)
         lines.push('  ! the revision before isn’t in the folder any more, so all of it is shown');
-      lines.push(...against(one, previous));
+      lines.push(...saysOtherwise(one, previous));
       previous = one;
     }
     for (const [what, a, b] of [

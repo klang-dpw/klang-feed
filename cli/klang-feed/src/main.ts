@@ -1,4 +1,5 @@
 /** The command line of a feed: each command is an owner's verb, with its answer in lines. */
+import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { FeedProblem, feedId, folderSource, httpsSource } from '@klang-feed/feed';
@@ -13,11 +14,14 @@ import {
 import { PackageProblem } from '@klang-feed/package';
 import { ContentsProblem } from '@klang-feed/verify';
 import { add } from './add.ts';
-import { prepare, sign, sourceOf } from './approve.ts';
+import { prepare, sign } from './approve.ts';
 import { rootChanges } from './changes.ts';
+import { check } from './check.ts';
+import { sourceOf } from './commit.ts';
 import { decide } from './decide.ts';
-import { doubtsOf, servedWrongly } from './doubt.ts';
+import { doubtsOf } from './doubt.ts';
 import { FeedFolder, Wrong } from './folder.ts';
+import { gate } from './gate.ts';
 import { testHost } from './host.ts';
 import {
   ask,
@@ -43,6 +47,7 @@ import { firstRoot, newKey, nextRoot, type Signing, signRoot } from './roots.ts'
 import { brake, Reports, validate } from './validate/index.ts';
 import { isWrong, TOOL, toldOf } from './validate/report.ts';
 import { createWeb } from './validate/web.ts';
+import { commentOf, cut, passes, verdict } from './verdict.ts';
 
 const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes a feed of plugins
 
@@ -57,6 +62,8 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
   klang-feed check                        whether everything in the feed is well made; works offline
   klang-feed pages [<id>…]                a page for each plugin, and the list of them, for people to browse
   klang-feed validate [<id>…]             asks the web too: links, files, newer releases, licences
+             [--open]                     opens the plugins' files too, and compares what is in them. Runs nothing of them
+             [--try]                      runs them besides, as you: only on a Mac you can throw away, or of makers you trust
              [--news]                     says only what is new since the last time
              GITHUB_TOKEN=…               asks GitHub as you, which answers many more questions an hour
   klang-feed pause <id> <revision> --why <reason> [--from <maker|feed|package|source>]
@@ -71,6 +78,10 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
   klang-feed status --at <folder or https address>        what is published, and what waits
              [--identity <identity>]      from anywhere else than the feed's own folder
   klang-feed recover --from <folder or https address>     an old copy of this folder, up to what is published
+  klang-feed gate --base <commit> --head <commit> --author <name>   whether a proposal to an open feed may be merged
+             [--open] [--try]             with its files opened, and run, as “validate” does
+             [--to <file>]                what was found, for “klang-feed comment”
+  klang-feed comment <file>…              what one or more of those say, in one comment. Ends with 1 where it may not
   klang-feed root next [--key <file>]     the next root: once a year. Shows it, and asks, as “root sign” does
              [--new <approval|online>]    with a new key, made and kept here
              [--approval <public key>] [--online <public key>]   with a key of yours
@@ -104,7 +115,16 @@ const parse = () =>
       ...{ why: { type: 'string' }, key: { type: 'string' }, yes: { type: 'boolean' } },
       ...{ unchecked: { type: 'boolean' }, to: { type: 'string' }, at: { type: 'string' } },
       ...{ approval: { type: 'string' }, online: { type: 'string' }, reports: { type: 'string' } },
-      ...{ new: { type: 'string' }, news: { type: 'boolean' }, repair: { type: 'boolean' } },
+      ...{
+        new: { type: 'string' },
+        news: { type: 'boolean' },
+        open: { type: 'boolean' },
+        base: { type: 'string' },
+        head: { type: 'string' },
+        author: { type: 'string' },
+        try: { type: 'boolean' },
+        repair: { type: 'boolean' },
+      },
       ...{ identity: { type: 'string' }, 'not-withdrawn': { type: 'string', multiple: true } },
       ...{ root: { type: 'string', multiple: true }, threshold: { type: 'string' } },
       ...{ help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' } },
@@ -113,6 +133,7 @@ const parse = () =>
 /** How many words come after a command; one that isn't here takes as many as there are. */
 const WORDS: Readonly<Record<string, number>> = {
   ...{ init: 0, new: 1, check: 0, approve: 0, publish: 0, status: 0, recover: 0, root: 1 },
+  gate: 0,
   ...{ pause: 2, resume: 2, withdraw: 2 },
 };
 /** What was typed. What nothing takes is said, as it would be left out without a word. */
@@ -228,29 +249,10 @@ function thresholdOf(keys: number, otherwise: number): number {
 }
 
 /** What stops, or only warns, of every package's form. */
-async function check(): Promise<number> {
-  const { reports: all } = await validate({
-    ...{ folder, web: null, now: new Date(), offered: await offered() },
-    reports: null,
-  });
-  const wrong = all.flatMap((each) =>
-    (['stops', 'warns'] as const).flatMap((outcome) =>
-      toldOf(each.checks.filter((one) => isWrong(one) && one.outcome === outcome)).map((line) => ({
-        ...{ stops: outcome === 'stops', line: `${each.package}: ${line}` },
-      })),
-    ),
-  );
-  for (const line of await wrongInOpen(folder)) wrong.push({ stops: true, line });
-  // An approval would find these as well: revisions that were changed, or don't rise.
-  if ((await folder.hasRoot()) && !wrong.some(({ stops }) => stops)) {
-    const { offer } = await prepare(folder, { at: Date.now(), source: null });
-    for (const made of offer.unsigned)
-      for (const each of await servedWrongly(folder, made, null))
-        wrong.push({ stops: true, line: `${made.id} ${made.revision}: ${each}` });
-  }
+async function checked(): Promise<number> {
+  const { packages, wrong } = await check(folder, await offered());
   for (const { line } of wrong) say(line);
-  const ids = new Set(all.map((each) => each.package));
-  say(`${many(ids.size, 'package')}, ${many(wrong.length, 'finding')}.`);
+  say(`${many(packages, 'package')}, ${many(wrong.length, 'finding')}.`);
   return wrong.some(({ stops }) => stops) ? WRONG : RIGHT;
 }
 
@@ -390,8 +392,39 @@ async function run(): Promise<number> {
       );
       return RIGHT;
     }
+    case 'gate': {
+      const found = cut(
+        await gate(
+          folder,
+          {
+            base: needs(values.base, 'where it began: --base <commit>'),
+            head: needs(values.head, 'what is proposed: --head <commit>'),
+            author: needs(values.author, 'who proposes it, on GitHub: --author <name>'),
+          },
+          {
+            ...{ web: values.unchecked ? null : createWeb(), now: new Date() },
+            ...{ token: process.env.GITHUB_TOKEN, open: values.open },
+            host: values.try ? await testHost() : undefined,
+          },
+        ),
+      );
+      if (values.to) await writeFile(resolve(values.to), `${JSON.stringify(found, null, 2)}\n`);
+      else process.stdout.write(commentOf([found]));
+      return passes([found]) ? RIGHT : WRONG;
+    }
+    case 'comment': {
+      if (!rest.length) needs(undefined, 'which file “klang-feed gate --to” wrote');
+      const all = await Promise.all(
+        rest.map(async (path) => verdict.parse(JSON.parse(await readFile(resolve(path), 'utf8')))),
+      );
+      // One of another commit speaks of what isn't proposed any more.
+      if (new Set(all.map(({ base, head }) => `${base} ${head}`)).size > 1)
+        throw new Wrong('These speak of different proposals.');
+      process.stdout.write(commentOf(all));
+      return passes(all) ? RIGHT : WRONG;
+    }
     case 'check':
-      return check();
+      return checked();
     case 'validate': {
       const {
         reports: all,
@@ -400,6 +433,8 @@ async function run(): Promise<number> {
       } = await validate({
         ...{ folder, reports, web: createWeb(), now: new Date(), offered: await offered() },
         ...{ ids: rest.length ? rest : undefined, token: process.env.GITHUB_TOKEN },
+        open: values.open,
+        host: values.try ? await testHost() : undefined,
         ...(values.news ? { tell: (lines) => lines.forEach(say) } : {}),
       });
       const [wrong, unsure] = [new Set<string>(), new Set<string>()];
