@@ -40,6 +40,7 @@ test('a Mac is checked against the disk, the feed and the maker’s own files', 
       plugins: {},
     },
     of: [digestOf(readFileSync(studio.zip('acme/gate 1')))],
+    named: [digest, digestOf(readFileSync(studio.zip('acme/gate 1')))],
     ...{ signing: [], installedAt: '2027-01-10T08:00:00Z' },
     items: [{ root: 'plugins', place: `VST3/${BUNDLE}`, sha256: await bundleDigest(at) }],
   };
@@ -119,6 +120,21 @@ test('a Mac is checked against the disk, the feed and the maker’s own files', 
   const paused = await check();
   assert.deepStrictEqual([paused.wrong, paused.unchecked], [[], []]);
   assert.deepStrictEqual(paused.paused, ['Its feed has paused it for now, and says: It crashes']);
+  // One file of it is enough: by what the receipt keeps, as once the feed has another revision there; and by the
+  // package's own word, where the receipt keeps nothing.
+  const [file = ''] = receipt.of;
+  const harm = { id: 'acme/gate', revision: 1, say: 'Harm', at: '2027-01-10T08:00:00Z' };
+  await studio.folder.decide((was) => ({
+    ...was,
+    withdrawn: [{ ...harm, sha256: file }],
+  }));
+  await studio.publish();
+  const unlike = { ...receipt.from, revision: 2, digest: 'a'.repeat(64) };
+  for (const kept of [
+    { ...receipt, from: unlike, of: [], named: [file] },
+    { ...receipt, of: [], named: [] },
+  ])
+    assert.match((await check(kept)).wrong.join(), /withdrawn.*Its feed says: Harm/);
   await decide(studio.folder, 'withdraw', ['acme/gate', '1'], { why: 'Harm' });
   await studio.publish();
   assert.match((await check()).wrong.join(), /withdrawn.*Its feed says: Harm/);

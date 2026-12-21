@@ -83,7 +83,14 @@ export async function checkFeed(receipt: Receipt, view: View): Promise<InFeed> {
   const { packages } = await view.policy();
   const current = view.status !== null;
   const info = await view.lookup(packagePath(id, revision));
-  if (await view.isWithdrawn([digest, ...(info ? [info.sha256] : []), ...receipt.of]))
+  if (
+    await view.isWithdrawn([
+      digest,
+      ...(info ? [info.sha256] : []),
+      ...receipt.of,
+      ...receipt.named,
+    ])
+  )
     return { state: 'withdrawn', current };
   const says = (info?.custom.klang ?? {}) as { manifest?: unknown };
   const entry = Object.hasOwn(packages, id) ? packages[id] : undefined;

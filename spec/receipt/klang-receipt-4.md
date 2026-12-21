@@ -18,6 +18,7 @@ in the folder it is given. Versions 1 to 3 were never published. A reader refuse
             "digest": "<package digest>", "signedBy": null },
   "name": "Example Gate", "maker": "Example Audio", "version": "1.2.0",
   "of": ["<digest of each file it was placed from>"],
+  "named": ["<every digest a feed withdraws this revision by>"],
   "components": [{ "format": "VST3", "nativeId": "abcdef019182faeb54696c7267743132" }],
   "plugins": { "VST3:abcdef019182faeb54696c7267743132": "Example Gate" },
   "signing": [{ "bundle": "Example Gate.vst3", "level": "notarized", "sealed": true, "team": "ABCDE12345", "name": null }],
@@ -36,6 +37,7 @@ in the folder it is given. Versions 1 to 3 were never published. A reader refuse
 | `from.signedBy` | The team of the maker's signature on the package (`klang-signature/1`), or null |
 | `name`, `maker`, `version` | As the package said, to show |
 | `of` | The digests of the files the items were taken from |
+| `named` | Every digest whose withdrawal takes this revision away ([klang-feed/1 §5.6](../feed/klang-feed-1.md), step 7): the package's, its file's, and those of every file and source it names, for any Mac. A later feed withdraws a file without saying of which revision it was, so a receipt has to |
 | `components` | What a host knows the plugin by: `{ format, nativeId }`, the native ID written as the package writes it |
 | `plugins` | Which of the package's plugins each component is, by `<format>:<nativeId>` |
 | `signing` | How each bundle's code was found signed on this Mac; `name` is whose Developer ID it is, where the installer looked |
@@ -122,7 +124,7 @@ A verifier (this repository's is `klang-verify`) reads the receipts, and for eac
 1. computes again the digest of every item where it lies, and reports any that differ or are gone;
 2. reads the feed named in `from.feed` (as a conforming reader of [klang-feed/1](../feed/klang-feed-1.md)) and finds
    the package `from.id` at `from.revision` with digest `from.digest`, among the offered or earlier revisions, and
-   whether it or any file in `of` is withdrawn;
+   whether it, or any digest in `of` or `named` or that the package itself names, is withdrawn;
 3. fetches the files the package names (checked by digest), takes their contents as §3 says, and checks that each
    item's digest is one the package's files give for that place. A bundle built from source gives no digest anyone else
    can make: it is reported as `built here`, and its digest is checked by step 1 alone.

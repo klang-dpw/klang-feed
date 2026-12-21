@@ -161,14 +161,15 @@ async function one(
   if (!view.status)
     unchecked.push(`Whether it was withdrawn since can’t be said: ${words(view.statusFault)}`);
   const inFeed = (await checkFeed(receipt, view)).state;
-  const all = [receipt.from.digest, ...receipt.of];
-  if (inFeed === 'withdrawn') {
+  const withdrawnBy = async (all: readonly string[]) => {
     const { withdrawn } = await view.policy();
     const why =
       view.status?.withdrawn.find(({ sha256 }) => all.includes(sha256))?.reason ??
       withdrawn.find(({ sha256 }) => all.includes(sha256))?.say;
     wrong.push(`It was withdrawn: remove it, or update it.${why ? ` Its feed says: ${why}` : ''}`);
-  }
+  };
+  if (inFeed === 'withdrawn')
+    await withdrawnBy([receipt.from.digest, ...receipt.of, ...receipt.named]);
   // Nothing is known to be wrong with it, and somebody is looking into it: that is for whoever has it to know.
   // What was paused first, and then withdrawn, isn't being looked into any more.
   const its =
@@ -189,8 +190,10 @@ async function one(
   try {
     const file = join(work, 'plugin.klang-package');
     await view.fetchToLookInto(packagePath(id, revision), file);
-    const { manifest } = await withPackage(file, async (opened) => opened);
-    // What it is called is the package's to say: a receipt is anybody's file.
+    const { manifest, named } = await withPackage(file, async (opened) => opened);
+    // What it is called, and which files it names, is the package's to say: a receipt is anybody's file.
+    if (inFeed !== 'withdrawn' && (await view.isWithdrawn(named.digests)))
+      await withdrawnBy(named.digests);
     const { name, maker } = manifest.product;
     const version = manifest.release?.version ?? '';
     for (const [what, is, says] of [

@@ -27,6 +27,8 @@ export const receiptSchema = z.object({
   maker: z.string(),
   version: z.string(),
   of: z.array(digest),
+  /** What takes this revision away once a feed withdraws it, files of other Macs too (klang-feed/1 §5.6, step 7). */
+  named: z.array(digest),
   components: z.array(z.object({ format: z.string(), nativeId: z.string() })),
   plugins: z.record(z.string(), z.string()),
   signing: z.array(

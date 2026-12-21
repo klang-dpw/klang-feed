@@ -9,6 +9,7 @@
     "maker",
     "version",
     "of",
+    "named",
     "components",
     "plugins",
     "signing",
@@ -74,6 +75,13 @@
       "type": "string"
     },
     "of": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      }
+    },
+    "named": {
       "type": "array",
       "items": {
         "type": "string",

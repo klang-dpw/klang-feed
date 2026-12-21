@@ -74,7 +74,14 @@ export interface Allowed {
   readonly manifest: KlangPackage;
   readonly way: KlangPackage['install'][number];
   readonly files: readonly (ReadyMade['files'][number] & { readonly at: string | null })[];
+  readonly named: Named;
 }
+/**
+ * Every digest that takes this revision with it once it is withdrawn (§5.6, step 7): its manifest's, its package file's,
+ * and those of all files and sources it names, for whichever Mac. An installer keeps them with what it placed, as a later
+ * feed doesn't say which revision a withdrawn file was of.
+ */
+type Named = readonly string[];
 /** A package the feed offers, to show. */
 export interface Offered {
   readonly digest: string;
@@ -90,8 +97,7 @@ export interface Offered {
   }[];
   readonly paused: Status['paused'];
   readonly unfit: Status['unfit'];
-  /** Which of its files, of any way, were withdrawn: one is enough, and it installs nowhere (§5.6). */
-  readonly withdrawn: readonly string[];
+  readonly named: Named;
 }
 
 /** What a feed says after one refresh. Good only inside the `read` that gave it. */
@@ -280,14 +286,13 @@ async function refreshed(
     return Object.hasOwn(packages, plugin) ? packages[plugin] : undefined;
   };
   /** Of the policy, and of every status since this approval (§5.6). */
-  const withdrawnOf = async (digests: readonly string[]) => {
+  const isWithdrawn = async (digests: readonly string[]) => {
     const all = new Set([
       ...(await policy()).withdrawn.map((each) => each.sha256),
       ...memory.remembered.withdrawn,
     ]);
-    return digests.filter((digest) => all.has(digest));
+    return digests.some((digest) => all.has(digest));
   };
-  const isWithdrawn = async (digests: readonly string[]) => (await withdrawnOf(digests)).length > 0;
   const lookup = async (path: string): Promise<TargetInfo | null> => {
     const form = pluginPath(path);
     if (!form) return null;
@@ -346,8 +351,8 @@ async function refreshed(
         const said = await readable(manifest);
         if (!said) continue;
         const info = await lookup(packagePath(manifest.id, manifest.revision));
-        if (custom(info)?.manifest !== digest || manifest.revision < entry.floor) continue;
-        if (await isWithdrawn([digest, info?.sha256 ?? ''])) continue;
+        if (!info || custom(info)?.manifest !== digest || manifest.revision < entry.floor) continue;
+        if (await isWithdrawn([digest, info.sha256])) continue;
         const its = (each: { id: string; revision: number }) =>
           each.id === manifest.id && each.revision === manifest.revision;
         offered.push({
@@ -355,7 +360,7 @@ async function refreshed(
           byItself: entry.byItself.filter(({ revision }) => revision === manifest.revision),
           paused: status.said?.paused.filter(its) ?? [],
           unfit: status.said?.unfit.filter(its) ?? [],
-          withdrawn: await withdrawnOf(said.named.digests),
+          named: namedBy(digest, info, said),
         });
       }
       return offered.sort((a, b) => (a.manifest.id < b.manifest.id ? -1 : 1));
@@ -392,14 +397,14 @@ async function refreshed(
         )
           throw new FeedProblem('disagrees', `${what} names itself otherwise.`);
         // One harmful file withdraws the whole revision, whichever way would be used.
-        if (await isWithdrawn([info.sha256, own.digest, ...own.named.digests]))
-          throw new FeedProblem('withdrawn', `${what} was withdrawn.`);
+        const named = namedBy(own.digest, info, own);
+        if (await isWithdrawn(named)) throw new FeedProblem('withdrawn', `${what} was withdrawn.`);
         const from = await wayFrom(own, place, processor, async ({ sha256: digest, archive }) => {
           const at = filePath(plugin, digest, archive);
           return (await lookup(at)) && at;
         });
         if (!from) throw new FeedProblem('no-way', `${what} can’t be had from there.`);
-        return { package: file, digest: own.digest, manifest: own.manifest, ...from };
+        return { package: file, digest: own.digest, manifest: own.manifest, named, ...from };
       }).catch((error: unknown) => {
         if (!(error instanceof PackageProblem)) throw error;
         throw new FeedProblem('disagrees', `The package of ${what} doesn’t open.`, {
@@ -463,6 +468,12 @@ async function wayFrom(
   }
   return null;
 }
+
+const namedBy = (
+  digest: string,
+  { sha256 }: TargetInfo,
+  { named }: Pick<OpenedPackage, 'named'>,
+): Named => [...new Set([digest, sha256, ...named.digests])];
 
 /** What a package's target says beside its digest (§3.2). */
 const custom = (info: TargetInfo | null) =>
