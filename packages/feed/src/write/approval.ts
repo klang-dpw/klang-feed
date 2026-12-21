@@ -55,6 +55,8 @@ export interface ApprovalPlan {
   readonly files: readonly PluginFile[];
   readonly source: { readonly repository: string; readonly commit: string } | null;
   readonly tool: { readonly name: string; readonly version: string };
+  /** Withdrawals by status that whoever approves says were wrong, digest by digest (§4). */
+  readonly notWithdrawn?: readonly string[];
 }
 export interface Composed {
   readonly version: number;
@@ -183,7 +185,10 @@ export function composeApproval(plan: ApprovalPlan): Composed {
           { name: 'plugins', ...holds(approval), terminating: true, paths: PLUGIN_PATHS },
         ],
       },
-      'x-klang': { feed: FEED, source: plan.source, tool: plan.tool },
+      'x-klang': {
+        ...{ feed: FEED, source: plan.source, tool: plan.tool },
+        ...(plan.notWithdrawn?.length ? { notWithdrawn: plan.notWithdrawn } : {}),
+      },
     }),
   );
   return { version, roles, documents };

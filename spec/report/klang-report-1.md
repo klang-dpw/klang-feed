@@ -38,7 +38,7 @@ A finding:
 | `expected`, `found` | What the package states and what was found, as short plain text; null where there is nothing to say |
 | `since` | Since when the outcome has been what it is, or null |
 | `at`, `tries` | When it was last tried, and how many times in a row it was found wrong: 0 where it wasn't, or nobody could say |
-| `accepted` | A person accepted this warning: `{ "by": plain, "why": plain, "until": day }`, or null. Only `warns` can be accepted |
+| `accepted` | A person accepted this warning: `{ "by": plain, "why": plain, "until": day }`, or null. Only a warning can be accepted: `warns`, or a `not-run` that was found wrong and would warn once it is sure |
 
 A report or a finding MAY have further members, such as what a tool remembers for its next run. A reader ignores those
 it doesn't know. A finding that is `not-run` with `tries` above 0 was found wrong, and not yet often enough to be sure.

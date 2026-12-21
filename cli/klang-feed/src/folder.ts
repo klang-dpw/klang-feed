@@ -12,18 +12,19 @@ import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import {
   copyFile,
+  lstat,
   mkdir,
   open,
   readdir,
-  readFile,
   rename,
   rm,
   stat,
   writeFile,
 } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { ID } from '@klang-feed/feed';
-import { bodyOf } from '@klang-feed/feed/write';
+import { areRoots, bodyOf } from '@klang-feed/feed/write';
+import { wrongWith } from '@klang-feed/package';
 import type * as z from 'zod/mini';
 import {
   type Decisions,
@@ -57,7 +58,22 @@ const orNull = <T>(work: Promise<T>): Promise<T | null> =>
     if (missing(error)) return null;
     throw error;
   });
-const bytesAt = async (path: string) => new Uint8Array(await readFile(path));
+/** A file of the folder's own. A link would have the approval sign what nobody sees in it. */
+async function bytesAt(path: string): Promise<Uint8Array<ArrayBuffer>> {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(
+    (error: NodeJS.ErrnoException) => {
+      throw error.code === 'ELOOP'
+        ? new Wrong(`${path} is a link, and no file of the feed’s.`)
+        : error;
+    },
+  );
+  try {
+    return new Uint8Array(await file.readFile());
+  } finally {
+    await file.close();
+  }
+}
+const textAt = async (path: string) => new TextDecoder().decode(await bytesAt(path));
 /** Folders and files a person sees, and none that a Mac or an editor left. */
 const namesIn = async (folder: string) =>
   ((await orNull(readdir(folder))) ?? []).filter((name) => !name.startsWith('.')).sort();
@@ -81,6 +97,27 @@ export async function place(path: string, bytes: string | Uint8Array): Promise<v
   }
 }
 
+function parsed(path: string, text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new Wrong(`${path} is not JSON: ${(error as Error).message}`);
+  }
+}
+/** A document as its schema has it, or in a line what is wrong with it. */
+function held<T extends z.ZodMiniType>(schema: T, value: unknown, path: string): z.infer<T> {
+  const read = schema.safeParse(value);
+  if (!read.success) throw new Wrong(`${path}: ${wrongWith(read.error)}.`);
+  return read.data;
+}
+/** What the manifest in a folder says, as JSON and no more. */
+export async function manifestAt(folder: string): Promise<unknown> {
+  const path = join(folder, 'manifest.json');
+  const text = await orNull(textAt(path));
+  if (text === null) throw new Wrong(`${folder} has no manifest.json.`);
+  return parsed(path, text);
+}
+
 export class FeedFolder {
   readonly path: string;
   constructor(path: string) {
@@ -88,20 +125,9 @@ export class FeedFolder {
   }
 
   async #json<T extends z.ZodMiniType>(path: string, schema: T): Promise<z.infer<T> | null> {
-    const text = await orNull(readFile(join(this.path, path), 'utf8'));
+    const text = await orNull(textAt(join(this.path, path)));
     if (text === null) return null;
-    let value: unknown;
-    try {
-      value = JSON.parse(text);
-    } catch (error) {
-      throw new Wrong(`${path} is not JSON: ${(error as Error).message}`);
-    }
-    const read = schema.safeParse(value);
-    if (read.success) return read.data;
-    const [first] = read.error.issues;
-    throw new Wrong(
-      `${path}: ${[first?.path.join('.'), first?.message].filter(Boolean).join(': ')}`,
-    );
+    return held(schema, parsed(path, text), path);
   }
 
   // What the feed is.
@@ -111,10 +137,15 @@ export class FeedFolder {
     if (!read) throw new Wrong(`${this.path} is no feed’s folder. “klang-feed init” makes one.`);
     return read;
   }
-  /** Begins a feed. Never over one that is there: its keys would open nothing any more. */
-  async begin(o: Settings, root: Uint8Array): Promise<void> {
+  /** Whether a feed can begin here, and as this: asked before a key is made for it. */
+  async mayBegin(o: Settings): Promise<void> {
+    held(settings, o, 'feed/feed.json');
     if (await orNull(stat(join(this.path, 'feed'))))
       throw new Wrong(`${this.path} is a feed’s folder already.`);
+  }
+  /** Begins a feed. Never over one that is there: its keys would open nothing any more. */
+  async begin(o: Settings, root: Uint8Array): Promise<void> {
+    await this.mayBegin(o);
     await this.addRoot(root);
     await place(join(this.path, 'feed/decisions.json'), written(UNDECIDED));
     await place(join(this.path, 'feed/feed.json'), written(o));
@@ -126,7 +157,8 @@ export class FeedFolder {
     return (await this.#json('feed/decisions.json', decisions)) ?? UNDECIDED;
   }
   async decide(change: (was: Decisions) => Decisions): Promise<void> {
-    const next = decisions.parse(change(await this.decisions()));
+    const was = await this.decisions();
+    const next = held(decisions, { ...change(was), number: was.number + 1 }, 'feed/decisions.json');
     await place(join(this.path, 'feed/decisions.json'), written(next));
   }
 
@@ -142,7 +174,12 @@ export class FeedFolder {
     found.sort((a, b) => a - b);
     if (!found.length || found.some((number, index) => number !== index + 1))
       throw new Wrong('feed/root doesn’t hold every root from the first.');
-    return Promise.all(found.map((number) => bytesAt(join(folder, `${number}.root.json`))));
+    const roots = await Promise.all(
+      found.map((number) => bytesAt(join(folder, `${number}.root.json`))),
+    );
+    if (!areRoots(roots))
+      throw new Wrong('feed/root holds a root that the keys of the one before it didn’t sign.');
+    return roots;
   }
   addRoot = (root: Uint8Array): Promise<void> =>
     place(join(this.path, `feed/root/${bodyOf(root).version}.root.json`), root);
@@ -191,7 +228,7 @@ export class FeedFolder {
   async revisions(): Promise<Revision[]> {
     const top = join(this.path, 'publishers');
     const found: Revision[] = [];
-    for (const publisher of await namesIn(top))
+    for (const publisher of await foldersIn(top))
       for (const plugin of await foldersIn(join(top, publisher)))
         for (const name of await foldersIn(join(top, publisher, plugin))) {
           const id = `${publisher}/${plugin}`;
@@ -205,20 +242,22 @@ export class FeedFolder {
   folderOf = (id: string, revision: number): string =>
     join(this.path, 'publishers', id, String(revision));
 
-  manifestText = (of: Revision): Promise<string> =>
-    readFile(join(of.folder, 'manifest.json'), 'utf8').catch((error: unknown) => {
-      throw missing(error) ? new Wrong(`${of.id} ${of.revision} has no manifest.json.`) : error;
-    });
+  manifest = (of: Revision): Promise<unknown> => manifestAt(of.folder);
   /** Its pictures. Their names are for people. */
   async pictures(of: Revision): Promise<Uint8Array<ArrayBuffer>[]> {
     const folder = join(of.folder, 'media');
+    if ((await orNull(lstat(folder)))?.isSymbolicLink())
+      throw new Wrong(`${folder} is a link, and no folder of the feed’s.`);
     return Promise.all((await namesIn(folder)).map((name) => bytesAt(join(folder, name))));
   }
   async hosted(of: Revision): Promise<Hosted['files']> {
-    const path = join('publishers', of.id, String(of.revision), 'hosted.json');
+    const path = relative(this.path, join(of.folder, 'hosted.json'));
     return (await this.#json(path, hosted))?.files ?? [];
   }
-  /** Makes a revision's folder, whole. */
+  /**
+   * Makes a revision's folder, whole and only where `right` finds it so. One that was there is replaced: whoever calls
+   * knows that nobody approved it.
+   */
   async addRevision(
     id: string,
     revision: number,
@@ -226,10 +265,10 @@ export class FeedFolder {
       readonly manifest: unknown;
       readonly pictures: readonly { readonly name: string; readonly bytes: Uint8Array }[];
       readonly hosted: Hosted['files'];
+      readonly right: (of: Revision) => Promise<void>;
     },
-  ): Promise<string> {
+  ): Promise<Revision> {
     const into = this.folderOf(id, revision);
-    if (await orNull(stat(into))) throw new Wrong(`${id} has a revision ${revision} already.`);
     const part = `${dirname(into)}/.${randomUUID()}`;
     await mkdir(join(part, 'media'), { recursive: true });
     try {
@@ -240,11 +279,13 @@ export class FeedFolder {
           join(part, 'hosted.json'),
           written({ format: 'klang-hosted/1', files: o.hosted }),
         );
+      await o.right({ id, revision, folder: part });
+      await rm(into, { recursive: true, force: true });
       await rename(part, into);
     } finally {
       await rm(part, { recursive: true, force: true });
     }
-    return into;
+    return { id, revision, folder: into };
   }
   /** Where a file the feed serves lies, by its digest. */
   fileAt = (sha256: string, archive: string): string =>

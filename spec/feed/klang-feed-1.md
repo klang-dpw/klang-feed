@@ -128,7 +128,8 @@ files are reached only through `plugins`, and status only through `status`.
              "tool": { "name": "klang-feed", "version": "1.0.0" } }
 ```
 
-`source` MAY be null for a feed not made from a repository.
+`source` MAY be null for a feed not made from a repository. `notWithdrawn` MAY list digests that a status withdrew and
+that whoever approves says were withdrawn wrongly (§4).
 
 ### 3.2 · A plugin's files (signed by a bin)
 
@@ -176,7 +177,13 @@ shorter, is `digest`.
   and one not higher than the package's last.
 - **A withdrawal by status goes into the next approval's policy**, or it ends with that approval (§5.6). **A writer MUST
   refuse to publish an approval whose policy lacks a digest the current status withdraws**, unless the person approving
-  says, digest by digest, that the withdrawal was wrong.
+  says, digest by digest, that the withdrawal was wrong: `x-klang.notWithdrawn` of that approval's `targets`, so that
+  it is signed. While the approval stays the same, a writer MUST go on saying what the last status withdrew or called
+  unfit.
+- **What lies where a feed is published is anybody's word** until its signature holds: a writer goes on from its versions,
+  and from what its status says, only as far as the feed's own keys signed them. The `status` role MAY carry
+  `"x-klang": { "decisions": <n> }`, a count that grows with the feed's decisions, by which a writer finds that it works
+  from an old copy.
 - **An approval** signs `targets`, `bins/index.json`, and every bin whose content changed, each such bin at a version
   one higher than its last. **A writer MUST NOT sign a bin or `plugins` at a version it has signed before with other
   content**; it reads the last `bins/index.json` to know. A new approval key signs `plugins` and every bin again.
@@ -184,6 +191,9 @@ shorter, is `digest`.
   refuse a snapshot that drops a name they knew.
 - **A store commits metadata last and at once** ([FeedStore](../interfaces/README.md)): a reader sees the old feed or
   the new, never a mix.
+- **The versions of the online roles never fall for anyone.** A writer SHOULD give each the greater of one more than the
+  last it can see and the time in seconds since 1970, so that a feed published to a new, empty place goes on for the
+  Macs that read it before.
 - The online roles are renewed at least daily, with expiries of 7 days; `targets` at least every 6 months; `root`
   yearly.
 

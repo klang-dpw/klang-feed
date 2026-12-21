@@ -13,6 +13,7 @@ import {
 } from 'node:crypto';
 import json from '@tufjs/canonical-json';
 import { sha256 } from '../form.ts';
+import { NotWritten } from './problem.ts';
 
 /** A public key as TUF writes it, and the name TUF gives it. */
 export interface PublicKey {
@@ -33,11 +34,16 @@ export type KeyKind = 'p256' | 'ed25519';
 const kindOf = (key: KeyObject): KeyKind => {
   if (key.asymmetricKeyType === 'ed25519') return 'ed25519';
   if (key.asymmetricKeyDetails?.namedCurve === 'prime256v1') return 'p256';
-  throw new Error('A feed’s key is P-256 or Ed25519.');
+  throw new NotWritten('A feed’s key is P-256 or Ed25519.');
 };
 
 export function publicKeyOf(pem: string | KeyObject): PublicKey {
-  const object = typeof pem === 'string' ? createPublicKey(pem) : pem;
+  const given = typeof pem === 'string' ? createPublicKey(pem) : pem;
+  // Written the one way: another program may have spelled its whole curve out, which not every reader takes.
+  const object =
+    kindOf(given) === 'p256'
+      ? createPublicKey({ key: given.export({ format: 'jwk' }), format: 'jwk' })
+      : given;
   const key =
     kindOf(object) === 'p256'
       ? {
@@ -53,6 +59,25 @@ export function publicKeyOf(pem: string | KeyObject): PublicKey {
         };
   return { id: sha256(new TextEncoder().encode(json.canonicalize(key))), key };
 }
+
+/** Whether this key signed these bytes. */
+export function isSigned({ key }: PublicKey, bytes: Uint8Array, signature: string): boolean {
+  const ed25519 = key.keytype === 'ed25519';
+  try {
+    const object = ed25519
+      ? createPublicKey({
+          key: Buffer.concat([ED25519, Buffer.from(key.keyval.public, 'hex')]),
+          ...{ format: 'der', type: 'spki' },
+        })
+      : createPublicKey(key.keyval.public);
+    return verify(ed25519 ? null : 'sha256', bytes, object, Buffer.from(signature, 'hex'));
+  } catch {
+    // No key, or no signature, as this scheme writes one.
+    return false;
+  }
+}
+/** What stands before the 32 bytes of an Ed25519 key in its DER form (RFC 8410). */
+const ED25519 = Buffer.from('302a300506032b6570032100', 'hex');
 
 /** A key that lies in a file, or was typed: PKCS #8 in PEM, with a passphrase or without. */
 export function pemSigner(pem: string, passphrase?: string): Signer {

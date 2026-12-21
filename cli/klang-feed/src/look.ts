@@ -2,11 +2,35 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type FeedSource, openFeed, packagePath } from '@klang-feed/feed';
-import { bodyOf, memoryTrust } from '@klang-feed/feed/write';
+import {
+  type FeedSource,
+  filePath,
+  mediaPath,
+  openFeed,
+  type Policy,
+  packagePath,
+  type Status,
+  type View,
+} from '@klang-feed/feed';
+import { bodyOf, memoryTrust, publishedIn } from '@klang-feed/feed/write';
+import { withPackage } from '@klang-feed/package';
 import type { FeedFolder } from './folder.ts';
+import { digestsOf, make, servable } from './made.ts';
 
 const DAY = 86_400_000;
+/** The roles that end, and how many days before it is time to say so. */
+const ENDS = [
+  ...([
+    ['timestamp', 3],
+    ['snapshot', 3],
+    ['status', 3],
+  ] as const),
+  ...([
+    ['targets', 30],
+    ['plugins', 30],
+    ['root', 30],
+  ] as const),
+] as const;
 export interface Look {
   readonly name: string | null;
   readonly id: string;
@@ -14,79 +38,158 @@ export interface Look {
   readonly offered: readonly string[];
   /** What can't be had from somewhere now, and why. */
   readonly paused: readonly string[];
+  /** Approved, and withdrawn since. */
+  readonly withdrawn: readonly string[];
+  /** Until when what is out lasts: the day's word, the approval, and the root. */
+  readonly until: { readonly online: string; readonly approval: string; readonly root: string };
   /** What somebody has to do something about. */
   readonly problems: readonly string[];
   /** In the folder, and in no approval that is out. */
   readonly waiting: readonly string[];
+  /** Decided in the folder, and not published yet. */
+  readonly unpublished: readonly string[];
 }
 export async function look(o: {
   readonly root: Uint8Array;
   readonly source: FeedSource;
   readonly folder: FeedFolder | null;
   readonly now: number;
-  /** Fetches every package too, not only what is signed of it. */
+  /** Fetches everything a Mac could, not only what is signed of it. */
   readonly whole: boolean;
 }): Promise<Look> {
   const trust = memoryTrust();
   const feed = openFeed({ root: o.root, source: o.source, trust, clock: () => o.now });
   const work = await mkdtemp(join(tmpdir(), 'klang-feed-look-'));
   try {
+    const roots = (await o.folder?.roots()) ?? [o.root];
+    // What a Mac that never saw it finds is said first: this only tells why something is missing.
+    const out = await publishedIn(o.source, { roots, signal: AbortSignal.timeout(60_000) }).catch(
+      () => null,
+    );
     const seen = await feed.read(async (view) => {
       const problems: string[] = [];
-      const paused: string[] = [];
+      const [paused, withdrawn]: string[][] = [[], []];
       if (!view.status) problems.push(`Its status can’t be used: ${words(view.statusFault)}`);
       const offered = await view.offered();
-      const { packages } = await view.policy();
-      for (const [id, { offered: revision }] of Object.entries(packages)) {
+      const policy = await view.policy();
+      for (const [id, { offered: revision, earlier }] of Object.entries(policy.packages)) {
+        const is = `${id} ${revision}`;
         const found = offered.find(({ manifest }) => manifest.id === id);
-        if (!found) problems.push(`${id} ${revision} is not offered, though its policy says so.`);
-        const why = Map.groupBy(found?.paused ?? [], ({ reason }) => reason);
-        for (const [reason, ways] of why)
-          paused.push(
-            `${id} ${revision}, from ${ways.map(({ way }) => way).join(', ')}: ${reason}`,
-          );
-        if (o.whole && found)
-          await view
-            .fetch(packagePath(id, revision), join(work, 'package'))
-            .catch((error: unknown) => problems.push(`${id} ${revision}: ${words(error)}`));
+        const why = found ? null : await withdrawal(view, out?.status ?? null, id, revision);
+        if (why) withdrawn?.push(`${is}: ${why}`);
+        else if (!found) problems.push(`${is} is not offered, though its policy says so.`);
+        const reasons = Map.groupBy(found?.paused ?? [], ({ reason }) => reason);
+        for (const [reason, ways] of reasons)
+          paused?.push(`${is}, from ${ways.map(({ way }) => way).join(', ')}: ${reason}`);
+        if (!o.whole || !found) continue;
+        for (const each of [revision, ...earlier])
+          problems.push(...(await faultsOf(view, id, each, join(work, 'got'))));
       }
-      return { name: view.name, approval: view.approval.version, packages, paused, problems };
+      return {
+        ...{ name: view.name, approval: view.approval.version, policy },
+        ...{ paused: paused ?? [], withdrawn: withdrawn ?? [], problems },
+      };
     });
-    const { paused, problems } = seen;
-    // Each role lasts its own time: said while there is still time to renew it.
+    const { problems } = seen;
     const kept = await trust.load(feed.id);
-    for (const [role, days] of [
-      ...([
-        ['timestamp', 3],
-        ['snapshot', 3],
-        ['status', 3],
-      ] as const),
-      ...([
-        ['targets', 30],
-        ['plugins', 30],
-        ['root', 30],
-      ] as const),
-    ]) {
+    const endOf = (role: string) => {
       const file = kept?.files.get(role);
-      if (!file) continue;
-      const { expires } = bodyOf(file.bytes);
-      if (Date.parse(expires) - o.now < days * DAY)
-        problems.push(`Its ${role} ends on ${expires}.`);
-    }
-    const waiting: string[] = [];
-    const withdrawn = (await o.folder?.decisions())?.withdrawn ?? [];
-    for (const { id, revision } of (await o.folder?.revisions()) ?? []) {
-      const its = seen.packages[id];
-      if (withdrawn.some((each) => each.id === id && each.revision === revision)) continue;
-      if (its?.offered !== revision && !its?.earlier.includes(revision))
-        waiting.push(`${id} ${revision}`);
-    }
+      return file ? bodyOf(file.bytes).expires : '';
+    };
+    // Each role lasts its own time: said while there is still time to renew it.
+    for (const [role, days] of ENDS)
+      if (Date.parse(endOf(role)) - o.now < days * DAY)
+        problems.push(`Its ${role} ends on ${endOf(role)}.`);
+    const ends = (roles: readonly string[]) => roles.map(endOf).filter(Boolean).sort()[0] ?? '';
     return {
-      ...{ name: seen.name, id: feed.id, approval: seen.approval, paused, problems, waiting },
-      offered: Object.entries(seen.packages).map(([id, { offered }]) => `${id} ${offered}`),
+      ...{ name: seen.name, id: feed.id, approval: seen.approval, problems },
+      ...{ paused: seen.paused, withdrawn: seen.withdrawn },
+      until: {
+        online: ends(['timestamp', 'snapshot', 'status']),
+        approval: ends(['targets', 'plugins']),
+        root: endOf('root'),
+      },
+      waiting: o.folder ? await waitingIn(o.folder, seen.policy.packages) : [],
+      unpublished: o.folder
+        ? await unpublishedIn(o.folder, out?.status ?? null, seen.policy.withdrawn)
+        : [],
+      offered: Object.entries(seen.policy.packages).map(([id, { offered }]) => `${id} ${offered}`),
     };
   } finally {
     await rm(work, { recursive: true, force: true });
   }
+}
+/** What a Mac couldn't have of a package: itself, a picture, or a file the feed serves. */
+async function faultsOf(view: View, id: string, revision: number, into: string) {
+  const faults: string[] = [];
+  const has = async (path: string, at: string): Promise<boolean> => {
+    try {
+      await view.fetch(path, at);
+      return true;
+    } catch (error) {
+      faults.push(`${id} ${revision}, ${path}: ${words(error)}`);
+      return false;
+    }
+  };
+  if (!(await has(packagePath(id, revision), into))) return faults;
+  const { manifest } = await withPackage(into, async (opened) => opened);
+  const files = servable(manifest).map((file) => filePath(id, file.sha256, file.archive));
+  for (const path of manifest.media.map(({ sha256 }) => mediaPath(id, sha256, 'webp')))
+    await has(path, `${into}-file`);
+  // One that has an address of its own needn't be served.
+  for (const path of files) if (await view.lookup(path)) await has(path, `${into}-file`);
+  return faults;
+}
+/** Why the status took a package away; null: it didn't. */
+async function withdrawal(view: View, status: Status | null, id: string, revision: number) {
+  const info = await view.lookup(packagePath(id, revision));
+  const { manifest } = (info?.custom.klang ?? {}) as { manifest?: string };
+  return (
+    status?.withdrawn.find(({ sha256 }) => sha256 === info?.sha256 || sha256 === manifest)
+      ?.reason ?? null
+  );
+}
+
+/** The revisions that no approval offers yet, but for what was withdrawn and never will be. */
+export async function waitingIn(
+  folder: FeedFolder,
+  packages: Policy['packages'],
+): Promise<string[]> {
+  const gone = new Set((await folder.decisions()).withdrawn.map(({ sha256 }) => sha256));
+  const waiting: string[] = [];
+  for (const of of await folder.revisions()) {
+    const its = packages[of.id];
+    if (its && (of.revision < its.floor || its.offered === of.revision)) continue;
+    if (its?.earlier.includes(of.revision)) continue;
+    const made = await make(folder, of).catch(() => null);
+    if (!made || !digestsOf(made).some((digest) => gone.has(digest)))
+      waiting.push(`${of.id} ${of.revision}`);
+  }
+  return waiting;
+}
+/** What the owner decided that the status which is out doesn't say. */
+async function unpublishedIn(
+  folder: FeedFolder,
+  status: Status | null,
+  approved: Policy['withdrawn'],
+): Promise<string[]> {
+  const { paused, withdrawn, unfit } = await folder.decisions();
+  const known = new Set([...approved, ...(status?.withdrawn ?? [])].map(({ sha256 }) => sha256));
+  const same = (a: { id: string; revision: number }, b: typeof a) =>
+    a.id === b.id && a.revision === b.revision;
+  const lines = [
+    ...paused
+      .filter((one) => !status?.paused.some((each) => same(one, each) && one.way === each.way))
+      .map(({ id, revision, way }) => `${id} ${revision} is paused from ${way}`),
+    ...withdrawn
+      .filter(({ sha256 }) => !known.has(sha256))
+      .map(({ id, revision, sha256 }) =>
+        id ? `${id} ${revision} is withdrawn` : `${sha256} is withdrawn`,
+      ),
+    ...unfit
+      .filter((one) => !status?.unfit.some((each) => same(one, each)))
+      .map(({ id, revision }) => `${id} ${revision} doesn’t install by itself`),
+  ];
+  return [...new Set(lines)];
 }
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));

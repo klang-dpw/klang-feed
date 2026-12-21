@@ -7,15 +7,17 @@ VST3 := vendor/vst3/pluginterfaces/base/funknown.cpp vendor/vst3/pluginterfaces/
 
 $(OUT)/klang-test-host: $(wildcard src/*) $(VST3) Makefile
 	@mkdir -p $(OUT)
-	clang++ $(FLAGS) src/*.mm -x c++ -fno-objc-arc $(VST3) -o $@ \
-	  -framework Foundation -framework AudioToolbox -framework CoreAudio
+	clang++ $(FLAGS) src/*.mm -x c++ -fno-objc-arc $(VST3) -o $@.$$$$ \
+	  -framework Foundation -framework AudioToolbox -framework CoreAudio \
+	  && mv $@.$$$$ $@; rm -rf $@.$$$$*
 
 # A plug-in for the tests, that goes wrong on purpose.
 FIXTURE := $(OUT)/Fixture.clap
 $(FIXTURE)/Contents/MacOS/Fixture: test/fixture/fixture.c test/fixture/Info.plist Makefile
 	@mkdir -p $(dir $@)
 	cp test/fixture/Info.plist $(FIXTURE)/Contents/Info.plist
-	clang -std=c11 -O1 -Wall -Wextra -Werror $(addprefix -arch ,$(ARCHS)) -bundle -isystem vendor/clap/include $< -o $@
+	clang -std=c11 -O1 -Wall -Wextra -Werror $(addprefix -arch ,$(ARCHS)) -bundle -isystem vendor/clap/include $< -o $@.$$$$ \
+	  && mv $@.$$$$ $@
 all: $(OUT)/klang-test-host $(FIXTURE)/Contents/MacOS/Fixture
 
 clean:

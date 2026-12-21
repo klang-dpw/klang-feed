@@ -15,7 +15,7 @@ import {
   type View,
 } from '@klang-feed/feed';
 import { memoryTrust } from '@klang-feed/feed/write';
-import type { PackageFile } from '@klang-feed/package';
+import { type PackageFile, withPackage } from '@klang-feed/package';
 import {
   checkFeed,
   checkItems,
@@ -113,50 +113,113 @@ async function one(
 ): Promise<Verdict> {
   const wrong: string[] = [];
   const unchecked = why ? [why] : [];
-  for (const { item, state } of await checkItems(receipt, o.places))
-    if (state !== 'same')
-      wrong.push(`${item.place} is ${state === 'gone' ? 'gone' : 'not what was placed'}.`);
-  const inFeed = view && (await checkFeed(receipt, view)).state;
-  if (inFeed === 'withdrawn') wrong.push('It was withdrawn: remove it, or update it.');
-  if (inFeed === 'unknown') wrong.push('Its feed doesn’t know this package.');
-  if (view && o.made && inFeed !== 'unknown') {
-    try {
-      for (const { item, state } of await madeOf(receipt, view, o.signal)) {
-        if (state === 'not of its files') wrong.push(`${item.place} is not in the maker’s files.`);
-        if (state === 'built here') unchecked.push(`${item.place} was built on this Mac.`);
-      }
-    } catch (error) {
-      if (o.signal.aborted) throw error;
-      unchecked.push(`The maker’s files can’t be compared: ${words(error)}`);
-    }
+  const { id, revision } = receipt.from;
+  const said = { name: receipt.name, version: receipt.version, from: `${id} ${revision}` };
+  if (!receipt.items.length) wrong.push('Its receipt names nothing that was placed.');
+  for (const { item, state } of await checkItems(receipt, o.places)) {
+    if (state === 'gone') wrong.push(`${item.place} is gone.`);
+    if (state === 'changed') wrong.push(`${item.place} is not what was placed.`);
+    if (state === 'unreadable') unchecked.push(`${item.place} can’t be read.`);
   }
-  const { name, version, from } = receipt;
-  return { name, version, from: `${from.id} ${from.revision}`, wrong, unchecked, inFeed };
-}
+  if (!view) return { ...said, wrong, unchecked, inFeed: null };
 
-async function madeOf(receipt: Receipt, view: View, signal: AbortSignal) {
+  if (!view.status)
+    unchecked.push(`Whether it was withdrawn since can’t be said: ${words(view.statusFault)}`);
+  const inFeed = (await checkFeed(receipt, view)).state;
+  if (inFeed === 'withdrawn') wrong.push('It was withdrawn: remove it, or update it.');
+  if (inFeed === 'unknown') {
+    wrong.push(
+      (await view.lookup(packagePath(id, revision)))
+        ? `Its feed offers another ${id} ${revision} than the one that was placed, or no longer this one.`
+        : `Its feed has no ${id} ${revision}.`,
+    );
+    return { ...said, wrong, unchecked, inFeed };
+  }
   const work = await mkdtemp(join(tmpdir(), 'klang-verify-'));
   try {
-    const { id, revision } = receipt.from;
     const file = join(work, 'plugin.klang-package');
     await view.fetch(packagePath(id, revision), file);
-    const bring = async (of: PackageFile): Promise<string> => {
-      const into = join(work, `${of.sha256}.${of.archive}`);
-      const own = filePath(id, of.sha256, of.archive);
-      if (await view.lookup(own)) await view.fetch(own, into);
-      else {
-        if (!of.url) throw new Error('nobody offers them any more');
-        const answer = await fetch(of.url, { signal });
-        if (!answer.ok || !answer.body) throw new Error(`${of.url} answered ${answer.status}`);
-        await fetchInto(answer.body, into, of, signal);
-      }
-      return into;
-    };
-    const inside = join(work, 'opened');
-    await mkdir(inside);
-    return await checkMade(receipt, { package: file, bring, work: inside, signal });
+    const { manifest } = await withPackage(file, async (opened) => opened);
+    // What it is called is the package's to say: a receipt is anybody's file.
+    const { name, maker } = manifest.product;
+    const version = manifest.release?.version ?? '';
+    for (const [what, is, says] of [
+      ['name', name, receipt.name],
+      ['maker', maker, receipt.maker],
+      ['version', version, receipt.version],
+    ] as const)
+      if (is !== says) wrong.push(`Its receipt says its ${what} is “${says}”: it is “${is}”.`);
+    Object.assign(said, { name, version });
+    if (!o.made) unchecked.push('The maker’s files weren’t opened (--quick).');
+    else await againstItsFiles(receipt, view, { ...o, file, work, wrong, unchecked });
+  } catch (error) {
+    if (o.signal.aborted) throw error;
+    unchecked.push(`The maker’s files can’t be compared: ${words(error)}`);
   } finally {
     await rm(work, { recursive: true, force: true });
   }
+  return { ...said, wrong, unchecked, inFeed };
+}
+
+async function againstItsFiles(
+  receipt: Receipt,
+  view: View,
+  o: {
+    readonly places: Places;
+    readonly signal: AbortSignal;
+    readonly file: string;
+    readonly work: string;
+    readonly wrong: string[];
+    readonly unchecked: string[];
+  },
+): Promise<void> {
+  const { signal, wrong, unchecked } = o;
+  const bring = async (of: PackageFile): Promise<string> => {
+    const into = join(o.work, `${of.sha256}.${of.archive}`);
+    const own = filePath(receipt.from.id, of.sha256, of.archive);
+    if (await view.lookup(own)) await view.fetch(own, into);
+    else {
+      if (!of.url) throw new Error('nobody offers them any more');
+      const answer = await fetch(of.url, { signal });
+      if (!answer.ok || !answer.body) throw new Error(`${of.url} answered ${answer.status}`);
+      await fetchInto(answer.body, into, of, signal);
+    }
+    return into;
+  };
+  const inside = join(o.work, 'opened');
+  await mkdir(inside);
+  const { items, untold } = await checkMade(receipt, {
+    ...{ package: o.file, bring, work: inside, signal },
+  });
+  for (const { item, state } of items) {
+    if (state === 'not of its files') wrong.push(`${item.place} is not in the maker’s files.`);
+    if (state === 'built here')
+      unchecked.push(
+        `${item.place}: its receipt says it was built on this Mac, which nobody else can check.`,
+      );
+  }
+  // One that was left out is fine, and one that lies there without a word is not.
+  for (const { item, state } of await checkItems({ ...receipt, items: [...untold] }, o.places))
+    if (state !== 'gone') wrong.push(`${item.place} lies there, and its receipt doesn’t name it.`);
+}
+
+/** Plug-ins that no receipt names: most Macs have some, and nothing here speaks for them. */
+export async function unnamedIn(
+  { plugins }: Places,
+  receipts: readonly Receipt[],
+): Promise<string[]> {
+  const told = new Set(receipts.flatMap(({ items }) => items.map(({ place }) => place)));
+  const all = await Promise.all(
+    [
+      ['Components', '.component'],
+      ['VST3', '.vst3'],
+      ['CLAP', '.clap'],
+    ].map(async ([folder = '', ending = '']) =>
+      (await readdir(join(plugins, folder)).catch(() => []))
+        .filter((name) => name.endsWith(ending))
+        .map((name) => `${folder}/${name}`),
+    ),
+  );
+  return all.flat().filter((place) => !told.has(place));
 }
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));

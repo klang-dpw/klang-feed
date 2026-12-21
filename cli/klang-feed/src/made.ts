@@ -10,6 +10,7 @@ import {
   SUMS,
   writeManifest,
 } from '@klang-feed/package';
+import { facts } from './facts.ts';
 import { type FeedFolder, type Revision, Wrong } from './folder.ts';
 
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -42,12 +43,15 @@ export function servable({ install }: KlangPackage): Kept[] {
 export async function make(folder: FeedFolder, of: Revision): Promise<Made> {
   const what = `${of.id} ${of.revision}`;
   try {
-    const text = await writeManifest(JSON.parse(await folder.manifestText(of)));
+    const text = await writeManifest(await folder.manifest(of));
     const { manifest, digest } = await readManifest(text);
     if (manifest.id !== of.id || manifest.revision !== of.revision)
       throw new Wrong(`its manifest says it is ${manifest.id} ${manifest.revision}`);
-    const unwritten = new RegExp(`"${TO_WRITE}: ([^"]*)`).exec(new TextDecoder().decode(text))?.[1];
-    if (unwritten !== undefined) throw new Wrong(`nobody has written ${unwritten}`);
+    const unwritten = [...facts(manifest)].filter(([, says]) => says.includes(`${TO_WRITE}: `));
+    if (unwritten.length)
+      throw new Wrong(
+        `its manifest says ${TO_WRITE} still, in ${unwritten.map(([what]) => what).join(', ')}`,
+      );
     const pictures = await folder.pictures(of);
     const parts: Uint8Array[] = [];
     for await (const part of pack(text, { pictures }, SUMS)) parts.push(part);
@@ -64,6 +68,12 @@ export async function make(folder: FeedFolder, of: Revision): Promise<Made> {
         return [filePath(of.id, wanted, file.archive), { ...file, from }] as const;
       }),
     );
+    for (const way of manifest.install)
+      for (const file of way.how === 'ready-made' ? way.files : [])
+        if (!file.url && !served.has(filePath(of.id, file.sha256, file.archive)))
+          throw new Wrong(
+            `nobody could install it: its ${file.archive} ${file.sha256.slice(0, 12)}… has no address, and the feed hasn’t the file. Add the package with --file`,
+          );
     const files: PluginFile[] = [
       {
         path: packagePath(of.id, of.revision),

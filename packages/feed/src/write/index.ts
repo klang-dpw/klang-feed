@@ -19,15 +19,16 @@ export {
   type Signer,
 } from './keys.ts';
 export { fileOf, type Roles } from './online.ts';
+export { NotWritten } from './problem.ts';
 export {
   type ApprovedFeed,
   memoryTrust,
   type Published,
   type PublishOptions,
   publish,
-  publishedRoles,
   readBack,
 } from './publish.ts';
+export { type PublishedNow, publishedIn } from './published.ts';
 export {
   type Body,
   bodyOf,
@@ -38,5 +39,5 @@ export {
   signMore,
   standsFor,
 } from './roles.ts';
-export { composeRoot, type Keepers, readRoot } from './root.ts';
+export { areRoots, composeRoot, type Keepers, readRoot } from './root.ts';
 export { folderStore } from './stores.ts';

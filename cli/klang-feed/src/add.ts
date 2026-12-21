@@ -13,8 +13,9 @@ import {
   writeManifest,
 } from '@klang-feed/package';
 import type { Hosted } from './documents.ts';
-import { type FeedFolder, type Revision, Wrong } from './folder.ts';
+import { type FeedFolder, manifestAt, type Revision, Wrong } from './folder.ts';
 import { make, servable } from './made.ts';
+import { approvedOf } from './offer.ts';
 
 export interface AddOptions {
   /** Plugins' files the feed is to serve itself. */
@@ -32,41 +33,37 @@ export async function add(folder: FeedFolder, from: string, o: AddOptions = {}):
       ? { ...(await outOfFolder(from)), carried: [] }
       : await outOfPackage(from, work);
     const { id, revision } = manifest;
-    const last = (await folder.revisions()).filter((each) => each.id === id).at(-1);
-    if (last && last.revision >= revision)
-      throw new Wrong(`${id} is at revision ${last.revision}: give this one ${last.revision + 1}.`);
+    const approved = approvedOf(await folder.approvals(), id);
+    if (approved >= revision)
+      throw new Wrong(`${id} is approved at revision ${approved}: give this one ${approved + 1}.`);
 
     const may = servable(manifest);
     const hosted: Hosted['files'] = [];
+    const files: Parameters<FeedFolder['addFile']>[] = [];
     for (const path of [...carried, ...(o.files ?? [])]) {
       const digest = await fileDigest(path);
       const file = may.find((each) => each.sha256 === digest);
       if (!file)
         throw new Wrong(`${path} is not a file of ${id} that its manifest lets anyone pass on.`);
       if (hosted.some(({ sha256 }) => sha256 === digest)) continue;
-      await folder.addFile(path, digest, file.archive);
+      files.push([path, digest, file.archive]);
       hosted.push({ sha256: digest, from: null });
     }
-    const at = await folder.addRevision(id, revision, { manifest, pictures, hosted });
-    const added = { id, revision, folder: at };
-    try {
-      await make(folder, added);
-    } catch (error) {
+    return await folder.addRevision(id, revision, {
+      ...{ manifest, pictures, hosted },
       // Nothing half right stays: whoever adds it mends it where it came from.
-      await rm(at, { recursive: true, force: true });
-      throw error;
-    }
-    return added;
+      right: async (of) => {
+        await make(folder, of);
+        for (const each of files) await folder.addFile(...each);
+      },
+    });
   } finally {
     await rm(work, { recursive: true, force: true });
   }
 }
 
 async function outOfFolder(from: string): Promise<{ manifest: KlangPackage; pictures: Pictures }> {
-  const text = await readFile(join(from, 'manifest.json'), 'utf8').catch(() => {
-    throw new Wrong(`${from} has no manifest.json.`);
-  });
-  const { manifest } = await readManifest(await writeManifest(JSON.parse(text)));
+  const { manifest } = await readManifest(await writeManifest(await manifestAt(from)));
   const names = await readdir(join(from, 'media')).catch(() => []);
   const pictures = await Promise.all(
     names

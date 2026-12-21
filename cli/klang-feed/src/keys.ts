@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import {
+  NotWritten,
   type PublicKey,
   pemSigner,
   programSigner,
@@ -33,7 +34,7 @@ export const keyFile = (feed: string, role: Role): string => join(keysFolder(fee
 export async function signerOf(feed: string, role: Role, said?: string): Promise<Signer> {
   // For a machine that publishes: its secret store hands the key over without a file.
   const given = role === 'online' && said === undefined && process.env.KLANG_FEED_ONLINE_KEY;
-  if (given) return pemSigner(given);
+  if (given) return opened(given, 'KLANG_FEED_ONLINE_KEY');
   const path = said ?? keyFile(feed, role);
   let text: string;
   try {
@@ -47,19 +48,33 @@ export async function signerOf(feed: string, role: Role, said?: string): Promise
     if (!read.success) throw new Wrong(`${path} names no public key and program.`);
     return programSigner(read.data.public, read.data.sign);
   }
-  if (!text.includes('ENCRYPTED')) return pemSigner(text);
-  const passphrase = await ask(`Passphrase for ${path}: `, true);
+  if (!text.includes('ENCRYPTED')) return opened(text, path);
+  const passphrase = await ask(`Passphrase for ${path}: `, { hidden: true });
   try {
     return pemSigner(text, passphrase);
   } catch {
     throw new Wrong('That passphrase doesn’t open it.');
   }
 }
+/** A key nobody locked, or in a line that it is none. What it holds is never said. */
+function opened(pem: string, where: string): Signer {
+  try {
+    return pemSigner(pem);
+  } catch (error) {
+    if (error instanceof NotWritten) throw error;
+    throw new Wrong(`${where} holds no private key.`);
+  }
+}
 /** The public half of whatever lies there: a public key, a private one without a passphrase, or a program's. */
 export async function publicAt(path: string): Promise<PublicKey> {
-  const text = await readFile(path, 'utf8');
-  if (!text.trimStart().startsWith('{')) return publicKeyOf(text);
-  return publicKeyOf(behind.parse(JSON.parse(text)).public);
+  try {
+    const text = await readFile(path, 'utf8');
+    if (!text.trimStart().startsWith('{')) return publicKeyOf(text);
+    return publicKeyOf(behind.parse(JSON.parse(text)).public);
+  } catch (error) {
+    if (error instanceof NotWritten) throw error;
+    throw new Wrong(`${path} holds no public key.`);
+  }
 }
 
 /** Keeps a new key, for its person alone. Never over another. */
@@ -85,9 +100,32 @@ export async function keepKey(path: string, pem: string): Promise<void> {
   }
 }
 
-/** An answer from the person. `hidden`: not shown as they type. */
-export async function ask(question: string, hidden = false): Promise<string> {
-  if (!process.stdin.isTTY) throw new Wrong(`Nobody is there to answer: ${question.trim()}`);
+/** Puts a key in the place of the one before, which is kept beside it under the number of the last root that named it. */
+export async function replaceKey(path: string, by: string, last: number): Promise<void> {
+  await rename(path, path.replace(/\.pem$/, `.root-${last}.pem`)).catch((error: unknown) => {
+    // It may lie elsewhere: on hardware, or in a machine's secret store.
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  });
+  await rename(by, path);
+}
+
+/** A passphrase for a new key; empty: none. Typed twice, as a slip would lock the key for ever. */
+export async function askNew(question: string, instead: string): Promise<string | undefined> {
+  const first = await ask(question, { hidden: true, instead });
+  if (!first) return undefined;
+  if ((await ask('Once more: ', { hidden: true })) !== first)
+    throw new Wrong('Those were two passphrases. Nothing was made: begin again.');
+  return first;
+}
+/** An answer from the person. `hidden`: not shown as they type. `instead`: what to say where nobody is there. */
+export async function ask(
+  question: string,
+  { hidden = false, instead }: { readonly hidden?: boolean; readonly instead?: string } = {},
+): Promise<string> {
+  if (!process.stdin.isTTY)
+    throw new Wrong(
+      `Nobody is there to answer: ${question.trim()}${instead ? ` (${instead} says it beforehand.)` : ''}`,
+    );
   process.stderr.write(question);
   const output = new Writable({
     write: (chunk, _, done) => {

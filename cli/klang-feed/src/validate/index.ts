@@ -7,7 +7,8 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Place } from '@klang-feed/feed';
 import type { KlangPackage } from '@klang-feed/package';
-import { type FeedFolder, place as put, type Revision } from '../folder.ts';
+import * as z from 'zod/mini';
+import { type FeedFolder, place as put, type Revision, Wrong } from '../folder.ts';
 import { digestsOf, type Made, make } from '../made.ts';
 import { files } from './files.ts';
 import { form, owners, unshaped } from './form.ts';
@@ -27,7 +28,29 @@ import {
   timeOf,
 } from './report.ts';
 import { rights } from './rights.ts';
-import { reason, type Web } from './web.ts';
+import { NotNow, reason, type Web } from './web.ts';
+
+const said = z.nullable(z.string());
+/** As much of a report as is counted with (spec/report). */
+const remembered = z.looseObject({
+  format: z.literal('klang-report/1'),
+  ...{ package: z.string(), revision: z.number(), digest: z.string(), at: z.string() },
+  ...{ levels: z.array(z.number()), held: z.boolean() },
+  checks: z.array(
+    z.looseObject({
+      ...{
+        check: z.string(),
+        about: said,
+        expected: said,
+        found: said,
+        since: said,
+        at: z.string(),
+      },
+      outcome: z.enum(['passes', 'notes', 'warns', 'stops', 'not-run']),
+      ...{ tries: z.number(), mark: said, compared: said },
+    }),
+  ),
+});
 
 /** The reports of a feed, one per revision: `<reports>/<publisher>/<plugin>/<revision>.json`. */
 export class Reports {
@@ -37,9 +60,14 @@ export class Reports {
   }
   async of(id: string, revision: number): Promise<Report | null> {
     try {
-      return JSON.parse(await readFile(join(this.path, id, `${revision}.json`), 'utf8')) as Report;
+      const text = await readFile(join(this.path, id, `${revision}.json`), 'utf8');
+      const read = remembered.safeParse(JSON.parse(text));
+      // One that is damaged, or for another package, is no memory: everything is looked at again.
+      if (!read.success || read.data.package !== id || read.data.revision !== revision) return null;
+      return read.data as unknown as Report;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === 'ENOENT')
+        return null;
       throw error;
     }
   }
@@ -73,19 +101,28 @@ interface Subject extends Revision {
   readonly failed: Map<number, string>;
 }
 
+interface Named {
+  readonly id: string;
+  readonly revision: number;
+}
+const isOne = (all: readonly Named[], { id, revision }: Named) =>
+  all.some((each) => each.id === id && each.revision === revision);
+
 /** The newest revision of each package, and the one that is offered where that is another: what people install. */
 export async function subjectsOf(
   folder: FeedFolder,
   offered: ReadonlyMap<string, number>,
+  only: readonly Named[] = [],
 ): Promise<Revision[]> {
   const { withdrawn } = await folder.decisions();
   const gone = new Set(withdrawn.map(({ sha256 }) => sha256));
   const found: Revision[] = [];
   for (const [id, all] of Map.groupBy(await folder.revisions(), (each) => each.id)) {
     const newest = all.at(-1);
-    const out = all.find(({ revision }) => revision === offered.get(id));
-    for (const each of new Set([newest, out])) {
-      if (!each) continue;
+    const its = all.filter(
+      (each) => each === newest || each.revision === offered.get(id) || isOne(only, each),
+    );
+    for (const each of its) {
       const made = await make(folder, each).catch(() => null);
       if (!made || !digestsOf(made).some((digest) => gone.has(digest))) found.push(each);
     }
@@ -99,6 +136,8 @@ export interface Validated {
   readonly news: readonly string[];
   /** Packages nothing was paused for, because too many broke at once. */
   readonly held: readonly string[];
+  /** What could not be looked at to the end, and why. */
+  readonly failed: readonly string[];
 }
 export async function validate(o: {
   readonly folder: FeedFolder;
@@ -106,19 +145,23 @@ export async function validate(o: {
   readonly offered: ReadonlyMap<string, number>;
   /** Kept from one run to the next; null: nothing is remembered, or kept. */
   readonly reports: Reports | null;
-  /** Null: nobody is asked, and only the form is looked at. */
+  /** Null: nobody is asked, and only what the folder itself tells is looked at. */
   readonly web: Web | null;
   readonly now: Date;
   /** Told before the reports are written, so that nothing new is ever written down and not told. */
   readonly tell?: ((lines: readonly string[]) => void) | undefined;
   /** Only these. The brake needs all of them to judge, so it is off then. */
   readonly ids?: readonly string[] | undefined;
+  /** Only these revisions, also where they are neither the newest nor offered. */
+  readonly only?: readonly Named[] | undefined;
+  /** Everything is looked at now, and nothing passes for having passed before. */
+  readonly anew?: boolean;
   readonly token?: string | undefined;
 }): Promise<Validated> {
   const { folder, now, web, reports: kept } = o;
   const [{ accepted, paused }, { licences }] = [await folder.decisions(), await folder.settings()];
   const all = await Promise.all(
-    (await subjectsOf(folder, o.offered)).map(async (each): Promise<Subject> => {
+    (await subjectsOf(folder, o.offered, o.only)).map(async (each): Promise<Subject> => {
       const looks: Look[] = [];
       const made = await make(folder, each).catch((error: unknown) => {
         looks.push(unshaped(error));
@@ -126,16 +169,25 @@ export async function validate(o: {
       });
       const own = (await kept?.of(each.id, each.revision)) ?? null;
       const known = own !== null && own.digest === made?.digest;
-      const last = known
-        ? own
-        : aged(own ?? (await kept?.beforeOf(each.id, each.revision)) ?? null);
+      const last =
+        known && !o.anew
+          ? own
+          : aged(own ?? (await kept?.beforeOf(each.id, each.revision)) ?? null);
       return { ...each, made, known, last, looks, failed: new Map() };
     }),
   );
   // Two revisions of one package may well be alike.
-  const others = owners(all.flatMap(({ made }) => made ?? []));
+  const others = owners(
+    all.flatMap(({ made }) => made ?? []),
+    o.offered,
+  );
   for (const { made, looks } of all) if (made) looks.push(...form(made, others));
-  const subjects = o.ids ? all.filter(({ id }) => o.ids?.includes(id)) : all;
+  const unknown = o.ids?.filter((id) => !all.some((each) => each.id === id)) ?? [];
+  if (unknown.length) throw new Wrong(`This feed has no ${unknown.join(', ')}.`);
+  const subjects = all.filter(
+    ({ id, revision }) =>
+      (!o.ids || o.ids.includes(id)) && (!o.only || isOne(o.only, { id, revision })),
+  );
 
   if (web) {
     const github = createGitHub(web, o.token);
@@ -166,10 +218,16 @@ export async function validate(o: {
     }
   }
 
+  if (!web)
+    for (const { made, last, looks } of subjects)
+      if (made) looks.push(...(await rights(made, { github: NOBODY, last, now, licences })));
+
   const ran = subjects.map((each) => {
     const { id, revision, made, known, last, looks, failed } = each;
     const seen = looks.map((look) => settled(look, before(last, look.check, look.about), now));
-    const rest = made ? notDue(made.manifest, last, looks) : [];
+    const rest = (made ? notDue(made.manifest, last, looks) : []).filter(
+      ({ outcome }) => !o.anew || outcome !== 'passes',
+    );
     const levels = !made ? [1] : web ? LEVELS.filter((level) => !failed.has(level)) : [1];
     const report: Report = {
       ...{ format: 'klang-report/1', package: id, revision, digest: made?.digest ?? NONE },
@@ -183,29 +241,31 @@ export async function validate(o: {
     const offered = o.offered.get(id) === revision;
     return { report, last: known ? last : null, offered, places, paused: its };
   });
-  const { reports, held } = o.ids
-    ? { reports: ran.map(({ report }) => report), held: [] }
-    : braked(ran);
+  const { reports, held } =
+    o.ids || o.only ? { reports: ran.map(({ report }) => report), held: [] } : braked(ran);
   const told = new Set<string>();
+  const unasked = subjects.flatMap(({ id, failed }) =>
+    [...failed].map(([level, why]) => `${id}: level ${level} could not be run: ${why}`),
+  );
   for (const [index, report] of reports.entries()) {
-    const { id, last, failed } = subjects[index] as Subject;
+    const { last } = subjects[index] as Subject;
     // What is wrong with both revisions is said once.
     for (const line of news(report, last)) told.add(line);
-    for (const [level, why] of failed) told.add(`${id}: level ${level} could not be run: ${why}`);
   }
   const began = reports.some((each, index) => each.held && !subjects[index]?.last?.held);
-  const lines = [
-    ...(began
-      ? [
-          `${held.length} packages broke at once, so none of them is paused: look at your line and at GitHub first. Who is sure that they did break pauses them.`,
-        ]
-      : []),
-    ...told,
-  ];
+  const lines = [...(began ? [brake(held)] : []), ...told, ...unasked];
   o.tell?.(lines);
   for (const report of reports) await kept?.keep(report);
-  return { reports, held, news: lines };
+  return { reports, held, news: lines, failed: unasked };
 }
+export const brake = (held: readonly string[]): string =>
+  `${held.length} packages broke at once, so none of them is paused: look at your line and at GitHub first. Who is sure that they did break pauses them.`;
+/** GitHub, when nobody is asked. */
+const NOBODY = {
+  project: async () => {
+    throw new NotNow('nobody was asked');
+  },
+};
 /** Of one that can't be read there is no digest: a report for it counts for nothing. */
 const NONE = '0'.repeat(64);
 

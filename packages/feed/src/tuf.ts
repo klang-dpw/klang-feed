@@ -103,7 +103,12 @@ class Checked implements Fetcher {
       if (got === 'missing' || got === 'unchanged') {
         // The end of the roots is no fault.
         if (role === 'root') throw new DownloadHTTPError('no further root', 404);
-        throw new FeedProblem('missing', `It has no ${name}.`);
+        throw new FeedProblem(
+          'missing',
+          name === 'timestamp.json'
+            ? 'There is no feed there: it has no metadata/timestamp.json.'
+            : `It has no ${name}.`,
+        );
       }
       if (got.bytes.length > stated)
         throw new FeedProblem('digest', `${name} is longer than its signer says.`);

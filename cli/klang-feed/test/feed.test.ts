@@ -1,16 +1,29 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { promisify } from 'node:util';
 import { FeedProblem } from '@klang-feed/feed';
-import { bodyOf, makeKey, pemSigner, standsFor } from '@klang-feed/feed/write';
+import { type Body, bodyOf, makeKey, pemSigner, standsFor } from '@klang-feed/feed/write';
+import { ONE } from '../../../packages/package/test/examples.ts';
 import { add } from '../src/add.ts';
-import { prepare } from '../src/approve.ts';
+import { prepare, sign } from '../src/approve.ts';
 import { decide } from '../src/decide.ts';
+import { doubtsOf, servedWrongly } from '../src/doubt.ts';
+import { facts } from '../src/facts.ts';
 import { look } from '../src/look.ts';
 import { nextRoot, signRoot } from '../src/roots.ts';
+import { Reports } from '../src/validate/index.ts';
 import { DAY, Studio } from './studio.ts';
 
 const says = (work: Promise<unknown>) =>
@@ -18,6 +31,7 @@ const says = (work: Promise<unknown>) =>
     () => 'nothing',
     (error) => (error instanceof FeedProblem ? error.kind : String(error.message)),
   );
+const confirm = async () => true;
 const ASK = { id: 'acme/gate', place: 'feed', processor: 'arm64' } as const;
 
 describe('a studio’s feed', () => {
@@ -27,7 +41,7 @@ describe('a studio’s feed', () => {
     await studio.add('acme/gate', 1);
     const lines = await studio.approve();
     assert.ok(lines.includes('new: acme/gate, revision 1'));
-    assert.ok(lines.some((line) => line.includes('signed by: ABCDE12345')));
+    assert.ok(lines.some((line) => /signing.*team: ABCDE12345/.test(line)));
     assert.deepStrictEqual(await studio.publish(), {
       ...{ approval: 1, expires: '2027-07-09T08:00:00Z', offered: 1 },
     });
@@ -64,7 +78,7 @@ describe('a studio’s feed', () => {
     );
     const lines = await studio.approve();
     assert.ok(lines.includes('changed: acme/gate, revision 1 → 2'));
-    assert.ok(lines.includes('  ! version: 1.1.0') && lines.includes('        now: 1.2.0'));
+    assert.ok(lines.includes('    release.version: 1.1.0') && lines.includes('        now: 1.2.0'));
     assert.ok(!lines.some((line) => line.includes('licence')));
     await studio.publish();
     assert.strictEqual((await studio.publish()).offered, 1);
@@ -110,8 +124,13 @@ describe('what a folder may not do', () => {
     writeFileSync(path, text);
     assert.strictEqual((await studio.publish()).offered, 1);
     assert.match(await says(studio.add('acme/gate', 1)), /give this one 3/);
-    rmSync(studio.folder.folderOf('acme/gate', 2), { recursive: true });
-    await studio.add('acme/gate', 1);
+    const [one, two] = [1, 2].map((each) => studio.folder.folderOf('acme/gate', each)) as [
+      string,
+      string,
+    ];
+    cpSync(two, one, { recursive: true });
+    writeFileSync(join(one, 'manifest.json'), text.replace('"revision": 2', '"revision": 1'));
+    rmSync(two, { recursive: true });
     assert.match(await says(studio.approve()), /1 is not above 2, which was approved/);
   });
 
@@ -156,7 +175,7 @@ describe('taking away', () => {
     assert.strictEqual(await install(), 'nothing');
     assert.match(
       await says(decide(studio.folder, 'pause', ['acme/gate', '9'], { why: 'x' })),
-      /Name a package/,
+      /has no revision 9: it has 1/,
     );
     assert.match(await says(decide(studio.folder, 'withdraw', ['acme/gate', '1'], {})), /Say why/);
   });
@@ -201,12 +220,17 @@ describe('an approval', () => {
     const source = { repository: 'https://example.org/acme/feed', commit: commit() };
     await studio.approve(source);
     await studio.add('acme/echo', 1);
-    commit();
+    const next = { ...source, commit: commit() };
     assert.strictEqual((await studio.publish()).offered, 1);
     assert.strictEqual(git('worktree', 'list').split('\n').length, 1);
     // Signed with the same key, and not what the commit gives.
-    await studio.approve(source);
-    rmSync(studio.out, { recursive: true });
+    const { composed, ...rest } = await prepare(studio.folder, { at: studio.at, source: next });
+    const targets = composed.roles.get('targets') as Body;
+    const other = { ...targets, 'x-klang': { ...(targets['x-klang'] as object), source } } as Body;
+    const roles = new Map([...composed.roles, ['targets', other]]);
+    await sign(studio.folder, { ...rest, composed: { ...composed, roles } }, [
+      studio.keys.approval,
+    ]);
     assert.match(await says(studio.publish()), /Approval 2 is not what commit/);
   });
 
@@ -223,6 +247,162 @@ describe('an approval', () => {
   });
 });
 
+describe('what a signature says yes to', () => {
+  /** Every value a manifest can state, changed one at a time. */
+  function* others(value: unknown, path: (string | number)[] = []): Generator<(string | number)[]> {
+    if (value !== null && typeof value === 'object')
+      for (const [name, each] of Object.entries(value))
+        yield* others(each, [...path, Array.isArray(value) ? Number(name) : name]);
+    else yield path;
+  }
+  const FULL = {
+    ...ONE,
+    install: [
+      ...ONE.install,
+      {
+        ...{ how: 'source', repository: 'https://github.com/example/gate', commit: 'a'.repeat(40) },
+        recipe: { system: 'cmake', options: { X: '1' }, targets: ['Gate'], minimum: '11.0' },
+      },
+    ],
+  };
+
+  test('every value of a manifest that changes is shown', () => {
+    for (const path of others(FULL)) {
+      const changed = structuredClone(FULL) as unknown as Record<string | number, unknown>;
+      const last = path.at(-1) ?? '';
+      const at = path.slice(0, -1).reduce((of, name) => of[name] as typeof changed, changed);
+      // The end of it alone: a digest whose beginning is the same is another.
+      at[last] = typeof at[last] === 'string' ? `${at[last]}x` : 7_777;
+      const [a, b] = [facts(FULL), facts(changed)].map((all) => JSON.stringify([...all]));
+      assert.notStrictEqual(a, b, path.join('.'));
+    }
+  });
+
+  test('a revision beside the newest is shown, and looked at, like the newest', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await studio.approve();
+    await studio.add('acme/gate', 2);
+    await studio.add('acme/gate', 3);
+    const { changes } = await prepare(studio.folder, { at: studio.at, source: null });
+    assert.deepStrictEqual(
+      changes.changed.map(({ revision }) => revision),
+      [2, 3],
+    );
+    assert.ok(
+      changes.lines.includes('changed: acme/gate, revision 2, to be had beside the newest'),
+    );
+    const doubts = await doubtsOf({
+      ...{ folder: studio.folder, changed: changes.changed, offered: new Map([['acme/gate', 1]]) },
+      ...{ reports: new Reports(join(studio.top, 'reports')), web: null, now: new Date(studio.at) },
+    });
+    assert.ok(doubts.doubts.some((each) => each.startsWith('acme/gate 2: ')));
+  });
+
+  test('a withdrawal ends by the word of who signs, and never by a file somebody changed', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await studio.approve();
+    await studio.publish();
+    await decide(studio.folder, 'withdraw', ['acme/gate', '1'], { why: 'Harm' });
+    const { withdrawn } = await studio.folder.decisions();
+    await studio.publish();
+    await studio.folder.decide((was) => ({ ...was, withdrawn: [] }));
+    await studio.approve();
+    assert.match(await says(studio.publish()), /forgets what was withdrawn meanwhile/);
+    const digests = withdrawn.map(({ sha256 }) => sha256);
+    const lines = await studio.approve(null, digests);
+    for (const each of digests)
+      assert.ok(lines.includes(`! not withdrawn any more, by your word: ${each}`));
+    assert.strictEqual((await studio.publish()).offered, 1);
+  });
+
+  test('a link in the folder is no part of it, nor is a file the feed hasn’t', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    const path = join(studio.folder.folderOf('acme/gate', 1), 'manifest.json');
+    const elsewhere = join(studio.top, 'elsewhere.json');
+    cpSync(path, elsewhere);
+    rmSync(path);
+    symlinkSync(elsewhere, path);
+    assert.match(await says(studio.approve()), /is a link/);
+    rmSync(path);
+    cpSync(elsewhere, path);
+    const { changes } = await prepare(studio.folder, { at: studio.at, source: null });
+    const [made] = changes.changed;
+    if (!made) throw new Error('lost');
+    assert.deepStrictEqual(await servedWrongly(studio.folder, made, null), []);
+    rmSync(join(studio.folder.path, 'files'), { recursive: true });
+    assert.match((await servedWrongly(studio.folder, made, null)).join(), /files\/ hasn’t it/);
+    // Added without the file that nobody else has: said now, and not by the first Mac that asks.
+    const draft = join(studio.top, 'draft');
+    cpSync(studio.folder.folderOf('acme/gate', 1), draft, { recursive: true });
+    assert.match(await says(add(studio.folder, draft)), /nobody could install it/);
+    assert.strictEqual((await studio.folder.revisions()).length, 1);
+  });
+});
+
+describe('what is out', () => {
+  test('is put right where a file is gone or another, and said to be wrong until then', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await studio.approve();
+    await studio.publish();
+    const { root } = await studio.mac();
+    const problems = async () =>
+      (
+        await look({
+          ...{ root, source: studio.place.source, folder: studio.folder },
+          ...{ now: studio.at, whole: true },
+        })
+      ).problems.join('\n');
+    const files = join(studio.out, 'targets/files/acme/gate');
+    const [name = ''] = readdirSync(files);
+    rmSync(join(files, name));
+    assert.match(await problems(), /files\/acme\/gate/);
+    await studio.publish();
+    assert.strictEqual(await problems(), '');
+    writeFileSync(join(files, name), readFileSync(join(files, name)).fill(0, 0, 9));
+    assert.match(await problems(), /not the one its signer names/);
+    await studio.publish({ repair: true });
+    assert.strictEqual(await problems(), '');
+  });
+
+  test('says what was decided and isn’t published, and what was withdrawn', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await studio.approve();
+    await studio.publish();
+    const { root } = await studio.mac();
+    const seen = () =>
+      look({
+        ...{ root, source: studio.place.source, folder: studio.folder },
+        ...{ now: studio.at, whole: true },
+      });
+    await decide(studio.folder, 'withdraw', ['acme/gate', '1'], { why: 'Harm' });
+    assert.deepStrictEqual((await seen()).unpublished, ['acme/gate 1 is withdrawn']);
+    await studio.publish();
+    const { unpublished, withdrawn, waiting, problems } = await seen();
+    assert.deepStrictEqual(
+      { unpublished, withdrawn, waiting, problems },
+      { unpublished: [], withdrawn: ['acme/gate 1: Harm'], waiting: [], problems: [] },
+    );
+    assert.match(
+      await says(decide(studio.folder, 'withdraw', ['acme/gate', '1'], { why: 'Again' })),
+      /withdrawn already/,
+    );
+    assert.match(
+      await says(decide(studio.folder, 'resume', ['acme/gate', '1'], {})),
+      /which is for ever/,
+    );
+  });
+});
+
 describe('the root', () => {
   test('a new online key counts with a new approval, and a Mac follows', async () => {
     using studio = new Studio();
@@ -236,9 +416,12 @@ describe('the root', () => {
     studio.keys.online = pemSigner(makeKey('ed25519'));
     const online = studio.keys.online.public;
     const signer = studio.keys.root;
-    assert.deepStrictEqual(await nextRoot(studio.folder, { online, signer, at: studio.at }), {
-      ...{ number: 2, done: true },
-    });
+    assert.deepStrictEqual(
+      await nextRoot(studio.folder, { online, signer, at: studio.at, confirm }),
+      {
+        ...{ number: 2, done: true },
+      },
+    );
     await studio.approve();
     await studio.publish();
     assert.strictEqual(await offered(), 1);
@@ -249,12 +432,27 @@ describe('the root', () => {
     await studio.begin();
     const [first, second] = [studio.keys.root, pemSigner(makeKey('p256'))];
     const root = { keys: [first.public, second.public], threshold: 2 };
-    const next = await nextRoot(studio.folder, { root, signer: first, at: studio.at });
+    const next = await nextRoot(studio.folder, { root, signer: first, at: studio.at, confirm });
     assert.deepStrictEqual(next, { number: 2, done: false });
     assert.strictEqual((await studio.folder.roots()).length, 1);
-    assert.deepStrictEqual(await signRoot(studio.folder, second), { number: 2, done: true });
+    // Somebody put another in its place, with a name under it: the second sees what it says, and it counts for nobody.
+    const path = join(studio.folder.path, 'feed/root/next.json');
+    const right = readFileSync(path, 'utf8');
+    const forged = JSON.parse(right);
+    forged.signed['x-klang'].name = 'Mallory';
+    writeFileSync(path, JSON.stringify(forged));
+    const seen: string[] = [];
+    const looks = async (lines: readonly string[]) => seen.push(...lines) < 0;
+    assert.match(await says(signRoot(studio.folder, second, looks)), /Nothing was signed/);
+    assert.ok(seen.includes('! its name: Acme → Mallory'));
+    assert.strictEqual((await signRoot(studio.folder, second, confirm)).done, false);
+    writeFileSync(path, right);
+    assert.deepStrictEqual(await signRoot(studio.folder, second, confirm), {
+      number: 2,
+      done: true,
+    });
     assert.strictEqual(bodyOf((await studio.folder.roots())[1] as Uint8Array).version, 2);
-    assert.match(await says(signRoot(studio.folder, second)), /No root waits/);
+    assert.match(await says(signRoot(studio.folder, second, confirm)), /No root waits/);
   });
 });
 
@@ -270,6 +468,11 @@ test('the command makes a feed, keeps its keys from others, and says what is wro
     );
   };
   assert.match((await run('check')).said, /is no feed’s folder/);
+  const init = ['init', '--no-passphrase', '--name'];
+  assert.match((await run(...init, 'Acme', '--bins', '40')).said, /from 1 to 14/);
+  assert.match((await run(...init, 'Acme', '--repository', 'git@x:y')).said, /https address/);
+  assert.match((await run(...init, 'A\u202ecme')).said, /plain text on one line/);
+  assert.ok(!existsSync(join(studio.folder.path, 'feed')));
   assert.strictEqual(
     (await run('init', '--name', 'Acme', '--no-passphrase', '--bins', '2')).code,
     0,
@@ -280,15 +483,33 @@ test('the command makes a feed, keeps its keys from others, and says what is wro
   assert.match((await run('init', '--name', 'Acme', '--no-passphrase')).said, /already/);
   await run('add', await studio.package('acme/gate', 1, 'one'));
   assert.strictEqual((await run('check')).code, 0);
+  const picture = await run('approve', '--unchecked', '--yes');
+  assert.match(picture.said, /Not approved:[\s\S]*form.picture warns/);
+  await studio.folder.decide((was) => ({
+    ...was,
+    accepted: [
+      { id: 'acme/gate', check: 'form.picture', why: 'A test.', by: 'me', until: '2099-01-01' },
+    ],
+  }));
   assert.match((await run('publish', '--to', studio.out)).said, /Nobody has approved/);
   // Nobody is there to say yes.
   assert.match((await run('approve', '--unchecked')).said, /Nobody is there to answer/);
   assert.match((await run('approve', '--unchecked', '--yes')).said, /Approval 1 is signed/);
-  assert.match((await run('publish', '--to', studio.out)).said, /with 1 packages/);
+  assert.match((await run('publish', '--to', studio.out)).said, /with 1 package,/);
   const status = await run('status', '--at', studio.out);
-  assert.deepStrictEqual(
-    [status.code, status.said],
-    [0, 'Acme, approval 1: 1 packages\n  acme/gate 1\n'],
+  assert.strictEqual(status.code, 0);
+  assert.match(status.said, /^Acme, approval 1: 1 package\n {2}acme\/gate 1\nPublished until 2/);
+  assert.match((await run('status', '--at', studio.top)).said, /There is no feed there/);
+  assert.match((await run('publish', '--to', studio.folder.path)).said, /folder a feed is made in/);
+  assert.match((await run('frobnicate')).said, /there is no “frobnicate”/);
+  assert.match((await run('validate', 'acme/gat')).said, /This feed has no acme\/gat/);
+  // A new online key: made, named by the next root, and used from the next approval on.
+  assert.match((await run('root', 'next', '--new', 'online', '--yes')).said, /Root 2 counts now/);
+  assert.match(
+    (await run('publish', '--to', studio.out)).said,
+    /still names the online key before/,
   );
+  assert.match((await run('approve', '--yes')).said, /! the online key is another: /);
+  assert.match((await run('publish', '--to', studio.out)).said, /Approval 2 is out/);
   assert.ok(!existsSync(join(studio.folder.path, 'keys')));
 });

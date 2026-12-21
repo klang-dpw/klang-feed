@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { bodyDigest } from '../src/form.ts';
 import { FeedProblem, openFeed } from '../src/index.ts';
 import {
+  areRoots,
   bodyOf,
   composeRoot,
   lockKey,
@@ -13,8 +15,10 @@ import {
   pemSigner,
   programSigner,
   publicKeyOf,
+  publish,
   signed,
   signMore,
+  storedAt,
 } from '../src/write/index.ts';
 import { DAY, type Feed, made, outWith, START } from './making.ts';
 
@@ -92,8 +96,8 @@ describe('a feed', () => {
     using feed = await outWith(gate);
     const withdrawn = [{ sha256: gate.digest, reason: 'A mistake', since: '2027-01-10T08:00:00Z' }];
     await feed.publish({ withdrawn });
-    await feed.approve();
-    await feed.publish({}, { notWithdrawn: [gate.digest] });
+    await feed.approve(feed.policy(), [gate.digest]);
+    await feed.publish();
     assert.deepStrictEqual(await offered(reader(feed)), ['acme/gate 1']);
   });
 
@@ -104,6 +108,80 @@ describe('a feed', () => {
     await feed.publish();
     for (const [name, bytes] of old) feed.roles.set(name, bytes);
     assert.match(await refused(feed.publish()), /Approval 2 is published already/);
+  });
+
+  test('goes on from what its own keys signed, and from nothing else that lies there', async () => {
+    using feed = await outWith(await made('acme/gate'));
+    const mac = reader(feed);
+    await offered(mac);
+    const path = join(feed.folder, 'metadata/timestamp.json');
+    const right = readFileSync(path, 'utf8');
+    // Whoever has the web server alone: the next version would be more than a number can count.
+    const forged = JSON.parse(right);
+    forged.signed.version = Number.MAX_SAFE_INTEGER - 1;
+    writeFileSync(path, JSON.stringify(forged));
+    feed.at += DAY;
+    assert.match(await refused(feed.publish()), /not signed by the feed’s keys/);
+    await feed.publish({}, { anew: true });
+    assert.deepStrictEqual(await offered(mac), ['acme/gate 1']);
+  });
+
+  test('goes on for the Macs that know it from an empty place, as on another host', async () => {
+    using feed = await outWith(await made('acme/gate'));
+    const mac = reader(feed);
+    for (let day = 0; day < 3; day += 1) {
+      feed.at += DAY;
+      await feed.publish();
+    }
+    await offered(mac);
+    rmSync(feed.folder, { recursive: true });
+    feed.at += DAY;
+    await feed.publish();
+    assert.deepStrictEqual(await offered(mac), ['acme/gate 1']);
+  });
+
+  test('is never published over another feed', async () => {
+    using feed = await outWith(await made('acme/gate'));
+    using other = await outWith(await made('acme/echo'));
+    await other.approve();
+    const { store, source } = feed;
+    const over = publish({
+      ...{ feed: other.approved, store, source, online: other.onlineKey, at: other.at },
+      ...{ status: { paused: [], withdrawn: [], unfit: [] }, decisions: 0, anew: true },
+    });
+    assert.match(await refused(over), /Another feed is published there/);
+  });
+
+  test('an old copy of its folder brings nothing back', async () => {
+    const gate = await made('acme/gate');
+    using feed = await outWith(gate);
+    const withdrawn = [{ sha256: gate.digest, reason: 'Harmful', since: '2027-01-10T08:00:00Z' }];
+    await feed.publish({ withdrawn }, { decisions: 1 });
+    feed.at += DAY;
+    assert.match(await refused(feed.publish()), /older than the one that was published last/);
+    // Nor one where somebody took the line out by hand.
+    await feed.publish({}, { decisions: 1 });
+    assert.deepStrictEqual(await offered(reader(feed)), []);
+  });
+
+  test('a file that was damaged where it lies is put again', async () => {
+    const gate = await made('acme/gate');
+    using feed = await outWith(gate);
+    const path = join(feed.folder, 'targets', storedAt(gate.file.path, gate.file.sha256).slice(8));
+    const right = readFileSync(path);
+    writeFileSync(path, right.fill(0, 0, 9));
+    await feed.publish();
+    assert.strictEqual(
+      createHash('sha256').update(readFileSync(path)).digest('hex'),
+      gate.file.sha256,
+    );
+  });
+
+  test('two at once go one after the other', async () => {
+    using feed = await outWith(await made('acme/gate'));
+    const mac = reader(feed);
+    await Promise.all([1, 2, 3].map(() => feed.publish()));
+    assert.deepStrictEqual(await offered(mac), ['acme/gate 1']);
   });
 
   test('nothing is out when a Mac would refuse it', async () => {
@@ -174,11 +252,7 @@ describe('the keys', () => {
 
     feed.onlineKey = pemSigner(makeKey('ed25519'));
     await feed.root();
-    assert.strictEqual(
-      await refused(feed.publish()),
-      'signature',
-      'status is still by the old one',
-    );
+    assert.match(await refused(feed.publish()), /still names the online key before/);
     await feed.approve();
     await feed.publish();
     assert.deepStrictEqual(await offered(mac), ['acme/gate 1']);
@@ -191,10 +265,16 @@ describe('the keys', () => {
     const before = feed.roots.at(-1) ?? null;
     const body = composeRoot({ name: 'Studio', keepers: feed.keepers, before, at: START });
     const half = await signed(body, [one]);
+    // A name under it is no signature.
+    const forged = JSON.parse(new TextDecoder().decode(half));
+    forged.signatures.push({ keyid: two.public.id, sig: '00' });
+    const lie = new TextEncoder().encode(JSON.stringify(forged));
+    assert.ok(!areRoots([...feed.roots, lie]));
     feed.roots.push(half);
     assert.strictEqual(await refused(feed.publish()), 'signature');
     feed.roots.pop();
     feed.roots.push(await signMore(await signMore(half, two), two));
+    assert.ok(areRoots(feed.roots));
     await feed.publish();
     assert.deepStrictEqual(await offered(reader(feed)), ['acme/gate 1']);
   });

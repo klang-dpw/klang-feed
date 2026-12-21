@@ -63,7 +63,8 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
     throw new Wrong(`${o.id} is no id: it is <publisher>/<plugin>, in a–z, 0–9 and -.`);
   if (!o.files.length) throw new Wrong('Give the plugin’s own file: --file <zip, dmg or pkg>.');
   const into = join(folder.path, 'drafts', o.id);
-  if (await stat(into).catch(() => null)) throw new Wrong(`There is a draft at ${into} already.`);
+  if (await stat(into).catch(() => null))
+    throw new Wrong(`There is a draft at ${into} already. Add it, or delete it.`);
   const work = await mkdtemp(join(tmpdir(), 'klang-feed-new-'));
   const notes: string[] = [];
   try {
@@ -76,6 +77,7 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
     const way = before?.manifest.install.find((each) => each.how === 'ready-made');
     if (before && before.manifest.install.length > 1)
       notes.push('Its other ways to install are left out: write them again for this release.');
+    notes.push(`It says that it came out today: if it didn’t, change “release.publishedAt”.`);
     const own = o.files.some(({ url }) => url === null);
     if (own && !way?.permission)
       notes.push('It says that the file is yours to pass on: if it isn’t, change “permission”.');
@@ -123,7 +125,7 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
 async function lastOf(folder: FeedFolder, id: string) {
   const last = (await folder.revisions()).filter((each) => each.id === id).at(-1);
   if (!last) return null;
-  const text = await writeManifest(JSON.parse(await folder.manifestText(last)));
+  const text = await writeManifest(await folder.manifest(last));
   return { manifest: (await readManifest(text)).manifest, pictures: await folder.pictures(last) };
 }
 

@@ -20,10 +20,15 @@ export async function renew(o: {
   readonly before: Roles;
   readonly status: Omit<Status, 'format' | 'at'>;
   readonly online: Signer;
+  /** How many decisions the status is made from, for whoever publishes next. */
+  readonly decisions: number;
 }): Promise<{ readonly roles: Roles; readonly document: Uint8Array }> {
+  // Never lower than a Mac may have seen: counted on from what is out, and by the clock where nothing is, as after a
+  // move to another host.
+  const seconds = Math.floor(o.at / 1000);
   const next = (role: string) => {
     const file = o.before.get(role);
-    return file ? bodyOf(file).version + 1 : 1;
+    return Math.max(file ? bodyOf(file).version + 1 : 1, seconds);
   };
   const expires = inDays(o.at, ONLINE_DAYS);
   const document = write('status', {
@@ -33,6 +38,7 @@ export async function renew(o: {
   const status = await signed(
     body('targets', next('status'), expires, {
       targets: { [STATUS_PATH]: { length: document.length, hashes: { sha256: sha256(document) } } },
+      'x-klang': { decisions: o.decisions },
     }),
     [o.online],
   );

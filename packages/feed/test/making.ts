@@ -112,18 +112,18 @@ export class Feed {
       ...over,
     };
   }
-  compose(policy = this.policy()) {
+  compose(policy = this.policy(), notWithdrawn: readonly string[] = []) {
     return composeApproval({
       ...{ at: this.at, before: this.roles, keepers: this.keepers, bits: 3, policy },
       packages: this.files
         .filter(({ manifest }) => policy.packages[manifest.id]?.offered === manifest.revision)
         .map(({ manifest, digest }) => ({ digest, manifest })),
       files: this.files.map(({ file }) => file),
-      ...{ source: null, tool: { name: 'test', version: '1' } },
+      ...{ source: null, tool: { name: 'test', version: '1' }, notWithdrawn },
     });
   }
-  async approve(policy = this.policy()): Promise<string[]> {
-    const { roles, documents } = this.compose(policy);
+  async approve(policy = this.policy(), notWithdrawn?: readonly string[]): Promise<string[]> {
+    const { roles, documents } = this.compose(policy, notWithdrawn);
     for (const [name, of] of roles) this.roles.set(name, await signed(of, [this.approvalKey]));
     this.documents = documents;
     return [...roles.keys()];
@@ -136,10 +136,10 @@ export class Feed {
     });
     return { roots, roles, documents, files: new Map(files) };
   }
-  publish(status: Partial<typeof NOTHING> = {}, more: { notWithdrawn?: string[] } = {}) {
+  publish(status: Partial<typeof NOTHING> = {}, more: { decisions?: number; anew?: boolean } = {}) {
     const { approved: feed, store, source, onlineKey: online, at } = this;
     return publish({
-      ...{ feed, store, source, online, at },
+      ...{ feed, store, source, online, at, decisions: 0 },
       status: { ...NOTHING, ...status },
       ...more,
     });

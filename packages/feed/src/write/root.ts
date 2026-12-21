@@ -1,7 +1,9 @@
 /** The root: who holds every other role, and the feed's name (klang-feed/1 §1). */
+import { PLAIN } from '../documents.ts';
 import { FEED } from '../form.ts';
 import type { PublicKey } from './keys.ts';
-import { type Body, body, bodyOf, type Holders, holds, inDays, keysOf } from './roles.ts';
+import { NotWritten } from './problem.ts';
+import { type Body, body, bodyOf, type Holders, holds, inDays, isBy, keysOf } from './roles.ts';
 
 export const ROOT_DAYS = 365;
 
@@ -27,6 +29,8 @@ export function composeRoot(o: {
   // Whoever takes the machine that publishes daily must not be able to approve anything.
   if ([...root.keys, ...approval.keys].some(({ id }) => id === online.id))
     throw new Error('The online key signs nothing but status, snapshot and timestamp.');
+  if (o.name.length > 80 || !PLAIN.test(o.name))
+    throw new NotWritten('A feed’s name is plain text on one line, of 1 to 80 characters.');
   const daily = { keys: [online], threshold: 1 };
   return body('root', (o.before ? bodyOf(o.before).version : 0) + 1, inDays(o.at, ROOT_DAYS), {
     consistent_snapshot: true,
@@ -39,6 +43,17 @@ export function composeRoot(o: {
   });
 }
 
+/** Whether these are one feed's roots: each signed by enough holders of itself and of the one before it. */
+export function areRoots(roots: readonly Uint8Array[]): boolean {
+  return roots.every((root, index) => {
+    const before = roots[index - 1];
+    return (
+      bodyOf(root).version === index + 1 &&
+      isBy(root, readRoot(root).keepers.root) &&
+      (!before || isBy(root, readRoot(before).keepers.root))
+    );
+  });
+}
 /** What a root says, for whoever writes the roles below it. */
 export function readRoot(file: Uint8Array): { readonly name: string; readonly keepers: Keepers } {
   const root = bodyOf(file) as unknown as {

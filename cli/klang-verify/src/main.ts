@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { folderSource, httpsSource } from '@klang-feed/feed';
-import { feedAt, receiptsIn, verify } from './verify.ts';
+import { feedAt, receiptsIn, unnamedIn, verify } from './verify.ts';
 
 const HELP = `klang-verify: whether the plugins placed on this Mac are what their feed offers and their makers made
 
@@ -12,10 +12,16 @@ const HELP = `klang-verify: whether the plugins placed on this Mac are what thei
                [--quick]                 without opening the makers' files again
                [--library <folder>]      another Library than your own
 
-It changes nothing. It reads the receipts an installer wrote, every plug-in they name, the feeds, and the makers' files.`;
+It changes nothing. It reads the receipts an installer wrote, every plug-in they name, the feeds, and the makers' files.
+It ends with 0 when all was checked and is right, 1 when something is wrong, 2 when something couldn't be checked.`;
 
-const say = (line = '') => void process.stdout.write(`${line}\n`);
-async function run(): Promise<boolean> {
+/** A receipt is anybody's file: nothing in it may move the cursor, or end a line. */
+const plain = (text: string) =>
+  text.replace(/[\p{Cc}\u200e\u200f\u2028-\u202e\u2066-\u2069]/gu, '\ufffd');
+const say = (line = '') => void process.stdout.write(`${plain(line)}\n`);
+/** Everything was looked at and is right; something is wrong; something couldn't be looked at. */
+const [RIGHT, WRONG, UNSURE] = [0, 1, 2];
+async function run(): Promise<number> {
   const { values } = parseArgs({
     options: {
       ...{ receipts: { type: 'string' }, feed: { type: 'string', multiple: true } },
@@ -25,7 +31,7 @@ async function run(): Promise<boolean> {
   } as const);
   if (values.help || !values.receipts || !values.feed?.length) {
     say(HELP);
-    return values.help === true;
+    return values.help ? RIGHT : WRONG;
   }
   const feeds = new Map<string, { root: Uint8Array; source: ReturnType<typeof folderSource> }>();
   for (const at of values.feed) {
@@ -34,11 +40,17 @@ async function run(): Promise<boolean> {
     say(`${at}: the feed ${id}`);
     feeds.set(id, { root, source });
   }
-  const read = await receiptsIn(resolve(values.receipts));
+  const folder = resolve(values.receipts);
+  const read = await receiptsIn(folder);
+  if (!read.length) {
+    say(`There are no receipts in ${folder}: they are .json files, directly in it.`);
+    return UNSURE;
+  }
   const library = resolve(values.library ?? join(homedir(), 'Library'));
+  const receipts = read.flatMap(({ receipt }) => receipt ?? []);
+  const places = { library, plugins: join(library, 'Audio/Plug-Ins') };
   const verdicts = await verify({
-    receipts: read.flatMap(({ receipt }) => receipt ?? []),
-    places: { library, plugins: join(library, 'Audio/Plug-Ins') },
+    ...{ receipts, places },
     ...{ feeds, made: !values.quick },
   });
   for (const { file, why } of read)
@@ -47,14 +59,22 @@ async function run(): Promise<boolean> {
     say(`${wrong.length ? '✗' : unchecked.length ? '–' : '✓'} ${name} ${version} (${from})`);
     for (const each of [...wrong, ...unchecked]) say(`    ${each}`);
   }
+  const unnamed = await unnamedIn(places, receipts);
+  if (unnamed.length) {
+    say(`${unnamed.length} more lie there, of which no receipt says anything:`);
+    for (const each of unnamed) say(`    ${each}`);
+  }
   const bad =
     verdicts.filter(({ wrong }) => wrong.length).length + read.filter(({ why }) => why).length;
-  say(`${read.length} plugins, ${bad} with something wrong.`);
-  return bad === 0;
+  const open = verdicts.filter(({ wrong, unchecked }) => !wrong.length && unchecked.length).length;
+  say(
+    `${read.length} plugin${read.length === 1 ? '' : 's'}: ${bad} with something wrong, ${open} not wholly checked.`,
+  );
+  return bad ? WRONG : open ? UNSURE : RIGHT;
 }
 try {
-  process.exitCode = (await run()) ? 0 : 1;
+  process.exitCode = await run();
 } catch (error) {
-  process.stderr.write(`${error instanceof Error ? error.message : error}\n`);
-  process.exitCode = 1;
+  process.stderr.write(`${plain(error instanceof Error ? error.message : String(error))}\n`);
+  process.exitCode = WRONG;
 }

@@ -1,91 +1,84 @@
-/** What an approval would say yes to, against the one before: everything a person has to have seen (klang-feed approve). */
+/**
+ * What a signature says yes to, against what was signed before: everything it signs, in lines a person reads. Nothing is
+ * left out for being thought harmless; what changes whose code runs, or where, is marked.
+ */
 import type { Policy } from '@klang-feed/feed';
+import { bodyOf, type Holders, type Keepers, readRoot } from '@klang-feed/feed/write';
 import type { KlangPackage } from '@klang-feed/package';
+import { facts } from './facts.ts';
 import type { Made } from './made.ts';
 import type { Offer } from './offer.ts';
 
 const list = (values: readonly string[]) => [...new Set(values)].sort().join(', ') || 'none';
-/** What matters of a package to somebody who will run it, each as one line of text. */
-function sensitive(manifest: KlangPackage): Map<string, string> {
-  const ways = manifest.install.flatMap((way) => (way.how === 'ready-made' ? [way] : []));
-  const { bundles, plugins, data } = manifest.contents;
-  return new Map([
-    ['version', manifest.release?.version ?? 'none'],
-    ['name', manifest.product.name],
-    ['maker', manifest.product.maker],
-    ['licence', `${manifest.licence.plugin}${manifest.licence.mustAccept ? ', to accept' : ''}`],
-    ['website', manifest.links.website ?? 'none'],
-    ['source', manifest.links.source ?? 'none'],
-    ['plugins', list(plugins.map(({ name }) => name))],
-    ['bundles', list(bundles.map(({ name }) => name))],
-    [
-      'native IDs',
-      list(
-        bundles.flatMap(({ format, components }) =>
-          components.map(({ nativeId }) => `${format} ${nativeId}`),
-        ),
-      ),
-    ],
-    ['folders for its data', list(data.map(({ to }) => to))],
-    [
-      'signed by',
-      list(
-        ways.flatMap(({ signing }) => signing.map((each) => each.team ?? `nobody (${each.level})`)),
-      ),
-    ],
-    [
-      'ways to install',
-      list(
-        manifest.install.map((way) => (way.how === 'source' ? `source ${way.commit}` : way.how)),
-      ),
-    ],
-    [
-      'files',
-      list(
-        ways.flatMap(({ files }) =>
-          files.map((file) => `${file.sha256.slice(0, 12)} from ${file.url ?? 'this feed'}`),
-        ),
-      ),
-    ],
-  ]);
+/** Whoever changes one of these changes what runs, whose it is, or what a project finds. */
+const MARKED =
+  /^(?:product\.(?:name|maker)|licence\.|links\.|install|updates|release\.askFirst|contents\.(?:plugins|data)|contents\.bundles.*(?:components|name|format)|provenance\.origin)/;
+const factsOf = ({ format: _, id: _id, revision: _revision, ...says }: KlangPackage) => facts(says);
+
+/** Everything a package's manifest says, or what it says otherwise than the one before. */
+function against(one: Made, before: Made | null): string[] {
+  const lines: string[] = [];
+  const says = factsOf(one.manifest);
+  const said = before && factsOf(before.manifest);
+  for (const [what, value] of says) {
+    const last = said?.get(what);
+    const mark = said && MARKED.test(what) ? '!' : ' ';
+    if (!said) lines.push(`    ${what}: ${value}`);
+    else if (last === undefined) lines.push(`  ${mark} ${what}: ${value} (new)`);
+    else if (last !== value) lines.push(`  ${mark} ${what}: ${last}`, `        now: ${value}`);
+  }
+  for (const [what, value] of said ?? [])
+    if (!says.has(what)) lines.push(`  ${MARKED.test(what) ? '!' : ' '} ${what}: ${value} (gone)`);
+  for (const { sha256, bytes, from } of one.served.values())
+    lines.push(
+      `    served by this feed: ${sha256}, ${bytes} bytes, ${from ? `fetched from ${from}` : 'out of files/'}`,
+    );
+  return lines;
 }
 
+/** The approval before, and what the folder still has of the packages it offered. */
+export interface Before {
+  readonly policy: Policy;
+  readonly made: readonly Made[];
+  readonly targets: Uint8Array;
+}
 export interface Changes {
   readonly lines: readonly string[];
-  /** Ids whose offered revision is another than before: what has to be validated anew. */
-  readonly changed: readonly string[];
+  /** What nobody has signed before, or offers anew: what has to be validated for this signature. */
+  readonly changed: readonly Made[];
 }
 export function changesOf(
   offer: Offer,
-  before: { readonly policy: Policy; readonly made: readonly Made[] } | null,
+  before: Before | null,
+  o: { readonly keepers: Keepers; readonly notWithdrawn: readonly string[] },
 ): Changes {
-  const lines: string[] = [];
-  const changed: string[] = [];
-  const at = (made: readonly Made[], id: string, revision: number | undefined) =>
-    made.find((each) => each.id === id && each.revision === revision);
+  const lines = before ? byOtherKeys(o.keepers, before.targets) : [];
+  const changed: Made[] = [];
   const was = before?.policy.packages ?? {};
+  const ofId = Map.groupBy(offer.made, ({ id }) => id);
   for (const [id, now] of Object.entries(offer.policy.packages)) {
-    const one = at(offer.made, id, now.offered);
-    if (!one) continue;
     const old = was[id];
-    const previous = old && at(before?.made ?? [], id, old.offered);
-    if (old?.offered !== now.offered) {
-      changed.push(id);
+    const its = ofId.get(id) ?? [];
+    const last = before?.made.find((each) => each.id === id && each.revision === old?.offered);
+    let previous = last ?? null;
+    for (const one of its) {
+      const isOffered = one.revision === now.offered;
+      const anew = isOffered && old?.offered !== now.offered;
+      if (!anew && !offer.unsigned.has(one)) continue;
+      changed.push(one);
+      const place = isOffered ? '' : ', to be had beside the newest';
       lines.push(
-        `${old ? 'changed' : 'new'}: ${id}, revision ${old ? `${old.offered} → ` : ''}${now.offered}`,
+        `${old ? 'changed' : 'new'}: ${id}, revision ${old && isOffered ? `${old.offered} → ` : ''}${one.revision}${place}`,
       );
-      const before_ = previous && sensitive(previous.manifest);
-      for (const [what, says] of sensitive(one.manifest)) {
-        const said = before_?.get(what);
-        if (said === undefined) lines.push(`    ${what}: ${says}`);
-        else if (said !== says) lines.push(`  ! ${what}: ${said}`, `        now: ${says}`);
-      }
-      if (one.served.size) lines.push(`    served by this feed: ${list([...one.served.keys()])}`);
+      if (old && !last && !previous)
+        lines.push('  ! the revision before isn’t in the folder any more, so all of it is shown');
+      lines.push(...against(one, previous));
+      previous = one;
     }
     for (const [what, a, b] of [
       ['still good', list((old?.earlier ?? []).map(String)), list(now.earlier.map(String))],
       ['floor', String(old?.floor ?? 1), String(now.floor)],
-      ['installs by itself', says(old?.byItself), says(now.byItself)],
+      ['installs by itself', byItself(old?.byItself), byItself(now.byItself)],
     ] as const)
       if (a !== b) lines.push(`  ${id}, ${what}: ${a} → ${b}`);
   }
@@ -95,9 +88,48 @@ export function changesOf(
   for (const each of offer.policy.withdrawn)
     if (!gone.has(each.sha256))
       lines.push(`withdrawn for ever: ${each.id ?? ''} ${each.sha256}: ${each.say}`);
+  for (const digest of o.notWithdrawn)
+    lines.push(`! not withdrawn any more, by your word: ${digest}`);
   return { lines, changed };
 }
-const says = (all: Policy['packages'][string]['byItself'] = []) =>
+const byItself = (all: Policy['packages'][string]['byItself'] = []) =>
   list(
     all.map((each) => `${each.revision} over ${each.from.join(', ')} on ${each.for.join(', ')}`),
   );
+
+const held = ({ keys, threshold }: Holders) =>
+  `${threshold} of ${keys.map(({ id }) => id.slice(0, 16)).join(', ')}`;
+/** Keys that count now and didn't when the approval before was signed: a new root names them. */
+function byOtherKeys({ approval, online }: Keepers, targets: Uint8Array): string[] {
+  const { delegations } = bodyOf(targets) as unknown as {
+    delegations: { roles: { name: string; keyids: string[]; threshold: number }[] };
+  };
+  const was = (name: string) => {
+    const role = delegations.roles.find((each) => each.name === name);
+    return `${role?.threshold} of ${role?.keyids.map((id) => id.slice(0, 16)).join(', ')}`;
+  };
+  return [
+    ['the approval key', was('plugins'), held(approval)],
+    ['the online key', was('status'), held({ keys: [online], threshold: 1 })],
+  ].flatMap(([what, a, b]) => (a === b ? [] : [`! ${what} is another: ${a} → ${b}`]));
+}
+
+/** What signing a root says yes to: who may sign what from then on. */
+export function rootChanges(before: Uint8Array | null, next: Uint8Array): string[] {
+  const says = (root: Uint8Array) => {
+    const { name, keepers } = readRoot(root);
+    return new Map([
+      ['its name', name],
+      ['the root’s keys', held(keepers.root)],
+      ['the approval’s keys', held(keepers.approval)],
+      ['the online key', keepers.online.id.slice(0, 16)],
+      ['until', bodyOf(root).expires],
+    ]);
+  };
+  const was = before && says(before);
+  return [...says(next)].map(([what, now]) => {
+    const old = was?.get(what);
+    if (old === undefined || old === now) return `  ${what}: ${now}`;
+    return `${what === 'until' ? ' ' : '!'} ${what}: ${old} → ${now}`;
+  });
+}

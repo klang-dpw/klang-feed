@@ -1,6 +1,8 @@
 /** From a signed approval, its owner's decisions and validation's reports, to the feed that Macs read. */
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { type FeedSource, type FeedStore, folderSource, type Status } from '@klang-feed/feed';
 import {
@@ -9,7 +11,7 @@ import {
   folderStore,
   type Published,
   publish,
-  publishedRoles,
+  publishedIn,
   type Signer,
   storedAt,
 } from '@klang-feed/feed/write';
@@ -19,6 +21,7 @@ import { type Made, picturesOf } from './made.ts';
 import { policyOf, signedSoFar } from './offer.ts';
 import type { Reports } from './validate/index.ts';
 import { pausesOf } from './validate/report.ts';
+import { reason, type Web } from './validate/web.ts';
 
 const streamOf = (bytes: Uint8Array<ArrayBuffer>) => async () => new Blob([bytes]).stream();
 
@@ -52,6 +55,10 @@ export async function publishTo(
     readonly source: FeedSource;
     readonly online: Signer;
     readonly reports: Reports | null;
+    /** Where the files that `hosted.json` names elsewhere are had from; null: from nowhere. */
+    readonly web: Web | null;
+    /** Compares every file that is out by its digest, and begins again where what lies there isn't this feed. */
+    readonly repair?: boolean | undefined;
     readonly at?: number;
     readonly signal?: AbortSignal;
   },
@@ -60,58 +67,81 @@ export async function publishTo(
   const approval = approvals.at(-1);
   if (!approval) throw new Wrong('Nobody has approved this feed yet: “klang-feed approve”.');
   const signal = o.signal ?? new AbortController().signal;
-  const out = await publishedRoles(o.source, signal);
-  const same = (out && bodyOf(out.roles.get('targets') as Uint8Array).version) === approval.number;
-  const feed: ApprovedFeed = {
-    ...{ roots, roles: signedSoFar(approvals) },
-    // What is out was compared when it went out, and lies in the store: it is only renewed.
-    ...(same ? await stored(o.source, approval, signal) : await remade(folder, approval, signal)),
-  };
-  const { notWithdrawn } = await folder.decisions();
-  return publish({
-    ...{ feed, store: o.store, source: o.source, online: o.online, signal },
-    status: await statusOf(folder, approval, o.reports),
-    notWithdrawn: notWithdrawn.map(({ sha256 }) => sha256),
-    ...(o.at === undefined ? {} : { at: o.at }),
-  });
+  const roles = signedSoFar(approvals);
+  const out = o.repair ? null : await publishedIn(o.source, { roots, signal });
+  const same =
+    out !== null &&
+    bodyOf(out.roles.get('targets') as Uint8Array).version === approval.number &&
+    (await isWhole(o.store, roles));
+  const work = await mkdtemp(join(tmpdir(), 'klang-feed-publish-'));
+  try {
+    return await publish({
+      feed: {
+        ...{ roots, roles },
+        // What is out was compared when it went out, and lies there whole: it is only renewed.
+        ...(same
+          ? await stored(o.source, approval, signal)
+          : await remade(folder, approval, (each) => fileOf(folder, each, { web: o.web, work }))),
+      },
+      ...{ store: o.store, source: o.source, online: o.online, signal },
+      status: await statusOf(folder, approval, o.reports),
+      decisions: (await folder.decisions()).number,
+      anew: o.repair ?? false,
+      ...(o.at === undefined ? {} : { at: o.at }),
+    });
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
 }
 type Contents = Pick<ApprovedFeed, 'documents' | 'files'>;
+type Targets = Record<string, { length: number; hashes: { sha256: string } }>;
+const targetsOf = (role: Uint8Array) =>
+  Object.entries((bodyOf(role) as unknown as { targets?: Targets }).targets ?? {});
 
-async function remade(
-  folder: FeedFolder,
-  approval: Approval,
-  signal: AbortSignal,
-): Promise<Contents> {
+/** Whether everything an approval signed lies in the store, each as long as it should be. */
+async function isWhole(store: FeedStore, roles: ReadonlyMap<string, Uint8Array>): Promise<boolean> {
+  const there = new Map<string, number>();
+  for await (const { path, bytes } of store.list()) there.set(path, bytes);
+  return [...roles.values()]
+    .flatMap(targetsOf)
+    .every(([path, { length, hashes }]) => there.get(storedAt(path, hashes.sha256)) === length);
+}
+
+type Served = Made['served'] extends ReadonlyMap<string, infer Of> ? Of : never;
+type Open = (of: Served) => Promise<ReadableStream<Uint8Array>>;
+async function remade(folder: FeedFolder, approval: Approval, opened: Open): Promise<Contents> {
   const { composed, made } = await again(folder, approval);
-  const files = made.flatMap((each) => filesOf(folder, each, signal));
+  const files = made.flatMap((each) => filesOf(each, opened));
   return { documents: composed.documents, files: new Map(files) };
 }
-function filesOf(folder: FeedFolder, made: Made, signal: AbortSignal) {
+function filesOf(made: Made, opened: Open) {
   const [first] = made.files;
   if (!first) return [];
   const pictures = picturesOf(made);
   return made.files.map(({ path, sha256 }) => {
     const served = made.served.get(path);
     const bytes = pictures.get(path) ?? (path === first.path ? made.bytes : null);
-    const open = served
-      ? () => fileOf(folder, served, signal)
-      : streamOf(bytes ?? new Uint8Array());
+    const open = served ? () => opened(served) : streamOf(bytes ?? new Uint8Array());
     return [path, { sha256, open }] as const;
   });
 }
 /** A file the feed serves: out of its folder, or from where it is. The store compares its digest. */
 async function fileOf(
   folder: FeedFolder,
-  { sha256, archive, from }: { sha256: string; archive: string; from: string | null },
-  signal: AbortSignal,
+  { sha256, bytes, archive, from }: Served,
+  { web, work }: { readonly web: Web | null; readonly work: string },
 ): Promise<ReadableStream<Uint8Array>> {
   const path = folder.fileAt(sha256, archive);
   if (await stat(path).catch(() => null))
     return Readable.toWeb(createReadStream(path)) as ReadableStream<Uint8Array>;
-  if (!from) throw new Wrong(`The feed serves ${sha256}, and files/ hasn’t it.`);
-  const answer = await fetch(from, { signal });
-  if (!answer.ok || !answer.body) throw new Wrong(`${from} answered ${answer.status}.`);
-  return answer.body;
+  if (!from || !web)
+    throw new Wrong(`The feed is to serve ${sha256}.${archive}, and files/ hasn’t it.`);
+  const into = join(work, sha256);
+  // As validation asks: never on the publisher's own network, and no byte more than was approved.
+  await web.digest(from, bytes, into).catch((error: unknown) => {
+    throw new Wrong(`${from} can’t be had: ${reason(error)}`);
+  });
+  return Readable.toWeb(createReadStream(into)) as ReadableStream<Uint8Array>;
 }
 
 /** The documents of the approval that is out, from the store. Its plugins' files are there already. */
@@ -120,11 +150,8 @@ async function stored(
   approval: Approval,
   signal: AbortSignal,
 ): Promise<Contents> {
-  const { targets } = bodyOf(approval.roles.get('targets') as Uint8Array) as unknown as {
-    targets: Record<string, { length: number; hashes: { sha256: string } }>;
-  };
   const documents = new Map<string, Uint8Array>();
-  for (const [path, { length, hashes }] of Object.entries(targets)) {
+  for (const [path, { length, hashes }] of targetsOf(approval.roles.get('targets') as Uint8Array)) {
     const got = await source.get(storedAt(path, hashes.sha256), { most: length, signal });
     if (typeof got === 'string') throw new Wrong(`What is published lacks ${path}.`);
     documents.set(path, got.bytes);
@@ -132,6 +159,14 @@ async function stored(
   return { documents, files: new Map() };
 }
 
+/** The folder a feed is served from. Everything in it is for everybody, so it is never the one it is made in. */
+export async function servedFrom(path: string) {
+  const is = await stat(path).catch(() => null);
+  if (is && !is.isDirectory()) throw new Wrong(`${path} is a file, and a feed is a folder.`);
+  if (await stat(join(path, 'feed/feed.json')).catch(() => null))
+    throw new Wrong(`${path} is the folder a feed is made in. Serve another one.`);
+  return folderPlace(path);
+}
 export const folderPlace = (path: string) => ({
   store: folderStore(path),
   source: folderSource(path),

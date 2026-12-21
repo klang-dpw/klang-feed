@@ -19,7 +19,12 @@ const text = (licence: string) => licence.replace(/-(?:only|or-later)$/, '');
 
 export async function rights(
   { manifest }: Of,
-  o: { github: GitHub; last: Report | null; now: Date; licences: readonly string[] },
+  o: {
+    github: Pick<GitHub, 'project'>;
+    last: Report | null;
+    now: Date;
+    licences: readonly string[];
+  },
 ): Promise<Look[]> {
   const { licence, install, media, links } = manifest;
   const look = (check: Look['check'], found?: string): Look => ({

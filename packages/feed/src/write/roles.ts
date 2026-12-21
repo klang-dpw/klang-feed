@@ -4,7 +4,7 @@
  */
 import json from '@tufjs/canonical-json';
 import { bodyDigest, DAY, signedOf } from '../form.ts';
-import type { PublicKey, Signer } from './keys.ts';
+import { isSigned, type PublicKey, type Signer } from './keys.ts';
 
 export type Body = Record<string, unknown> & {
   readonly _type: string;
@@ -62,8 +62,15 @@ export const signMore = (file: Uint8Array, signer: Signer): Promise<Uint8Array> 
 export const bodyOf = (file: Uint8Array): Body => signedOf(file, 'A role') as Body;
 export const signaturesOf = (file: Uint8Array): readonly Signature[] =>
   (JSON.parse(new TextDecoder().decode(file)) as { signatures: Signature[] }).signatures;
-/** Whether enough of these keys' holders put their name on it. That the signatures hold, the read back finds. */
-export const isBy = (file: Uint8Array, { keys, threshold }: Holders): boolean =>
-  keys.filter(({ id }) => signaturesOf(file).some(({ keyid }) => keyid === id)).length >= threshold;
+/** Whether enough of these keys' holders signed it: a signature that doesn't hold is nobody's. */
+export function isBy(file: Uint8Array, { keys, threshold }: Holders): boolean {
+  const bytes = new TextEncoder().encode(json.canonicalize(bodyOf(file)));
+  const signatures = signaturesOf(file);
+  const holders = new Map(keys.map((key) => [key.id, key]));
+  const held = [...holders.values()].filter((key) =>
+    signatures.some(({ keyid, sig }) => keyid === key.id && isSigned(key, bytes, sig)),
+  );
+  return held.length >= threshold;
+}
 /** What `bins/index.json` says of a role: its version, and the digest of its signed body. */
 export const standsFor = (of: Body) => ({ version: of.version, signed: bodyDigest(of) });

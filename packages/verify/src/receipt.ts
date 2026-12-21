@@ -1,4 +1,5 @@
 /** `klang-receipt/4`: what was placed on a Mac, as its installer wrote it down (spec/receipt/klang-receipt-4.md). */
+import { wrongWith } from '@klang-feed/package';
 import * as z from 'zod/mini';
 
 const digest = z.string().check(z.regex(/^[a-f0-9]{64}$/));
@@ -44,4 +45,8 @@ export const receiptSchema = z.object({
 });
 export type Receipt = z.infer<typeof receiptSchema>;
 /** Throws where it is none: one that can't be read is said, never taken for "nothing was placed". */
-export const readReceipt = (text: string): Receipt => receiptSchema.parse(JSON.parse(text));
+export function readReceipt(text: string): Receipt {
+  const read = receiptSchema.safeParse(JSON.parse(text));
+  if (!read.success) throw new Error(`Its ${wrongWith(read.error)}.`);
+  return read.data;
+}

@@ -12,6 +12,7 @@ import * as z from 'zod/mini';
 import { canonical } from './canonical.ts';
 import { componentKey, isNativeId } from './native-id.ts';
 import { PackageProblem } from './problem.ts';
+import { wrongWith } from './said.ts';
 
 const FORMAT = 'klang-package/1';
 /** The reader's too. It bounds every text and list in a manifest. */
@@ -526,8 +527,6 @@ export async function readManifest(bytes: Uint8Array<ArrayBuffer>): Promise<Read
     },
   };
 }
-const wrongWith = ({ issues: [first] }: z.core.$ZodError) =>
-  `${first?.path.join('.')} ${first?.message}`.trim();
 const hex = (bytes: ArrayBuffer) =>
   Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
 
@@ -549,7 +548,10 @@ export async function writeManifest(value: unknown): Promise<Uint8Array<ArrayBuf
   const [host] = items(fields(value).install)
     .flatMap(({ files }) => items(files))
     .flatMap(({ url }) => (typeof url === 'string' && !isMakersFile(url) ? [url] : []));
-  if (host !== undefined) throw refuse(`${host} is no way of version 1`);
+  if (host !== undefined)
+    throw refuse(
+      `${host} is no address that every reader fetches files from: those are GitHub releases. Or say that the file may be passed on, for a feed to serve it`,
+    );
   const [unknown] = unknownFields(value, manifest);
   if (unknown) throw refuse(`${unknown} is not a field of it`);
   const within = manifestSchema().safeParse(value);

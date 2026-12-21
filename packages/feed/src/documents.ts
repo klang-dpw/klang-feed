@@ -1,5 +1,5 @@
 /** The JSON a feed signs beside TUF's metadata (klang-feed/1 §3), each checked before anything in it is used. */
-import { canonical } from '@klang-feed/package';
+import { canonical, wrongWith } from '@klang-feed/package';
 import * as z from 'zod/mini';
 import { ID } from './form.ts';
 import { FeedProblem } from './problem.ts';
@@ -98,11 +98,7 @@ export function read<K extends keyof Schemas>(kind: K, bytes: Uint8Array): z.inf
     throw new FeedProblem('newer', `Its ${kind} needs a newer reader.`);
   const parsed = SCHEMAS[kind].safeParse(value);
   if (!parsed.success) {
-    const [first] = parsed.error.issues;
-    throw new FeedProblem(
-      'malformed',
-      `Its ${kind} is wrong: ${first?.path.join('.')} ${first?.message}`.trim(),
-    );
+    throw new FeedProblem('malformed', `Its ${kind} is wrong: ${wrongWith(parsed.error)}`);
   }
   return parsed.data as z.infer<Schemas[K]>;
 }

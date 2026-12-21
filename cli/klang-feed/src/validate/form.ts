@@ -22,8 +22,11 @@ const told = (check: Look['check'], all: readonly Look[]): readonly Look[] =>
   all.length ? all : [right(check)];
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** What only one package may have, each with who has it already. */
-export function owners(entries: readonly Made[]) {
+/**
+ * What only one package may have, each with who has it already. What is offered was there first: one that nobody approved
+ * yet can take nothing from it, and only the newcomer is wrong.
+ */
+export function owners(entries: readonly Made[], offered: ReadonlyMap<string, unknown>) {
   const owner = new Map<string, string[]>();
   const claims = ({ manifest }: Made): string[] => [
     ...manifest.contents.bundles.flatMap((bundle) => [
@@ -44,7 +47,10 @@ export function owners(entries: readonly Made[]) {
       owner.set(each, [...(owner.get(each) ?? []), entry.manifest.id]);
   return (entry: Made): { what: string; of: string }[] =>
     claims(entry).flatMap((what) =>
-      (owner.get(what) ?? []).filter((id) => id !== entry.manifest.id).map((of) => ({ what, of })),
+      (owner.get(what) ?? [])
+        .filter((id) => id !== entry.manifest.id)
+        .filter((id) => offered.has(id) || !offered.has(entry.manifest.id))
+        .map((of) => ({ what, of })),
     );
 }
 

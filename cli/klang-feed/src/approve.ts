@@ -38,8 +38,25 @@ export interface Prepared {
 }
 /** What approving this folder now would sign. */
 export async function prepare(
+  working: FeedFolder,
+  o: {
+    readonly at: number;
+    readonly source: Source;
+    /** Digests that a status withdrew, and that the person approving says were withdrawn wrongly. */
+    readonly notWithdrawn?: readonly string[];
+  },
+): Promise<Prepared> {
+  // From the commit it names and not from what lies around it: what git doesn't have is not what anyone could check.
+  const { folder, close } = await folderAt(working, o.source);
+  try {
+    return await preparedIn(folder, o);
+  } finally {
+    await close();
+  }
+}
+async function preparedIn(
   folder: FeedFolder,
-  o: { readonly at: number; readonly source: Source },
+  { source, notWithdrawn = [], ...o }: Parameters<typeof prepare>[1],
 ): Promise<Prepared> {
   const [settings, roots, approvals] = await Promise.all([
     folder.settings(),
@@ -50,12 +67,17 @@ export async function prepare(
   const at = Math.floor(o.at / 1000) * 1000;
   const offer = await offerOf(folder, { approvals, at: timeOf(at) });
   const before = signedSoFar(approvals);
-  const plan = planOf(offer, { at, before, keepers, settings, source: o.source, tool: TOOL });
+  const plan = planOf(offer, {
+    ...{ at, before, keepers, settings, source, tool: TOOL, notWithdrawn },
+  });
   const last = approvals.at(-1);
-  const earlier = last && { policy: policyOf(last), made: await offeredIn(folder, last) };
+  const earlier = last && {
+    ...{ policy: policyOf(last), made: await offeredIn(folder, last) },
+    targets: last.roles.get('targets') as Uint8Array,
+  };
   return {
     ...{ composed: composeApproval(plan), offer, keepers },
-    changes: changesOf(offer, earlier ?? null),
+    changes: changesOf(offer, earlier ?? null, { keepers, notWithdrawn }),
   };
 }
 /** The packages an approval offered, as far as the folder still has them. */
@@ -85,13 +107,20 @@ export async function sign(
   return approval;
 }
 
+/** Git, as a clone elsewhere would see it: without what this one replaced. */
+const gitIn =
+  ({ path }: FeedFolder) =>
+  async (...args: string[]) =>
+    (
+      await exec('git', ['--no-replace-objects', '-C', path, ...args], { encoding: 'utf8' })
+    ).stdout.trim();
+
 /** The commit a folder is at; null: it is in no repository, or its feed names none. */
 export type Source = { readonly repository: string; readonly commit: string } | null;
 export async function sourceOf(folder: FeedFolder): Promise<Source> {
   const { repository } = await folder.settings();
   if (repository === null) return null;
-  const git = async (...args: string[]) =>
-    (await exec('git', ['-C', folder.path, ...args], { encoding: 'utf8' })).stdout.trim();
+  const git = gitIn(folder);
   // What isn't committed could never be made again by anyone else.
   const open = await git('status', '--porcelain', '--', '.');
   if (open) throw new Wrong(`Commit these first, so anyone can make this approval again:\n${open}`);
@@ -107,19 +136,23 @@ export async function again(
   approval: Approval,
 ): Promise<{ readonly composed: Composed; readonly made: readonly Made[] }> {
   const targets = bodyOf(approval.roles.get('targets') as Uint8Array) as Body & {
-    readonly 'x-klang': { source: Source; tool: { name: string; version: string } };
+    readonly 'x-klang': {
+      source: Source;
+      tool: { name: string; version: string };
+      notWithdrawn?: readonly string[];
+    };
   };
-  const { source, tool } = targets['x-klang'];
+  const { source, tool, notWithdrawn = [] } = targets['x-klang'];
   const at = Date.parse(targets.expires) - APPROVAL_DAYS * DAY;
   const approvals = (await folder.approvals()).filter(({ number }) => number < approval.number);
-  const from = source ? await checkout(folder, source.commit) : { folder, close: async () => {} };
+  const from = await folderAt(folder, source);
   try {
     const [settings, roots] = await Promise.all([from.folder.settings(), from.folder.roots()]);
     const { keepers } = readRoot(roots.at(-1) as Uint8Array);
     const offer = await offerOf(from.folder, { approvals, at: timeOf(at) });
     const before = signedSoFar(approvals);
     const composed = composeApproval(
-      planOf(offer, { at, before, keepers, settings, source, tool }),
+      planOf(offer, { at, before, keepers, settings, source, tool, notWithdrawn }),
     );
     const digests = (roles: Iterable<readonly [string, Body]>) =>
       [...roles].map(([role, body]) => `${role} ${standsFor(body).signed}`).sort();
@@ -143,11 +176,13 @@ export async function again(
   }
 }
 
+/** The feed's folder as a commit has it, where one is named; the one that is worked in, where none is. */
+const folderAt = (folder: FeedFolder, source: Source) =>
+  source ? checkout(folder, source.commit) : Promise.resolve({ folder, close: async () => {} });
 /** The feed's folder as a commit has it, out of the way of the one that is worked in. */
 async function checkout(folder: FeedFolder, commit: string) {
   if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(commit)) throw new Wrong('It names no commit.');
-  const git = async (...args: string[]) =>
-    (await exec('git', ['-C', folder.path, ...args], { encoding: 'utf8' })).stdout.trim();
+  const git = gitIn(folder);
   const at = await mkdtemp(join(tmpdir(), 'klang-feed-commit-'));
   const close = async () => {
     await git('worktree', 'remove', '--force', at).catch(() => undefined);

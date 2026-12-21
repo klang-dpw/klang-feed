@@ -110,7 +110,9 @@ export const before = (last: Report | null, check: Check, about: string | null):
 /** Whether it is time to look again. What was wrong, or was never seen, is looked at every time. */
 export const isDue = (was: Result | null, hours: number, now: Date): boolean =>
   !(was?.outcome === 'passes' || was?.outcome === 'notes') ||
-  now.getTime() - Date.parse(was.at) >= hours * HOUR;
+  now.getTime() - Date.parse(was.at) >= hours * HOUR ||
+  // By a clock that was wrong, or by nobody's.
+  Date.parse(was.at) > now.getTime();
 
 export function settled(look: Look, was: Result | null, now: Date): Result {
   const at = timeOf(now);
@@ -156,7 +158,9 @@ export const accepting = (
         Date.parse(one.until) + 36 * HOUR > now.getTime(),
     );
     const { by = '', why = '', until = '' } = yes ?? {};
-    return { ...each, accepted: each.outcome === 'warns' && yes ? { by, why, until } : null };
+    // Also what isn't sure yet: who knows that a link is down needn't wait for its third try.
+    const warns = each.outcome === 'warns' || (isUnsure(each) && CHECKS[each.check] === 'warns');
+    return { ...each, accepted: warns && yes ? { by, why, until } : null };
   });
 
 const stops = (report: Report) => report.checks.filter(({ outcome }) => outcome === 'stops');
@@ -208,17 +212,24 @@ export interface Pause {
   readonly why: string;
   readonly since: string;
 }
-/** What can't be had from where, by what stops it. A file that is gone says nothing about a copy elsewhere. */
+/**
+ * What changed out in the world since a revision was approved, and where it can't be had from for it. A file that is gone
+ * says nothing about a copy elsewhere. Whatever else stops a package was so when it was approved, or is about the folder:
+ * that is for a person, and takes nothing from the people who have it.
+ */
+const PAUSES: Partial<Record<Check, Place>> = {
+  'file.gone': 'maker',
+  'file.changed': 'maker',
+  'tag.moved': 'source',
+};
 export function pausesOf(report: Report | null): Pause[] {
   if (!report || report.held) return [];
   const found = new Map<Place, Pause>();
-  for (const { check, since } of stops(report))
-    for (const place of check.startsWith('file.')
-      ? (['maker'] as const)
-      : check === 'tag.moved'
-        ? (['source'] as const)
-        : (['maker', 'feed', 'package', 'source'] as const))
-      if (!found.has(place)) found.set(place, { place, why: check, since: since ?? report.at });
+  for (const { check, since } of stops(report)) {
+    const place = PAUSES[check];
+    if (place && !found.has(place))
+      found.set(place, { place, why: check, since: since ?? report.at });
+  }
   return [...found.values()];
 }
 
@@ -239,7 +250,7 @@ export function keepsBack(report: Report | null, digest: string, now: Date): str
         (each) =>
           isWrong(each) ||
           // What only notes keeps nothing back, also where it couldn't be asked.
-          (CHECKS[each.check] !== 'notes' && each.outcome === 'not-run'),
+          (CHECKS[each.check] !== 'notes' && each.outcome === 'not-run' && !each.accepted),
       )
       .map(told),
   ];

@@ -29,20 +29,24 @@ export interface Places {
 /** One item where it lies now. */
 export interface OnDisk {
   readonly item: Item;
-  readonly state: 'same' | 'changed' | 'gone';
+  /** `unreadable`: the disk wouldn't say, which is no answer about the item. */
+  readonly state: 'same' | 'changed' | 'gone' | 'unreadable';
 }
 /** Step 1: whether everything is still what was placed. */
 export async function checkItems(receipt: Receipt, places: Places): Promise<OnDisk[]> {
   return Promise.all(
-    receipt.items.map(async (item) => {
+    receipt.items.map(async (item): Promise<OnDisk> => {
       const at = join(places[item.root], item.place);
-      const is = await lstat(at).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
-        throw error;
-      });
-      if (!is) return { item, state: 'gone' as const };
-      const digest = await digestAt(item, at, is.isDirectory());
-      return { item, state: digest === item.sha256 ? ('same' as const) : ('changed' as const) };
+      try {
+        const is = await lstat(at);
+        // Only a folder or a file has a digest: a pipe would be waited on for ever.
+        const digest =
+          is.isDirectory() || is.isFile() ? await digestAt(item, at, is.isDirectory()) : null;
+        return { item, state: digest === item.sha256 ? 'same' : 'changed' };
+      } catch (error) {
+        const { code } = error as NodeJS.ErrnoException;
+        return { item, state: code === 'ENOENT' || code === 'ENOTDIR' ? 'gone' : 'unreadable' };
+      }
     }),
   );
 }
@@ -77,8 +81,12 @@ export async function checkFeed(receipt: Receipt, view: View): Promise<InFeed> {
 
 /** Step 3: whether each item is one the package's own files give for that place. */
 export interface FromMaker {
-  readonly item: Item;
-  readonly state: 'made of its files' | 'not of its files' | 'built here';
+  readonly items: readonly {
+    readonly item: Item;
+    readonly state: 'made of its files' | 'not of its files' | 'built here';
+  }[];
+  /** Bundles the package's files give and the receipt doesn't name: a kind left out, or one placed and not told. */
+  readonly untold: readonly Item[];
 }
 export async function checkMade(
   receipt: Receipt,
@@ -91,12 +99,14 @@ export async function checkMade(
     readonly work: string;
     readonly signal?: AbortSignal;
   },
-): Promise<FromMaker[]> {
+): Promise<FromMaker> {
   return withPackage(o.package, async (opened) => {
     if (opened.digest !== receipt.from.digest)
       throw new Error('This is not the package the receipt names.');
     const { manifest } = opened;
-    const all = (state: FromMaker['state']) => receipt.items.map((item) => ({ item, state }));
+    const all = (state: FromMaker['items'][number]['state']): FromMaker => ({
+      ...{ items: receipt.items.map((item) => ({ item, state })), untold: [] },
+    });
     const placing = usedBy(receipt, opened);
     if (!placing)
       return all(
@@ -114,13 +124,19 @@ export async function checkMade(
       });
       const ready = await takeContents(placing, manifest.contents, folders);
       const made = new Map(ready.map((each) => [`${each.root}/${each.place}`, each.sha256]));
-      return receipt.items.map((item) => ({
-        item,
-        state:
-          made.get(`${item.root}/${item.place}`) === item.sha256
-            ? 'made of its files'
-            : 'not of its files',
-      }));
+      const told = new Set(receipt.items.map(({ root, place }) => `${root}/${place}`));
+      return {
+        items: receipt.items.map((item) => ({
+          item,
+          state:
+            made.get(`${item.root}/${item.place}`) === item.sha256
+              ? 'made of its files'
+              : 'not of its files',
+        })),
+        untold: ready
+          .filter(({ root, place }) => root === 'plugins' && !told.has(`${root}/${place}`))
+          .map(({ root, place, sha256 }) => ({ root, place, sha256 })),
+      };
     } finally {
       await rm(into, { recursive: true, force: true });
     }

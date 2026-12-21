@@ -29,12 +29,16 @@ export interface FeedSource {
 
 /** Where a feed's files are written, by whoever publishes it. */
 export interface FeedStore {
-  /** A target under its digest (`targets/<folder>/<digest>.<name>`); storing it twice changes nothing. */
+  /** One publishing at a time holds the store; the returned function lets go. */
+  hold(signal: AbortSignal): Promise<() => Promise<void>>;
+  /** Whether that very file lies there, by its bytes and not by its name alone. */
+  holds(path: string, sha256: string): Promise<boolean>;
+  /** A target under its digest (`targets/<folder>/<digest>.<name>`), in place of whatever lay there. */
   put(path: string, bytes: Uint8Array | ReadableStream<Uint8Array>, sha256: string): Promise<void>;
   /** The new metadata files, made visible together and after every target they name: never a mix of two feeds. */
   commit(metadata: ReadonlyMap<string, Uint8Array>): Promise<void>;
-  /** What is stored, to check it and to clear what no kept metadata names. */
-  list(): AsyncIterable<{ path: string; sha256: string | null }>;
+  /** What is stored, with its length: to find what is missing, and to clear what no kept metadata names. */
+  list(): AsyncIterable<{ path: string; bytes: number }>;
 }
 
 /** A role's file as it was accepted: its name (`timestamp`, `bin-3a`) and exact bytes. */

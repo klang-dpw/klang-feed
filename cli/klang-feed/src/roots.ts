@@ -2,20 +2,25 @@
  * A feed's roots: its first, a new one each year, and one for every key that changes. A root that takes several people
  * is signed by one after another: the unfinished one lies beside the others, and counts once it has enough.
  */
-import { readFile, rm } from 'node:fs/promises';
+import { readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   bodyOf,
   composeRoot,
   isBy,
   type Keepers,
+  lockKey,
+  makeKey,
   type PublicKey,
+  pemSigner,
   readRoot,
   type Signer,
   signed,
   signMore,
 } from '@klang-feed/feed/write';
+import { rootChanges } from './changes.ts';
 import { type FeedFolder, place, Wrong } from './folder.ts';
+import { askNew, keepKey, keyFile, replaceKey } from './keys.ts';
 
 const NEXT = 'feed/root/next.json';
 
@@ -39,8 +44,11 @@ export async function nextRoot(
     readonly online?: PublicKey | undefined;
     readonly signer: Signer;
     readonly at: number;
+    readonly confirm: Confirm;
   },
 ): Promise<Signing> {
+  if (await stat(join(folder.path, NEXT)).catch(() => null))
+    throw new Wrong(`A root waits to be signed already: ${NEXT}. Sign it, or delete it.`);
   const before = (await folder.roots()).at(-1) as Uint8Array;
   const was = readRoot(before);
   const keepers: Keepers = {
@@ -49,24 +57,74 @@ export async function nextRoot(
     online: o.online ?? was.keepers.online,
   };
   const body = composeRoot({ name: o.name ?? was.name, keepers, before, at: o.at });
-  return finish(folder, before, await signed(body, [o.signer]));
+  return finish(folder, before, await signed(body, [o.signer]), o.confirm);
+}
+/**
+ * A new key for a role, and the next root that names it. The key takes the place of the old one once that root counts,
+ * so that until then everything goes on being signed by the one that does.
+ */
+export async function newKey(
+  folder: FeedFolder,
+  o: {
+    readonly feed: string;
+    readonly role: 'approval' | 'online';
+    readonly signer: Signer;
+    readonly at: number;
+    /** Nobody is asked for a passphrase. */
+    readonly open: boolean;
+    readonly confirm: Confirm;
+  },
+): Promise<Signing & { readonly key: string }> {
+  const { feed, role, signer, at, confirm } = o;
+  const online = role === 'online';
+  const pem = makeKey(online ? 'ed25519' : 'p256');
+  // The online one signs with nobody there, so a passphrase would lie beside it.
+  const passphrase =
+    online || o.open
+      ? undefined
+      : await askNew('A passphrase for the new key (empty: none): ', '--no-passphrase');
+  const [into, waits] = [keyFile(feed, role), keyFile(feed, role).replace(/\.pem$/, '.next.pem')];
+  await keepKey(waits, passphrase === undefined ? pem : lockKey(pem, passphrase));
+  let next: Signing;
+  try {
+    next = await nextRoot(folder, { [role]: pemSigner(pem).public, signer, at, confirm });
+  } catch (error) {
+    await rm(waits, { force: true });
+    throw error;
+  }
+  if (!next.done) return { ...next, key: waits };
+  await replaceKey(into, waits, next.number - 1);
+  return { ...next, key: into };
 }
 /** One more person's signature on the root that waits. */
-export async function signRoot(folder: FeedFolder, signer: Signer): Promise<Signing> {
+export async function signRoot(
+  folder: FeedFolder,
+  signer: Signer,
+  confirm: Confirm,
+): Promise<Signing> {
   const waits = await readFile(join(folder.path, NEXT)).catch(() => null);
   if (!waits) throw new Wrong('No root waits to be signed.');
   const before = (await folder.roots()).at(-1) as Uint8Array;
   if (bodyOf(waits).version !== bodyOf(before).version + 1)
     throw new Wrong('The root that waits doesn’t follow the last one.');
-  return finish(folder, before, await signMore(waits, signer));
+  return finish(folder, before, await signMore(waits, signer), confirm);
 }
+/** Shows a person what a root says, and answers whether they want it. */
+export type Confirm = (lines: readonly string[]) => Promise<boolean>;
 export interface Signing {
   readonly number: number;
   /** It has enough signatures, and counts. */
   readonly done: boolean;
 }
 /** A root counts when enough holders of the one before it, and of itself, have signed it. */
-async function finish(folder: FeedFolder, before: Uint8Array, root: Uint8Array): Promise<Signing> {
+async function finish(
+  folder: FeedFolder,
+  before: Uint8Array,
+  root: Uint8Array,
+  confirm: Confirm,
+): Promise<Signing> {
+  // It decides who signs from now on, so its next holder sees all of it, whoever wrote it. Without a yes it is nowhere.
+  if (!(await confirm(rootChanges(before, root)))) throw new Wrong('Nothing was signed.');
   const number = bodyOf(root).version;
   const [old, own] = [readRoot(before).keepers.root, readRoot(root).keepers.root];
   const done = isBy(root, old) && isBy(root, own);

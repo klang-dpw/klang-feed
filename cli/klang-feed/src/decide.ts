@@ -6,11 +6,16 @@ import { digestsOf, make } from './made.ts';
 const now = () => `${new Date().toISOString().slice(0, 19)}Z`;
 
 async function named(folder: FeedFolder, [id, revision]: readonly string[]): Promise<Revision> {
-  const found = (await folder.revisions()).find(
-    (each) => each.id === id && String(each.revision) === revision,
+  if (!id || !revision) throw new Wrong('Name a package and its revision: acme/gate 3');
+  const all = await folder.revisions();
+  const its = all.filter((each) => each.id === id);
+  const found = its.find((each) => String(each.revision) === revision);
+  if (found) return found;
+  throw new Wrong(
+    its.length
+      ? `${id} has no revision ${revision}: it has ${its.map((each) => each.revision).join(', ')}.`
+      : `This feed has no ${id}.`,
   );
-  if (!found) throw new Wrong('Name a package of this feed and its revision: acme/gate 3');
-  return found;
 }
 const because = (why: string | undefined): string => {
   if (!why) throw new Wrong('Say why, for the people who have it: --why "…"');
@@ -29,6 +34,13 @@ export async function decide(
     each.id === id && each.revision === revision;
   const is = `${id} ${revision}`;
   if (what === 'resume') {
+    const { paused, withdrawn } = await folder.decisions();
+    if (!paused.some(its))
+      throw new Wrong(
+        withdrawn.some((each) => each.id === id && each.revision === revision)
+          ? `${is} was withdrawn, which is for ever.`
+          : `Nobody paused ${is}. What validation finds wrong ends when validation finds it right.`,
+      );
     await folder.decide((was) => ({ ...was, paused: was.paused.filter((each) => !its(each)) }));
     return `${is} isn’t paused any more, once you publish.`;
   }
@@ -45,11 +57,14 @@ export async function decide(
   }
   // The manifest and every file of it: a file that does harm does so in any package that has it.
   const at = now();
-  const digests = new Set(digestsOf(await make(folder, of)));
+  const known = new Set((await folder.decisions()).withdrawn.map(({ sha256 }) => sha256));
+  const digests = new Set(digestsOf(await make(folder, of)).filter((digest) => !known.has(digest)));
+  // What it was first withdrawn for, and when, stands.
+  if (!digests.size) throw new Wrong(`${is} was withdrawn already.`);
   await folder.decide((was) => ({
     ...was,
     withdrawn: [
-      ...was.withdrawn.filter(({ sha256 }) => !digests.has(sha256)),
+      ...was.withdrawn,
       ...[...digests].map((sha256) => ({ sha256, id, revision, say: reason, at })),
     ],
   }));

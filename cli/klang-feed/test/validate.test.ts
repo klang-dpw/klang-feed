@@ -548,6 +548,10 @@ test('what keeps a package from being published, and what a person may accept of
   // Not longer than they said, and never what stops.
   assert.strictEqual(keepsBack(reportIn(await run(24 * 5)), digest, at(24 * 5)).length, 1);
   held({ accepted: [{ ...yes, check: 'file.changed', until: '2028-01-01' }] });
+  await assert.rejects(run(24 * 6), says('no check that only warns'));
+  held({ accepted: [{ ...yes, until: '2027-02-31' }] });
+  await assert.rejects(run(24 * 6), says('is no day'));
+  held({});
   sites.set(ZIP, bytes(Buffer.from('other'), '"2"'));
   sites.set('api.github.com/repos/example/gate/releases', json([]));
   const stopped = keepsBack(reportIn(await run(24 * 6)), digest, at(24 * 6));
@@ -560,6 +564,14 @@ test('what keeps a package from being published, and what a person may accept of
       each.includes('link.gone is tried again'),
     ),
   );
+  // Who knows that it is down needn't wait until it is news.
+  held({
+    accepted: [yes, { ...yes, check: 'link.gone' }].map((each) => ({
+      ...each,
+      until: '2028-01-01',
+    })),
+  });
+  assert.deepStrictEqual(keepsBack(reportIn(await run(24 * 7 + 1)), digest, at(24 * 7 + 1)), []);
 });
 
 test('packages that take each other’s place, repeat each other’s words, or aren’t one', async () => {
@@ -665,20 +677,19 @@ test('the brake counts what is on offer and what the owner has not paused yet', 
   assert.deepStrictEqual(pauses(report), [{ place: 'maker', why: 'file.changed' }]);
 });
 
-test('pausing the places a package has is enough for the brake, whatever stops it', async () => {
+test('pausing the places a package has is enough for the brake', async () => {
   const names = ['g0', 'g1', 'g2', 'g3'];
   for (const name of names) {
     put(packageOf(name));
     online(name);
   }
   await run(0);
-  for (const name of names)
-    sites.set(
-      `api.github.com/repos/example/${name}`,
-      json({ full_name: `example/${name}`, archived: false, license: { spdx_id: 'GPL-3.0' } }),
-    );
+  for (const name of names) {
+    sites.set(new URL(ADDRESS(name)).href.slice(8), bytes(Buffer.from('other'), '"2"'));
+    sites.set(`api.github.com/repos/example/${name}/releases`, json([]));
+  }
   assert.strictEqual((await run(24 * 8)).held.length, 4);
-  held({ paused: pausing(names, 'Its licence changed.') });
+  held({ paused: pausing(names, 'Its file is another.') });
   assert.deepStrictEqual((await run(24 * 9)).held, []);
 });
 
@@ -694,6 +705,48 @@ test('one project’s trouble is its own: closed by GitHub, or an answer nobody 
   assert.deepStrictEqual(wrong(result), ['form.picture warns']);
   assert.ok(wrong(result, 'comp').includes('repository.archived unsure'));
   assert.ok(wrong(result, 'comp').includes('release.newer not-run'));
+});
+
+test('what a project says of its licence now pauses nothing that was approved under another', async () => {
+  await run(0);
+  sites.set(
+    'api.github.com/repos/example/gate',
+    json({ full_name: 'example/gate', archived: false, license: { spdx_id: 'GPL-3.0' } }),
+  );
+  const result = await run(24 * 8);
+  assert.ok(wrong(result).includes('rights.licence stops'));
+  assert.deepStrictEqual(pausesOf(reportIn(result)), []);
+});
+
+test('a newcomer with another’s name is wrong, and the one that is offered is not', async () => {
+  put({ ...packageOf('gate'), id: 'example/twin' });
+  online('twin');
+  const result = await run(0, {
+    offered: [packageOf('gate')],
+  });
+  assert.ok(wrong(result, 'twin').some((each) => each.startsWith('form.duplicate stops')));
+  assert.ok(!wrong(result).some((each) => each.startsWith('form.duplicate')));
+});
+
+test('a report that somebody wrote for us vouches for nothing', async () => {
+  await run(0);
+  const path = join(root, 'reports/example/gate/1.json');
+  const report = JSON.parse(readFileSync(path, 'utf8'));
+  for (const each of report.checks)
+    Object.assign(each, { outcome: 'passes', at: '2099-01-01T00:00:00Z' });
+  writeFileSync(path, JSON.stringify(report));
+  sites.set(ZIP, bytes(Buffer.from('other'), '"2"'));
+  sites.set('api.github.com/repos/example/gate/releases', json([]));
+  // From another day than any there was, so it is looked at again.
+  assert.ok(wrong(await run(1)).includes('file.changed stops'));
+  // Nor does one that is right by its form and its time, when somebody is about to sign.
+  for (const each of report.checks) each.at = '2027-01-01T05:00:00Z';
+  writeFileSync(path, JSON.stringify(report));
+  assert.ok(!wrong(await run(2)).includes('file.changed stops'));
+  writeFileSync(path, JSON.stringify(report));
+  assert.ok(wrong(await run(2, { anew: true })).includes('file.changed stops'));
+  writeFileSync(path, '{"format":"klang-report/1"');
+  assert.ok(wrong(await run(3)).includes('file.changed stops'));
 });
 
 test('a tag that moved stays so while GitHub can’t say, or has no such tag', async () => {

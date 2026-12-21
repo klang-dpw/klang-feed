@@ -7,7 +7,7 @@ import type { FeedSource } from './interfaces.ts';
 import { FeedProblem } from './problem.ts';
 
 const tooLarge = (path: string) =>
-  new FeedProblem('too-large', `${path} is larger than a feed’s file may be.`);
+  new FeedProblem('too-large', `${path} is larger than it may be, or than was signed.`);
 /** Paths come from signed names, but a signer can be wrong: none leads out of the feed. */
 function checked(path: string): string {
   if (!/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(path) || /(?:^|\/)\.\.?(?:\/|$)/.test(path))
@@ -81,6 +81,10 @@ export function httpsSource(address: string, o: HttpsOptions = {}): FeedSource {
       // A redirect could carry the person's token elsewhere.
       redirect: Object.keys(headers).length ? 'error' : 'follow',
       signal: AbortSignal.any([signal, quiet]),
+    }).catch((error: unknown) => {
+      if (signal.aborted) throw error;
+      const why = quiet.aborted ? 'it was quiet for too long' : reasonOf(error);
+      throw new Error(`${base.host} can’t be reached: ${why}.`, { cause: error });
     });
     if (answer.url && new URL(answer.url).protocol !== base.protocol)
       throw new Error(`${path} was sent on to an address that isn’t https.`);
@@ -115,6 +119,11 @@ export function httpsSource(address: string, o: HttpsOptions = {}): FeedSource {
   };
 }
 
+/** `fetch` says only that it failed. Why is in what caused it. */
+const reasonOf = (error: unknown): string => {
+  const { cause } = error as { cause?: { code?: string; message?: string } };
+  return cause?.code ?? cause?.message ?? (error as Error).message;
+};
 /** The stream, ending in a refusal where it is longer than it may be. */
 function limited(
   body: ReadableStream<Uint8Array>,

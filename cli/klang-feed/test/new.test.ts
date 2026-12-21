@@ -52,7 +52,10 @@ test('a plugin’s file becomes a draft, and what a person writes into it a pack
     ['x86_64', 'none'],
   ]);
 
-  await assert.rejects(add(folder, one.folder, { files: [zip] }), /nobody has written/);
+  await assert.rejects(
+    add(folder, one.folder, { files: [zip] }),
+    /TO WRITE still, in product\.maker, product\.tagline/,
+  );
   assert.deepStrictEqual(await folder.revisions(), []);
   const path = join(one.folder, 'manifest.json');
   writeFileSync(

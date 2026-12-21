@@ -26,8 +26,11 @@ export interface Project {
 const API = 'https://api.github.com';
 const REPOSITORY = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/;
 /** `owner/name`, or null where it lies elsewhere. */
-export const repositoryOf = (url: string | null | undefined): string | null =>
-  (url && REPOSITORY.exec(url)?.[1]) || null;
+export function repositoryOf(url: string | null | undefined): string | null {
+  const found = url && REPOSITORY.exec(url)?.[1];
+  // A part of dots alone would lead somewhere else in GitHub's API, and with our token.
+  return found && !found.split('/').some((part) => /^\.+$/.test(part)) ? found : null;
+}
 
 export function createGitHub(web: Web, token?: string | undefined) {
   let full = false;

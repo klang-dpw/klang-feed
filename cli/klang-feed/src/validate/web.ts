@@ -8,6 +8,7 @@
  */
 import { createHash } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
+import { open } from 'node:fs/promises';
 import { type IncomingMessage, request as plainly } from 'node:http';
 import { request as securely } from 'node:https';
 import { BlockList, isIPv4 } from 'node:net';
@@ -62,8 +63,8 @@ interface Ask {
 export interface Web {
   /** Its answer, whatever the status. Throws `Refused`, `NotNow`, or what kept it from answering. */
   ask(url: string, o?: Ask): Promise<Answer>;
-  /** The digest of a file, downloaded whole. Throws `Larger`, or why it can't be had whole. */
-  digest(url: string, maxBytes: number): Promise<string>;
+  /** The digest of a file, downloaded whole, and kept if `into` says where. Throws `Larger`, or why it can't be had. */
+  digest(url: string, maxBytes: number, into?: string): Promise<string>;
 }
 interface Options {
   /** The addresses a name has. */
@@ -203,15 +204,21 @@ export function createWeb(o: Options = {}): Web {
           whole: size <= maxBytes,
         };
       }),
-    digest: (url, maxBytes) =>
+    digest: (url, maxBytes, into) =>
       followed(url, {}, downloadMs, async (answer) => {
         if (answer.statusCode !== 200) throw new Error(`it answered ${answer.statusCode}`);
         const hash = createHash('sha256');
         let bytes = 0;
-        for await (const part of answer as AsyncIterable<Buffer>) {
-          hash.update(part);
-          bytes += part.length;
-          if (bytes > maxBytes) throw new Larger(`it is larger than ${maxBytes} bytes`);
+        const file = into === undefined ? null : await open(into, 'wx', 0o600);
+        try {
+          for await (const part of answer as AsyncIterable<Buffer>) {
+            hash.update(part);
+            bytes += part.length;
+            if (bytes > maxBytes) throw new Larger(`it is larger than ${maxBytes} bytes`);
+            await file?.write(part);
+          }
+        } finally {
+          await file?.close();
         }
         const promised = answer.headers['content-length'];
         if (!answer.complete || (promised !== undefined && Number(promised) !== bytes))
