@@ -9,6 +9,7 @@ import {
   bodyOf,
   Damaged,
   folderStore,
+  type History,
   type Published,
   type PublishedNow,
   publish,
@@ -24,7 +25,7 @@ import { BY_VALIDATION, type Decisions } from './documents.ts';
 import { type Approval, type FeedFolder, Wrong } from './folder.ts';
 import { digestsOf, type Made, make, picturesOf } from './made.ts';
 import { policyOf, signedSoFar } from './offer.ts';
-import { begunBy, isByValidation, isResumed, oncePerPlace, unknownIn } from './pauses.ts';
+import { isByValidation, isResumed, oncePerPlace, unknownIn } from './pauses.ts';
 import type { Reports } from './validate/index.ts';
 import { pausesOf, staysPaused } from './validate/report.ts';
 import type { Web } from './validate/web.ts';
@@ -118,7 +119,7 @@ export async function publishTo(
     /** Where the files that `hosted.json` names elsewhere are had from; null: from nowhere. */
     readonly web: Web | null;
     /** Every status file that place ever had, from its own history, by whomever: what is ours of it is put back. */
-    readonly history?: AsyncIterable<Uint8Array> | Iterable<Uint8Array> | undefined;
+    readonly history?: History | undefined;
     /** Compares every file that is out by its digest, and begins again where what lies there isn't this feed. */
     readonly repair?: boolean | undefined;
     /**
@@ -138,6 +139,8 @@ export async function publishTo(
     };
     /** Paused by the last word, and not by this one. */
     readonly ended: Status['paused'];
+    /** Paused once by an online key that was replaced since, and not by its last word, nor by this one: a person decides. */
+    readonly doubted: Status['paused'];
     /** How many of our own words were gone from there, and are put back. */
     readonly mended: number;
     /** Paused there, and not in this folder. */
@@ -153,17 +156,16 @@ export async function publishTo(
   if (!approval) throw new Wrong('Nobody has approved this feed yet: “klang-feed approve”.');
   const signal = o.signal ?? new AbortController().signal;
   const roles = signedSoFar(approvals);
-  const mended = await putBack(o, { said: o.history ?? [], roots });
+  const { mended, former: said } = o.history
+    ? await putBack(o, { history: o.history, roots })
+    : { mended: 0, former: [] };
   const out = await outAt(o, { roots, approval: approval.number, signal });
   const { packages } = policyOf(approval);
   const decisions = await folder.decisions();
-  const now = `${new Date(o.at ?? Date.now()).toISOString().slice(0, 19)}Z`;
+  const isHad = ({ id, revision }: Status['paused'][number]) =>
+    packages[id]?.offered === revision || !!packages[id]?.earlier.includes(revision);
   /** What somebody paused there and this folder doesn't know of, as far as it is still to be had. */
-  const pausedIn = (status: Status) =>
-    unknownIn(decisions, { ...status, at: status.at > now ? now : status.at }).filter(
-      ({ id, revision }) =>
-        packages[id]?.offered === revision || packages[id]?.earlier.includes(revision),
-    );
+  const pausedIn = (status: Pick<Status, 'paused'>) => unknownIn(decisions, status).filter(isHad);
   // Also what a key said that was replaced: it may be ours and not merged yet, or a thief's, which only a person can tell.
   // Until one did it stays, as it only takes away; and nothing waits for them, least of all the next pause.
   const carried = out?.status ? pausedIn(out.status) : [];
@@ -189,7 +191,7 @@ export async function publishTo(
       },
       ...{ store: o.store, source: o.source, online: o.online, signal },
       status: {
-        ...{ paused: [...status.paused, ...carried].map((each) => begunBy(each, now, decisions)) },
+        paused: [...status.paused, ...carried],
         ...withLeft(status, out && !out.whole ? out.status : null, approval),
       },
       anew: o.repair ?? false,
@@ -204,10 +206,19 @@ export async function publishTo(
     };
     const isIn = (all: Status['paused'], { id, revision, way }: Status['paused'][number]) =>
       all.some((one) => one.id === id && one.revision === revision && one.way === way);
-    const ended = (out?.status?.paused ?? []).filter(
-      (each) => !isIn([...status.paused, ...carried], each),
-    );
-    return { ...published, taken, ended, mended, carried, former: !isOurs, isPutBack };
+    const gone = new Set(decisions.withdrawn.map(({ id, revision }) => `${id} ${revision}`));
+    /** Of what was paused, that can be had again with this. */
+    const letGo = (paused: Status['paused']) =>
+      paused.filter(
+        (each) =>
+          !isIn([...status.paused, ...carried], each) &&
+          isHad(each) &&
+          !gone.has(`${each.id} ${each.revision}`),
+      );
+    const ended = letGo(out?.status?.paused ?? []);
+    // The place's last word was of a key that was replaced, so what it lacks of that key's others may be a thief's doing.
+    const doubted = isOurs ? [] : letGo(pausedIn({ paused: said.flatMap(({ paused }) => paused) }));
+    return { ...published, taken, ended, doubted, mended, carried, former: !isOurs, isPutBack };
   } finally {
     await leaveFolder(work);
   }
@@ -306,6 +317,7 @@ export async function servedFrom(path: string) {
   return folderPlace(path);
 }
 export const folderPlace = (path: string) => ({
+  path,
   store: folderStore(path),
   source: folderSource(path),
 });

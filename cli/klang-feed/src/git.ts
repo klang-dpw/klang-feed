@@ -1,6 +1,9 @@
 /** Git, as a clone elsewhere would see a feed's folder: without what this one replaced. */
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
+import type { History } from '@klang-feed/feed/write';
 import { type FeedFolder, Wrong } from './folder.ts';
 
 const exec = promisify(execFile);
@@ -64,4 +67,77 @@ export async function bytesOf(
   if (size > most)
     throw new Wrong(`it holds a file of ${size} bytes, and may hold none over ${most}`);
   return (await git('blob', blob)).stdout;
+}
+
+/**
+ * All that ever lay in the branch a clone has out. Every file that any commit of it leads to is asked for, and not what `git
+ * log` tells of paths: that leaves out what a merge hid, or what was a link before.
+ */
+export function historyIn(path: string): History {
+  const git = (...args: string[]) =>
+    spawn('git', ['--no-replace-objects', '-C', path, ...args], {
+      stdio: ['pipe', 'pipe', 'inherit'],
+    });
+  const ended = async (closed: Promise<unknown[]>) => {
+    const [code] = await closed;
+    if (code !== 0)
+      throw new Wrong(`The history of ${path} can’t be read: git ended with ${code}.`);
+  };
+  return {
+    async *files(wants) {
+      const list = git('rev-list', '--objects', '--no-object-names', 'HEAD');
+      const sizes = git('cat-file', '--batch-check=%(objecttype) %(objectsize) %(objectname)');
+      const closed = [list, sizes].map((each) => once(each, 'close'));
+      list.stdin.end();
+      list.stdout.pipe(sizes.stdin);
+      const named: string[] = [];
+      for await (const line of createInterface({ input: sizes.stdout })) {
+        const [type, size, name] = line.split(' ');
+        if (type === 'blob' && name && wants(Number(size))) named.push(name);
+      }
+      for (const each of closed) await ended(each);
+      if (!named.length) return;
+      const contents = git('cat-file', '--batch');
+      const close = once(contents, 'close');
+      contents.stdin.on('error', () => undefined);
+      contents.stdin.end(`${named.join('\n')}\n`);
+      try {
+        yield* batchOf(contents.stdout);
+        await ended(close);
+      } finally {
+        contents.kill();
+      }
+    },
+  };
+}
+/** What `cat-file --batch` writes: `<name> <type> <size>`, the bytes, and an end of line, for each. */
+async function* batchOf(out: AsyncIterable<Buffer>): AsyncGenerator<Uint8Array> {
+  let held = Buffer.alloc(0);
+  let size: number | null = null;
+  const parts: Buffer[] = [];
+  let have = 0;
+  for await (const chunk of out) {
+    let rest = chunk;
+    while (rest.length) {
+      if (size === null) {
+        const end = rest.indexOf(10);
+        held = Buffer.concat([held, end < 0 ? rest : rest.subarray(0, end)]);
+        if (end < 0) break;
+        size = Number(held.toString().split(' ')[2]);
+        if (!Number.isSafeInteger(size)) throw new Wrong(`git said ${held.toString()}.`);
+        held = Buffer.alloc(0);
+        rest = rest.subarray(end + 1);
+        continue;
+      }
+      // With the end of line behind it.
+      const part = rest.subarray(0, size + 1 - have);
+      parts.push(part);
+      have += part.length;
+      rest = rest.subarray(part.length);
+      if (have <= size) continue;
+      yield new Uint8Array(Buffer.concat(parts).subarray(0, size));
+      parts.length = 0;
+      [size, have] = [null, 0];
+    }
+  }
 }

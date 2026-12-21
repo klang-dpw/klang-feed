@@ -267,22 +267,32 @@ export async function unnamedIn(
   { plugins }: Places,
   receipts: readonly Receipt[],
 ): Promise<string[]> {
-  const told = new Set(receipts.flatMap(({ items }) => items.map(({ place }) => onDisk(place))));
+  const real = (path: string) => realpath(path).catch(() => null);
+  const items = receipts.flatMap((each) => each.items);
+  const told = new Set(items.map(({ place }) => onDisk(place)));
+  // One that a link leads to is the same one.
+  const named = new Set(await Promise.all(items.map(({ place }) => real(join(plugins, place)))));
   const found: string[] = [];
-  // A music program looks into folders, and through links; one that leads back would be gone round for ever.
+  // A music program looks into folders, and through links; one that leads back would be gone round for ever, and one
+  // that leads to the whole disk for very long.
   const seen = new Set<string>();
+  let left = 20_000;
   const look = async (place: string): Promise<void> => {
-    const at = await realpath(join(plugins, place)).catch(() => null);
+    const at = await real(join(plugins, place));
     if (at === null || seen.has(at)) return;
     seen.add(at);
     const names = await readdir(at).catch(() => []);
     for (const name of names.sort()) {
       const its = `${place}/${name}`;
-      if (/\.(?:component|vst3|clap)$/i.test(name)) found.push(its);
-      else if ((await stat(join(at, name)).catch(() => null))?.isDirectory()) await look(its);
+      left -= 1;
+      if (left < 0) return;
+      if (/\.(?:component|vst3|clap)$/i.test(name)) {
+        if (!named.has(await real(join(at, name)))) found.push(its);
+      } else if ((await stat(join(at, name)).catch(() => null))?.isDirectory()) await look(its);
     }
   };
   for (const folder of ['Components', 'VST3', 'CLAP']) await look(folder);
+  if (left < 0) found.push('… and what lies in folders with too much in them to look through');
   return found.filter((place) => !told.has(onDisk(place)));
 }
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));

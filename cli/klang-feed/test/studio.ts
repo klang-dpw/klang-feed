@@ -80,7 +80,9 @@ export class Studio {
     return prepared.changes.lines;
   }
   publish(
-    more: Partial<Pick<Parameters<typeof publishTo>[1], 'repair' | 'reports' | 'sure'>> = {},
+    more: Partial<
+      Pick<Parameters<typeof publishTo>[1], 'history' | 'repair' | 'reports' | 'sure'>
+    > = {},
   ) {
     const { online } = this.keys;
     const at = { online, web: null, at: this.at };

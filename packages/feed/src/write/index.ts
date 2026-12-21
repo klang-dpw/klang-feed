@@ -34,6 +34,7 @@ export {
 export {
   type ApprovalThere,
   approvalIn,
+  type History,
   type LyingThere,
   lyingIn,
   type PublishedNow,

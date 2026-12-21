@@ -1,7 +1,7 @@
 /** Where a feed is written (spec/interfaces/README.md, "FeedStore"): a folder, which any static host or git can serve. */
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { lstat, mkdir, open, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -12,10 +12,17 @@ import { Damaged } from './problem.ts';
 export function folderStore(folder: string): FeedStore {
   /** Below the folder itself: whoever may write there could have put a link that leads out in place of a folder. */
   const inside = async (at: string) => {
-    await mkdir(dirname(at), { recursive: true });
-    const [top, own] = await Promise.all([realpath(folder), realpath(dirname(at))]);
-    if (own !== join(top, relative(folder, dirname(at))))
-      throw new Damaged(`${relative(folder, dirname(at))} is a link there: take it away.`);
+    await mkdir(folder, { recursive: true });
+    let below = '';
+    for (const part of relative(folder, dirname(at)).split('/')) {
+      below = join(below, part);
+      const is = await lstat(join(folder, below)).catch(() => null);
+      if (is?.isDirectory()) continue;
+      if (is) throw new Damaged(`${below} is no folder there: take it away.`);
+      await mkdir(join(folder, below)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'EEXIST') throw error;
+      });
+    }
   };
   /** A file its name, whatever goes by that now: a folder there is nothing of the feed's. */
   const named = async (part: string, at: string) => {

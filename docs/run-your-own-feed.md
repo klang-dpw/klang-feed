@@ -145,8 +145,8 @@ klang-feed withdraw acme/gate 2 --why "It deletes presets"       # never again, 
 klang-feed publish --to ~/Sites/acme-feed
 ```
 
-`resume` ends every pause from before it, also one that somebody writes down only later. `klang-feed status --at <where it is
-published>` shows what each of these did.
+A pause goes by when it began: `resume` ends those that this folder has, and with `--since <time>` one that is only published
+yet. No other ends with it. `klang-feed status --at <where it is published>` shows them, each with its time.
 
 Both count at once when you publish, without the approval key. The next approval makes a withdrawal last for ever, and
 offers the revision before, unless that is withdrawn too. A withdrawal goes by digest, so it takes every revision that has
@@ -169,7 +169,7 @@ never published over, not with `--repair` either: empty it first, if that is wha
 **Two copies of the folder** drift apart, so keep one, or keep it in git and pull before you approve. `publish` refuses
 from a copy that lacks an approval that is out, as it could bring back what the other one took away; so a job that publishes
 daily pulls first. A pause that is out and that the copy knows nothing of goes on, and is told, also one
-that the online key said before it was replaced: `klang-feed resume` ends it, if it was a thief's.
+that the online key said before it was replaced: `klang-feed resume … --since <time>` ends it, if it was a thief's.
 
 **The folder is lost, or only an old copy is left**: `klang-feed recover --from ~/Sites/acme-feed` (or the feed's address)
 brings the copy up to what is published: approvals, packages, withdrawals, pauses. It takes the folder as it was right

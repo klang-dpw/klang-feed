@@ -77,7 +77,7 @@ describe('a studio’s feed', () => {
         offered: 1,
         carried: [],
         ...{ former: false, isPutBack: false },
-        ...{ kept: [], taken: { paused: [], withdrawn: [] }, ended: [], mended: 0 },
+        ...{ kept: [], taken: { paused: [], withdrawn: [] }, ended: [], doubted: [], mended: 0 },
       },
     });
 
@@ -273,48 +273,56 @@ describe('taking away', () => {
     // In the same second, or by a clock that is behind.
     await decide(studio.folder, 'pause', ['acme/gate', '1'], { why: 'Again' });
     assert.strictEqual((await studio.folder.decisions()).paused.length, old.length);
-    const at = '2099-01-01T00:00:00Z';
-    await studio.folder.decide((was) => ({
-      ...{ ...was, paused: [], resumed: [{ id: 'acme/gate', revision: 1, at }] },
-    }));
+    // Written by hand again, it is no pause, and that is said.
+    await studio.folder.decide((was) => ({ ...was, paused: old }));
     const { wrong } = await check(studio.folder, new Map());
-    assert.match(wrong.map(({ line }) => line).join(), /let go again at 2099.*yet to come/);
-    await decide(studio.folder, 'pause', ['acme/gate', '1'], { why: 'Again' });
-    assert.strictEqual((await studio.folder.decisions()).paused.length, old.length);
+    assert.match(
+      wrong.map(({ line }) => line).join(),
+      /counts for nothing, as that one was let go/,
+    );
   });
 
-  test('a pause goes on where the clock of who let the last one go was ahead', async () => {
+  test('whoever lets a pause go names it, so no clock and no order of merging ends another', async () => {
     using studio = new Studio();
     await studio.begin();
     await studio.add('acme/gate', 1);
     await studio.approve();
-    const at = `${new Date(studio.at + 240_000).toISOString().slice(0, 19)}Z`;
-    await studio.folder.decide((was) => ({
-      ...{ ...was, resumed: [{ id: 'acme/gate', revision: 1, at }] },
-    }));
+    const is = ['acme/gate', '1'];
     const merged = await studio.folder.decisions();
-    // Published from a copy, as the workflow does, and then from what is merged, which never knew of it.
-    const since = `${new Date(Date.parse(at) + 1000).toISOString().slice(0, 19)}Z`;
-    const pause = { id: 'acme/gate', revision: 1, way: 'feed' as const, reason: 'Harm', since };
-    await studio.folder.decide((was) => ({ ...was, paused: [pause] }));
-    assert.strictEqual((await studio.publish()).taken.paused.length, 1);
-    await studio.folder.decide(() => merged);
-    for (const hours of [0.01, 1, 24]) {
-      studio.at += hours * 3_600_000;
+    // Published from a copy, as the workflow does, and then from what is merged, which never knew of it. Its clock can
+    // say any day.
+    for (const since of ['2001-01-01T00:00:00Z', '2099-01-01T00:00:00Z']) {
+      await decide(studio.folder, 'pause', is, { why: 'Harm', from: 'feed', since: [since] });
+      assert.strictEqual((await studio.publish()).taken.paused.length, 1);
+      await studio.folder.decide(() => merged);
+      // Another that was let go before, by a clock that is ahead, and is merged now.
+      const resumed = [
+        {
+          ...{ id: 'acme/gate', revision: 1 },
+          at: '2099-02-01T00:00:00Z',
+          ends: ['2026-01-01T00:00:00Z'],
+        },
+      ];
+      await studio.folder.decide((was) => ({ ...was, resumed }));
+      studio.at += DAY;
       const { carried, ended } = await studio.publish();
-      assert.deepStrictEqual([carried.length, ended.length], [1, 0]);
+      assert.deepStrictEqual([carried.map((each) => each.since), ended.length], [[since], 0]);
+      await assert.rejects(decide(studio.folder, 'resume', is, {}), /says since when/);
+      await decide(studio.folder, 'resume', is, { since: [since] });
+      const after = await studio.publish();
+      assert.deepStrictEqual(
+        [after.carried.length, after.ended.map(({ reason }) => reason)],
+        [0, ['Harm']],
+      );
+      await studio.folder.decide(() => merged);
     }
-    // One that ends is told.
-    const now = `${new Date(studio.at).toISOString().slice(0, 19)}Z`;
-    await studio.folder.decide((was) => ({
-      ...{ ...was, resumed: [{ id: 'acme/gate', revision: 1, at: now }] },
-    }));
-    const { carried, ended } = await studio.publish();
-    assert.deepStrictEqual([carried.length, ended.map(({ reason }) => reason)], [0, ['Harm']]);
-    // Written by hand with an old time, it is no pause, and that is said.
-    await studio.folder.decide((was) => ({ ...was, paused: [{ ...pause, since: at }] }));
-    const { wrong } = await check(studio.folder, new Map());
-    assert.match(wrong.map(({ line }) => line).join(), /counts for nothing, as it was let go/);
+    // One that is withdrawn is not to be had again, and isn't told as if it were.
+    await decide(studio.folder, 'pause', is, { why: 'Harm' });
+    await studio.publish();
+    await studio.folder.decide(() => merged);
+    await decide(studio.folder, 'withdraw', is, { why: 'Harm' });
+    await studio.approve();
+    assert.deepStrictEqual((await studio.publish()).ended, []);
   });
 
   test('an earlier revision that is paused or withdrawn is told of, and one with the same file', async () => {
@@ -331,8 +339,11 @@ describe('taking away', () => {
         ...{ now: studio.at, whole: true },
       });
     await decide(studio.folder, 'pause', ['acme/gate', '1'], { why: 'Old', from: 'feed' });
+    const [old] = (await studio.folder.decisions()).paused;
     await studio.publish();
-    assert.deepStrictEqual((await seen()).paused, ['acme/gate 1, from feed: Old']);
+    assert.deepStrictEqual((await seen()).paused, [
+      `acme/gate 1, from feed, since ${old?.since}: Old`,
+    ]);
     await decide(studio.folder, 'withdraw', ['acme/gate', '1'], { why: 'Harm' });
     await studio.publish();
     const { paused, withdrawn, offered, problems } = await seen();
@@ -916,10 +927,9 @@ describe('what is out', () => {
     assert.deepStrictEqual((await studio.publish()).carried, []);
     // Also by who has only the copy that never knew.
     writeFileSync(path, before);
-    assert.match(
-      await decide(studio.folder, 'resume', ['acme/gate', '1'], {}),
-      /Nobody paused acme\/gate 1 in this folder/,
-    );
+    const its = JSON.parse(String(mine)) as { paused: { since: string }[] };
+    const since = its.paused.map((each) => each.since);
+    await decide(studio.folder, 'resume', ['acme/gate', '1'], { since });
     assert.deepStrictEqual((await studio.publish()).carried, []);
     assert.deepStrictEqual(await paused(), []);
   });
@@ -984,8 +994,8 @@ describe('what is out', () => {
     assert.strictEqual(await paused(), 0);
     await on(4, 'stops');
     assert.strictEqual(await paused(), 1);
-    const resumed = [{ id: 'acme/gate', revision: 1, at: '2027-01-14T09:00:00Z' }];
-    await studio.folder.decide((was) => ({ ...was, resumed }));
+    const since = ['2027-01-14T08:00:00Z'];
+    await decide(studio.folder, 'resume', ['acme/gate', '1'], { since });
     assert.strictEqual(await paused(null), 0);
   });
 
@@ -1016,9 +1026,8 @@ describe('what is out', () => {
       );
     assert.deepStrictEqual((await paused()).sort(), ['acme/echo', 'acme/gate']);
     studio.at += DAY;
-    const at = new Date(studio.at).toISOString().replace('.000', '');
-    const resumed = [{ id: 'acme/gate', revision: 1, at }];
-    await studio.folder.decide((was) => ({ ...was, resumed }));
+    const since = carried.map((each) => each.since);
+    await decide(studio.folder, 'resume', ['acme/gate', '1'], { since });
     assert.deepStrictEqual((await studio.publish()).carried, []);
     assert.deepStrictEqual(await paused(), ['acme/echo']);
   });
@@ -1237,7 +1246,7 @@ describe('what is out', () => {
     const is = { id: 'acme/gate', revision: 1 };
     const pause = { ...is, way: 'feed', reason: 'Again', since: '2027-01-05T00:00:00Z' };
     const maker = { ...pause, way: 'maker' };
-    const resumed = { ...is, at: '2027-01-02T00:00:00Z' };
+    const resumed = { ...is, at: '2027-01-02T00:00:00Z', ends: ['2027-01-01T00:00:00Z'] };
     await decided([pause, maker]);
     await studio.publish();
     // An old copy, in which an earlier one was ended, or that knows of one place alone.
@@ -1254,7 +1263,8 @@ describe('what is out', () => {
     await decided([]);
     assert.strictEqual((await studio.publish()).carried.length, 2);
     studio.at += DAY;
-    await decided([], [{ ...is, at: `${new Date(studio.at).toISOString().slice(0, 19)}Z` }]);
+    const ends = ['2099-01-01T00:00:00Z', pause.since];
+    await decided([], [{ ...is, at: pause.since, ends }]);
     assert.strictEqual((await studio.publish()).carried.length, 0);
     // What begins so ends by itself, and a person's never may.
     const kept = readFileSync(path);
@@ -1265,6 +1275,37 @@ describe('what is out', () => {
       /may not begin with “Validation:”/,
     );
     assert.deepStrictEqual(readFileSync(path), kept);
+  });
+
+  test('a pause that a replaced key took back is told, for a person to decide', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await studio.approve();
+    await studio.publish();
+    const before = await studio.folder.decisions();
+    await decide(studio.folder, 'pause', ['acme/gate', '1'], { why: 'Harm', from: 'feed' });
+    await studio.publish();
+    const all = readdirSync(studio.out, { recursive: true, withFileTypes: true })
+      .filter((each) => each.isFile())
+      .map((each) => new Uint8Array(readFileSync(join(each.parentPath, each.name))));
+    const history = {
+      async *files(wants: (length: number) => boolean) {
+        for (const each of all) if (wants(each.length)) yield each;
+      },
+    };
+    // Whoever has the key says that nothing is paused, and it is replaced after that.
+    await decide(studio.folder, 'resume', ['acme/gate', '1'], {});
+    await studio.publish();
+    await studio.folder.decide(() => before);
+    studio.keys.online = pemSigner(makeKey('ed25519'));
+    const { root: signer, online } = studio.keys;
+    await nextRoot(studio.folder, { online: online.public, signer, at: studio.at, confirm });
+    await studio.approve();
+    const { doubted, carried } = await studio.publish({ history });
+    assert.deepStrictEqual([doubted.map(({ reason }) => reason), carried], [['Harm'], []]);
+    // Told once.
+    assert.deepStrictEqual((await studio.publish({ history })).doubted, []);
   });
 
   test('takes no approval back that a replaced key signed', async () => {

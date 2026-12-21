@@ -12,12 +12,10 @@ export const noPauses = async (folder: FeedFolder): Promise<string[]> => [
   ...new Set(
     (await folder.endedPauses()).map(
       ({ id, revision, since }) =>
-        `${id} ${revision}: the pause of ${since} in feed/decisions.json counts for nothing, as it was let go again since. If it should hold, “klang-feed pause” it anew`,
+        `${id} ${revision}: the pause of ${since} in feed/decisions.json counts for nothing, as that one was let go again. If it should hold, “klang-feed pause” it anew`,
     ),
   ),
 ];
-/** How far two clocks may be apart that are both right. */
-const CLOCKS = 5 * 60_000;
 
 export interface Checked {
   readonly packages: number;
@@ -38,12 +36,6 @@ export async function check(
     ),
   );
   for (const line of await wrongInOpen(folder)) wrong.push({ stops: true, line });
-  for (const { id, revision, at } of (await folder.decisions()).resumed)
-    if (Date.parse(at) > Date.now() + CLOCKS)
-      wrong.push({
-        stops: true,
-        line: `${id} ${revision} is let go again at ${at}, which is yet to come, and no pause before that would count. Set the clock of this Mac, and “klang-feed resume” it again`,
-      });
   for (const line of await noPauses(folder)) wrong.push({ stops: false, line });
   // An approval would find these as well: revisions that were changed, or don't rise.
   if ((await folder.hasRoot()) && !wrong.some(({ stops }) => stops)) {

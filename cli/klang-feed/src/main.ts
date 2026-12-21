@@ -1,5 +1,5 @@
 /** The command line of a feed: each command is an owner's verb, with its answer in lines. */
-import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { FeedProblem, feedId, folderSource, httpsSource } from '@klang-feed/feed';
@@ -24,6 +24,7 @@ import { doubtsOf } from './doubt.ts';
 import { letItself } from './fit.ts';
 import { FeedFolder, Wrong } from './folder.ts';
 import { gate } from './gate.ts';
+import { historyIn } from './git.ts';
 import { testHost } from './host.ts';
 import {
   ask,
@@ -70,7 +71,9 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
              [--news]                     says only what is new since the last time
              GITHUB_TOKEN=…               asks GitHub as you, which answers many more questions an hour
   klang-feed pause <id> <revision> --why <reason> [--from <maker|feed|package|source>]
+             [--since <time>]             where it is out already: when that began
   klang-feed resume <id> <revision>
+             [--since <time>]             that one too, which began then: “status” says when, where this folder doesn't
   klang-feed withdraw <id> <revision> --why <reason>      never again: the package and its files
   klang-feed newer                        which plugins have a newer release
   klang-feed newer <id> --to <file>       brings it and measures it. Loads what is in it, as “new” does
@@ -84,7 +87,7 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
              [--not-withdrawn <digest>]…  what was withdrawn by mistake
   klang-feed publish --to <folder>        the approval, with today's status, for Macs to read
              [--repair]                   compares every file that lies there, and mends it
-             [--history <folder>]         status files that place ever had, under any name: ours are put back
+             [--history]                  that folder is a clone: every word of ours it ever held is put back
   klang-feed status --at <folder or https address>        what is published, and what waits
              [--identity <identity>]      from anywhere else than the feed's own folder
              [--within <hours>]           for a watcher: it is wrong, too, if it wasn't published since then
@@ -123,13 +126,6 @@ function helpWith(command: string): void {
   if (its.length) process.stdout.write(`${its.join('\n')}\n\n${end}\n`);
   else help();
 }
-/** The files directly in a folder, and no pipe or link: what may be anybody's is read as bytes, and no more of it than fits. */
-async function* filesIn(folder: string): AsyncGenerator<Uint8Array> {
-  for (const each of await readdir(folder, { withFileTypes: true }))
-    if (each.isFile() && (await stat(join(folder, each.name))).size <= MOST_STATUS)
-      yield await readFile(join(folder, each.name));
-}
-const MOST_STATUS = 4 * 1024 * 1024;
 const parse = () =>
   parseArgs({
     allowPositionals: true,
@@ -152,7 +148,8 @@ const parse = () =>
         report: { type: 'string' },
         try: { type: 'boolean' },
         repair: { type: 'boolean' },
-        history: { type: 'string' },
+        history: { type: 'boolean' },
+        since: { type: 'string', multiple: true },
       },
       ...{
         identity: { type: 'string' },
@@ -584,7 +581,7 @@ async function run(): Promise<number> {
       const online = await signerOf(await id(), 'online', values.key);
       const out = await publishTo(folder, {
         ...{ ...place, online, reports, web: createWeb(), repair: values.repair },
-        history: values.history === undefined ? undefined : filesIn(resolve(values.history)),
+        history: values.history ? historyIn(place.path) : undefined,
         sure: (left) => {
           say(
             left
@@ -615,6 +612,10 @@ async function run(): Promise<number> {
         out.ended.map(({ id, revision, reason }) => `${id} ${revision}: ${reason}`),
       ))
         say(`not paused any more: ${line}`);
+      for (const { id, revision, since, reason } of out.doubted)
+        say(
+          `! ${id} ${revision} was paused at ${since} with the online key that was replaced (${reason}), and what lay there last didn’t say so. If you or somebody of yours did that: “klang-feed pause” it anew.`,
+        );
       for (const line of await noPauses(folder)) say(`! ${line}`);
       const last = (await folder.approvals()).at(-1);
       for (const each of await waitingIn(folder, last ? policyOf(last).packages : {}))
@@ -627,7 +628,7 @@ async function run(): Promise<number> {
       );
       for (const [is, its] of carried)
         say(
-          `! ${is} stays paused, as somebody published${out.former ? ' with the online key that was replaced' : ''} (${[...new Set(its.map(({ reason }) => reason))].join('; ')}), and this folder doesn’t say so yet. Bring it up to date; or “klang-feed resume ${is}” ends it.`,
+          `! ${is} stays paused, as somebody published${out.former ? ' with the online key that was replaced' : ''} (${[...new Set(its.map(({ reason }) => reason))].join('; ')}), and this folder doesn’t say so yet. Bring it up to date; or “klang-feed resume ${is}${[...new Set(its.map(({ since }) => ` --since ${since}`))].join('')}” ends it.`,
         );
       for (const { sha256, reason } of out.kept)
         say(

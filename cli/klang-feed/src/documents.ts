@@ -90,8 +90,8 @@ export const decisions = z.strictObject({
       ),
     }),
   ),
-  /** Pauses that a person ended, and when: a copy of the folder that never knew of one is told from this. */
-  resumed: z.array(z.strictObject({ id, revision, at: time })),
+  /** Pauses that a person ended, each by when it began: a copy of the folder that never knew of one is told from this. */
+  resumed: z.array(z.strictObject({ id, revision, at: time, ends: z.array(time) })),
   /** Never again, by digest: a file, a package, or a manifest. By status at once, by the next approval for good. */
   withdrawn: z.array(
     z.strictObject({

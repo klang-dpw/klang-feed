@@ -98,7 +98,9 @@ export async function look(o: {
             problems.push(`${is} is not offered, though its policy says so.`);
           const its = status?.paused.filter((one) => one.id === id && one.revision === revision);
           for (const [reason, ways] of Map.groupBy(its ?? [], (one) => one.reason))
-            paused?.push(`${is}, from ${ways.map(({ way }) => way).join(', ')}: ${reason}`);
+            paused?.push(
+              `${is}, from ${ways.map(({ way }) => way).join(', ')}, since ${[...new Set(ways.map(({ since }) => since))].join(' and ')}: ${reason}`,
+            );
           problems.push(...faults);
         }
       return {

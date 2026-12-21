@@ -107,6 +107,8 @@ test('a Mac is checked against the disk, the feed and the maker’s own files', 
   const hidden = join(plugins, 'VST3/Vendor');
   mkdirSync(join(hidden, 'Hidden.VST3/Contents'), { recursive: true });
   symlinkSync(plugins, join(hidden, 'round'));
+  // A link to one that a receipt names is no other plug-in.
+  symlinkSync(join(plugins, 'VST3'), join(hidden, 'again'));
   assert.deepStrictEqual(await unnamedIn({ plugins, library }, [receipt]), [
     'VST3/Vendor/Hidden.VST3',
   ]);
