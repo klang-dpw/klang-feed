@@ -956,6 +956,22 @@ describe('what is out', () => {
       assert.strictEqual((await studio.publish()).isPutBack, false);
     });
 
+    test('a repair says a later word than any before it, whatever clock those went by', async () => {
+      using studio = new Studio();
+      await begun(studio);
+      studio.at += 3 * DAY;
+      await studio.publish();
+      rmSync(out(studio, 'timestamp.json'));
+      studio.at -= 3 * DAY;
+      const before = readFileSync(DECISIONS(studio));
+      await decide(studio.folder, 'pause', ['acme/gate', '1'], { why: 'It crashes' });
+      await studio.publish({ repair: true, sure: async () => true });
+      writeFileSync(DECISIONS(studio), before);
+      studio.at += DAY;
+      const { carried, isPutBack } = await studio.publish();
+      assert.deepStrictEqual([ids(carried), isPutBack], [['acme/gate'], false]);
+    });
+
     test('one by a key that was replaced, which a repair asks about, ends none either', async () => {
       using studio = new Studio();
       await begun(studio);

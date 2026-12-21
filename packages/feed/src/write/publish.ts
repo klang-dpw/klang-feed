@@ -12,7 +12,7 @@ import type { FeedSource, FeedStore, TrustStore } from '../interfaces.ts';
 import type { Signer } from './keys.ts';
 import { fileOf, type Roles, renew } from './online.ts';
 import { Damaged, NotWritten } from './problem.ts';
-import { lyingIn, type PublishedNow, publishedIn } from './published.ts';
+import { lastWordIn, lyingIn, type PublishedNow, publishedIn, whoCounts } from './published.ts';
 import { type Body, bodyOf, isBy, isSame } from './roles.ts';
 import { readRoot } from './root.ts';
 
@@ -80,9 +80,13 @@ export async function publish(o: PublishOptions): Promise<Published> {
           ...{ approvals: o.feed.approvals, anew: o.anew ?? false, had: o.had },
         })
       : { status: o.status, kept: [] };
+    // Counted on from our own last word also where what is in use is damaged or a thief's: else the next one, by a clock
+    // that is right again, would come before it, and be taken for the older.
+    const last = await lastWordIn(o, { by: whoCounts(roots), signal });
+    const before = out && !out.former ? out.roles : new Map(last ? [['status', last.role]] : []);
     const online = await renew({
       ...{ at, approved: roles, status, online: o.online },
-      before: out && !out.former ? out.roles : new Map(),
+      before,
     });
     const metadata = new Map([
       ...roots.map((root) => [`${bodyOf(root).version}.root.json`, root] as const),

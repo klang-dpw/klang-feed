@@ -117,12 +117,15 @@ export async function statusLeftIn(
   place: { readonly store: FeedStore; readonly source: FeedSource },
   o: { readonly roots: readonly Uint8Array[]; readonly signal: AbortSignal },
 ): Promise<Status | null> {
-  const { online } = readRoot(o.roots.at(-1) as Uint8Array).keepers;
-  const by = { keys: [online], threshold: 1 };
-  return (await lastWordIn(place, { by, signal: o.signal }))?.says ?? null;
+  return (await lastWordIn(place, { by: whoCounts(o.roots), signal: o.signal }))?.says ?? null;
 }
+/** Who signs the daily word now. */
+export const whoCounts = (roots: readonly Uint8Array[]): Holders => ({
+  keys: [readRoot(roots.at(-1) as Uint8Array).keepers.online],
+  threshold: 1,
+});
 /** The newest status that lies there and that these holders signed, named by a timestamp or not. */
-async function lastWordIn(
+export async function lastWordIn(
   { store, source }: { readonly store: FeedStore; readonly source: FeedSource },
   o: { readonly by: Holders; readonly signal: AbortSignal },
 ): Promise<{ readonly role: Uint8Array; readonly says: Status } | null> {
