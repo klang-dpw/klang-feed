@@ -1,5 +1,6 @@
 // A CLAP of plug-ins for the host's tests: some that are right, each in a way of its own, and some that go wrong in one.
 // Built twice: with NEXT it is the version after, in which some that were right are changed, each in one way.
+// With ALONE it holds the first of them, which is right.
 #include <clap/clap.h>
 #include <math.h>
 #include <pthread.h>
@@ -14,6 +15,11 @@ enum { RIGHT, FORGETS, BROKEN, CRASHES, HANGS, REFUSES, EMPTY, LATE, MIDI, SILEN
 static const bool next = true;
 #else
 static const bool next = false;
+#endif
+#ifdef ALONE
+static const bool alone = true;
+#else
+static const bool alone = false;
 #endif
 static const char* const effect[] = {CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUGIN_FEATURE_STEREO, NULL};
 #define ONE(id) {CLAP_VERSION_INIT, "org.example." id, "Example " id, "Acme", "", "", "", "1.2.3", "", effect}
@@ -113,7 +119,7 @@ static const void* extension(const clap_plugin_t* p, const char* id) {
   if (!strcmp(id, CLAP_EXT_NOTE_PORTS) && of(p)->kind == MIDI) return &note_ports;
   return strcmp(id, CLAP_EXT_STATE) || of(p)->kind == STATELESS ? NULL : &state;
 }
-static uint32_t plugins(const clap_plugin_factory_t* f) { return (void)f, next ? GONE : COUNT; }
+static uint32_t plugins(const clap_plugin_factory_t* f) { return (void)f, alone ? 1 : next ? GONE : COUNT; }
 static const clap_plugin_descriptor_t* descriptor(const clap_plugin_factory_t* f, uint32_t i) { return (void)f, i < COUNT ? &each[i] : NULL; }
 static const clap_plugin_t* create(const clap_plugin_factory_t* f, const clap_host_t* host, const char* id) {
   (void)f;

@@ -25,17 +25,20 @@ const warning = z.string().check(z.refine(canAccept, 'is no check that only warn
  * A person on GitHub, or an App, whose name ends in `[bot]`. By number, as a name that is given up is anybody's: the name
  * is for people.
  */
-const account = z.strictObject({
-  name: z
-    .string()
-    .check(
-      z.regex(
-        /^[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}(?:\[bot\])?$/,
-        'is no name on GitHub, which has no @',
+const account = z.strictObject(
+  {
+    name: z
+      .string()
+      .check(
+        z.regex(
+          /^[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}(?:\[bot\])?$/,
+          'is no name on GitHub, which has no @',
+        ),
       ),
-    ),
-  id: z.number().check(z.int(), z.minimum(1)),
-});
+    id: z.number().check(z.int(), z.minimum(1)),
+  },
+  'is written { "name": "acme-dev", "id": 1234 }: https://api.github.com/users/acme-dev says the id',
+);
 export type Account = z.infer<typeof account>;
 const place = z.enum(['maker', 'feed', 'package', 'source']);
 

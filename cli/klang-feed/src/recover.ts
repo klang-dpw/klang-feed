@@ -3,8 +3,6 @@
  * was taken away since. All of it is believed as far as the feed's own keys signed it, and nothing that lies in the
  * folder already is changed. For whoever lost the newer copy: what was never published is gone.
  */
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { type FeedSource, fetchInto, PLACES, type Policy, packagePath } from '@klang-feed/feed';
 import {
@@ -27,6 +25,7 @@ import { make, servable } from './made.ts';
 import { policyOf, signedSoFar } from './offer.ts';
 import { writePages } from './open.ts';
 import { unknownIn } from './pauses.ts';
+import { leaveFolder, workFolder } from './work.ts';
 
 const MOST = 16 * 1024 * 1024;
 
@@ -72,7 +71,7 @@ export async function recover(
   const now = withTaken(was, { policy: policyOf(last), out, files, notes });
   await folder.decide(() => now);
   for (const each of approvals) await folder.addApproval(each);
-  const work = await mkdtemp(join(tmpdir(), 'klang-feed-recover-'));
+  const work = await workFolder('recover');
   try {
     const packages = await packagesOf(folder, policyOf(last), {
       ...{ files, work },
@@ -91,7 +90,7 @@ export async function recover(
       ...{ packages, notes },
     };
   } finally {
-    await rm(work, { recursive: true, force: true });
+    await leaveFolder(work);
   }
 }
 

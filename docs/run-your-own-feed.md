@@ -174,12 +174,13 @@ itself, and offered again once it is right. Everything else it finds is for you.
 **What is in the files** takes a Mac. `validate --open` brings and opens them, and holds what the package says (each
 bundle, its size, version, oldest macOS, processors, signature) against what is there; nothing of them runs. `approve` does
 that by itself for what is new. `validate --try` then loads each plug-in in [the test host](../host/README.md), plays through
-it, moves its controls and saves its settings, and holds it against the version people have: another sound, a control or an ID
-that is gone, settings that open otherwise. **That runs their code as you**: on a Mac you can throw away, or for makers you
+it, moves its controls and saves its settings, and holds it against the version people have: another sound, as it comes or with its
+controls moved, a control or an ID that is gone, settings that open otherwise. **That runs their code as you**: on a Mac you can throw away, or for makers you
 trust, and never on the Mac with your keys. It finds accidents, and nobody who means harm.
 
-What a Mac found of a package stands in its report for as long as the package is the same. One of the other kind of Mac,
-given the same `--reports` folder, adds what it finds.
+What a Mac found stands in its report for as long as the package is the same, and what was held against the version before for
+as long as people have that one. A Mac of the other kind, given the same `--reports` folder, adds what it finds. From one
+that shares no folder with you, `klang-feed tried <report>…` takes over what was tried there.
 
 **Installing by itself** is a question of its own. `klang-feed fit acme/gate` answers it from the report alone: every plug-in
 tried on that kind of Mac over the revision before, and found the same, signed by a team, with no warning that somebody took
@@ -197,25 +198,28 @@ approval; a file that the feed serves is named in `hosted.json` by the address p
 proposal carries it; and nothing lies among the packages that is no part of one. `reserved` in `feed.json` lists names
 that no publisher may have, or come close to, and `accounts` who keeps the feed, by their names on GitHub.
 
-**Whether a proposal may be merged**: `klang-feed gate --base main --head <commit> --author <name>` holds one against the
+**Whether a proposal may be merged**: `klang-feed gate --base main --head <commit> --author <name> --author-id <number>` holds one against the
 feed as it is without it. Who may change what, what was approved, what the feed says of itself: all of that is read from
 `--base`, and the proposal out of git as data. A publisher's folder is changed by its own accounts, a curator's by anyone;
 one proposal is for one plugin; what was approved never changes, and nothing that was signed goes; everything but the packages
-and the documents is changed by those who keep the feed. `--to` keeps the verdict, and `klang-feed comment` writes one comment out
+and the documents is changed by those who keep the feed. It always answers, also where it can't make sense of what was sent.
+`--report` keeps what was found in full; `--to` keeps the verdict, and `klang-feed comment` writes one comment out
 of one or several. [klang-plugins](https://github.com/ORG/plugins/tree/main/.github) has the workflows for GitHub.
 
-**New releases**: `klang-feed newer --to found.json` looks for one of every plugin, brings and measures it, and loads it, as `new`
-does. `klang-feed take found.json acme/gate` makes the next revision of it. The two are apart so that what loads a stranger's
-plug-in never needs a right to write: `take` believes nothing but what a release may change, from where the last one came.
+**New releases**: `klang-feed newer` says which plugins have one. `klang-feed newer acme/gate --to found.json` brings and measures
+it, and loads it, as `new` does. `klang-feed take found.json acme/gate` makes the next revision of it. They are apart so that what
+loads a stranger's plug-in never needs a right to write, and says nothing of another: `take` believes nothing but what a release
+may change, from where the last one came.
 
 A publisher says:
 
 ```json
 { "format": "klang-publisher/1", "name": "Acme", "curates": false, "website": "https://acme.example",
-  "accounts": ["acme-dev"], "teams": ["ABCDE12345"], "domain": null, "contact": "https://acme.example/security" }
+  "accounts": [{ "name": "acme-dev", "id": 1234 }], "teams": ["ABCDE12345"], "domain": null, "contact": "https://acme.example/security" }
 ```
 
-`accounts` are the GitHub accounts that may change its folder. `curates` is for a publisher that has other people's
+`accounts` are the GitHub accounts that may change its folder, by the number that `https://api.github.com/users/acme-dev`
+shows, as a name that is given up is anybody's. `formerly`, which may be left out, is what the publisher was called before. `curates` is for a publisher that has other people's
 plugins, and so no team of its own. `domain` is one it showed to be its own, and when; `contact` is where a security
 problem is told.
 

@@ -5,8 +5,7 @@
  * This opens the files, and loads each plug-in once, to ask it for its native IDs: it is for plugins one would run.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative } from 'node:path';
 import { ID } from '@klang-feed/feed';
 import {
@@ -34,6 +33,7 @@ import type { TestHost } from './host.ts';
 import { TO_WRITE } from './made.ts';
 import { comesCloseTo } from './names.ts';
 import { approvedOf } from './offer.ts';
+import { leaveFolder, workFolder } from './work.ts';
 
 type Component = KlangPackage['contents']['bundles'][number]['components'][number];
 type Plugin = KlangPackage['contents']['plugins'][number];
@@ -87,7 +87,7 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
         `There is a draft at ${into} that is not what the feed has. Add it, or move it away.`,
       );
   }
-  const work = await mkdtemp(join(tmpdir(), 'klang-feed-new-'));
+  const work = await workFolder('new');
   const notes: string[] = [];
   try {
     const before = await lastOf(folder, o.id);
@@ -170,7 +170,7 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
     await put(into, right, pictures);
     return { folder: into, manifest: right, notes };
   } finally {
-    await rm(work, { recursive: true, force: true });
+    await leaveFolder(work);
   }
 }
 

@@ -64,6 +64,8 @@ export async function contents({
     },
   );
   const isRefused = looks.some(({ check, saw }) => saw === 'wrong' && check !== 'bundle.signature');
+  // One that the feed only describes has nothing to open.
+  if (!manifest.install.some(({ how }) => how === 'ready-made')) return [];
   return [
     ...(['bundle.missing', 'bundle.unsafe', 'bundle.agreement'] as const).flatMap((check) =>
       looks.some((one) => one.check === check && one.saw === 'wrong') ? [] : [right(check, null)],

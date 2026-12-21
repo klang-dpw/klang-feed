@@ -5,18 +5,19 @@ import { join } from 'node:path';
 import { before, test } from 'node:test';
 import type { KlangPackage } from '@klang-feed/package';
 import { digestOf } from '../../../packages/package/test/examples.ts';
-import { type Found, likeIt, lookForNewer, take } from '../src/bot.ts';
+import { type Found, likeIt, lookForNewer, measureNewer, take } from '../src/bot.ts';
 import { make } from '../src/made.ts';
 import { fixturePackage, fixtureZip, host, makeFixture } from './fixture.ts';
 import { Studio } from './studio.ts';
 import { bytes, json, sites, web } from './world.ts';
 
 before(makeFixture);
+const ID = 'klang/fixture';
 const REPOSITORY = 'https://github.com/example/fixture';
 const urlOf = (tag: string) =>
   `${REPOSITORY}/releases/download/${tag}/Fixture-${tag.slice(1)}-macOS.zip`;
 /** A feed with version 1.1 of it, whose maker has released 1.2 since. */
-async function released(more: object = {}, o: { digest?: string | null } = {}) {
+async function released(more: object = {}, o: { digest?: string | null; askFirst?: string } = {}) {
   const studio = new Studio();
   await studio.begin();
   const first = fixtureZip('build/Fixture.clap', join(studio.top, 'first.zip'));
@@ -45,7 +46,12 @@ async function released(more: object = {}, o: { digest?: string | null } = {}) {
   for (const way of manifest.install)
     if (way.how === 'ready-made') Object.assign(way.files[0] as object, { url: urlOf('v1.1') });
   Object.assign(manifest, {
-    release: { ...manifest.release, tag: 'v1.1', publishedAt: '2026-12-01' },
+    release: {
+      ...manifest.release,
+      tag: 'v1.1',
+      publishedAt: '2026-12-01',
+      askFirst: o.askFirst ?? null,
+    },
     licence: { ...manifest.licence, texts: [`${REPOSITORY}/blob/v1.1/LICENSE`] },
     updates: { repository: REPOSITORY, tagPrefix: null, rolling: false },
     ...more,
@@ -77,29 +83,32 @@ async function released(more: object = {}, o: { digest?: string | null } = {}) {
       of('v1.1', '2026-12-01', []),
     ]),
   );
-  const look = () =>
-    lookForNewer(studio.folder, {
-      web: web({ pageMs: 5000, quietMs: 5000 }),
-      host,
-      now: new Date(studio.at),
-    });
-  return { studio, look };
+  const now = new Date(studio.at);
+  const asking = { web: web({ pageMs: 5000, quietMs: 5000 }) };
+  const look = () => lookForNewer(studio.folder, asking);
+  const measured = () => measureNewer(studio.folder, ID, { ...asking, host, now });
+  return {
+    studio,
+    look,
+    measured,
+    take: (said: unknown, id = ID) => take(studio.folder, said, id, now),
+  };
 }
 
 test('a new release is found, measured, and taken as the next revision', async () => {
-  const { studio, look } = await released();
+  const { studio, look, measured, take } = await released();
   using _ = studio;
-  const all = await look();
-  assert.deepStrictEqual(all.left, []);
-  const [one] = all.found;
-  assert.deepStrictEqual([one?.id, one?.after], ['klang/fixture', 1]);
-  assert.match(one?.notes.join() ?? '', /org\.example\.gone\) is gone/);
-  assert.doesNotMatch(one?.notes.join() ?? '', /came out today/);
-  const taken = await take(studio.folder, JSON.parse(JSON.stringify(all)), 'klang/fixture');
+  assert.deepStrictEqual(await look(), [{ id: ID, tag: 'v1.2' }]);
+  const one = await measured();
+  assert.deepStrictEqual([one.id, one.after], [ID, 1]);
+  assert.match(one.notes.join(), /org\.example\.gone\) is gone/);
+  assert.doesNotMatch(one.notes.join(), /came out today/);
+  const taken = await take(JSON.parse(JSON.stringify(one)));
   assert.strictEqual(taken.revision, 2);
+  assert.match(taken.branch, /^bot\/klang\/fixture\/[0-9a-f]{12}$/);
   assert.match(taken.body, /as `v1\.2`[\s\S]*org\.example\.gone/);
   const { manifest } = await make(studio.folder, {
-    ...{ id: 'klang/fixture', revision: 2, folder: studio.folder.folderOf('klang/fixture', 2) },
+    ...{ id: ID, revision: 2, folder: studio.folder.folderOf(ID, 2) },
   });
   const [way] = manifest.install;
   assert.strictEqual(way?.how === 'ready-made' && way.files[0]?.url, urlOf('v1.2'));
@@ -109,15 +118,20 @@ test('a new release is found, measured, and taken as the next revision', async (
     ['v1.2', '2027-01-05'],
   );
   // What it was found against is there no more.
-  await assert.rejects(take(studio.folder, all, 'klang/fixture'), /is at revision 2 now/);
+  await assert.rejects(take(one), /is at revision 2 now/);
+  assert.deepStrictEqual(await look(), []);
 });
 
 test('one that can’t be told, or isn’t what GitHub says, is left for a person', async () => {
   const other = await released({}, { digest: `sha256:${'a'.repeat(64)}` });
   using _ = other.studio;
-  const { found, left } = await other.look();
-  assert.deepStrictEqual(found, []);
-  assert.match(left[0]?.why ?? '', /another file than GitHub says/);
+  await assert.rejects(other.measured(), /another file than GitHub says/);
+});
+
+test('that its maker asked first the last time keeps nobody from the next', async () => {
+  const { studio, measured, take } = await released({}, { askFirst: 'Settings don’t open.' });
+  using _ = studio;
+  assert.strictEqual((await take(await measured())).revision, 2);
 });
 
 test('the file for the Mac is told by its name, but for the numbers in it', () => {
@@ -134,38 +148,47 @@ test('the file for the Mac is told by its name, but for the numbers in it', () =
 });
 
 test('an answer that a plug-in wrote itself into gets no further than a release would', async () => {
-  const { studio, look } = await released();
+  const { studio, measured, take } = await released();
   using _ = studio;
-  const all = await look();
-  const forged = (by: (manifest: KlangPackage) => void): Found => {
-    const said = structuredClone(all);
-    by(said.found[0]?.manifest as KlangPackage);
+  const one = await measured();
+  const forged = (by: (manifest: KlangPackage) => unknown): Found => {
+    const said = structuredClone(one);
+    by(said.manifest as KlangPackage);
     return said;
   };
-  const refused = async (said: unknown, why: RegExp) =>
-    assert.rejects(take(studio.folder, said, 'klang/fixture'), why);
-  await refused(
-    forged((m) => Object.assign(m.product, { description: 'Buy this.' })),
-    /changes no product\.description/,
+  const release = (of: object) => forged((m) => Object.assign(m.release as object, of));
+  const elsewhere = JSON.stringify(one).replaceAll(
+    'example/fixture/releases',
+    'mallory/fixture/releases',
   );
-  await refused(
-    forged((m) => Object.assign(m.links, { website: 'https://evil.example' })),
-    /changes no links\.website/,
+  const cases: [unknown, RegExp][] = [
+    [
+      forged((m) => Object.assign(m.product, { description: 'Buy this.' })),
+      /changes no product\.description/,
+    ],
+    [
+      forged((m) => Object.assign(m.links, { website: 'https://evil.example' })),
+      /changes no links\.website/,
+    ],
+    [JSON.parse(elsewhere), /are at github\.com\/mallory\/fixture/],
+    [forged((m) => Object.assign(m, { id: 'klang/other' })), /names klang\/other/],
+    [forged((m) => Object.assign(m, { evil: true })), /evil/],
+    [{ ...one, more: 1 }, /more/],
+    // What people would read under its name, in the feed or on GitHub.
+    [release({ notes: 'No longer kept up. Get the new one at evil.example.' }), /words of its own/],
+    [release({ askFirst: 'Go to evil.example first.' }), /words of its own/],
+    [release({ version: '9 [skip ci] fixes #12' }), /version is none/],
+    // And what would keep the next one from being found.
+    [release({ publishedAt: '2099-12-31' }), /came out on 2099-12-31, which can’t be/],
+    [release({ publishedAt: '2001-01-01' }), /which can’t be/],
+  ];
+  for (const [said, why] of cases) await assert.rejects(take(said), why);
+  await assert.rejects(
+    take(one, 'klang/other'),
+    /speaks of klang\/fixture, and not of klang\/other/,
   );
-  const elsewhere = JSON.parse(
-    JSON.stringify(all).replaceAll('example/fixture/releases', 'mallory/fixture/releases'),
-  );
-  await refused(elsewhere, /are at github\.com\/mallory\/fixture/);
-  await refused(
-    forged((m) => Object.assign(m, { id: 'klang/other' })),
-    /names klang\/other/,
-  );
-  await refused({ ...all, more: 1 }, /more/);
-  await refused(
-    forged((m) => Object.assign(m, { evil: true })),
-    /evil/,
-  );
-  await assert.rejects(take(studio.folder, all, 'klang/other'), /speaks of no klang\/other/);
   // Nothing of any of these came into the feed.
   assert.strictEqual((await studio.folder.revisions()).length, 1);
+  const noted = await take({ ...one, notes: ['fixes #12, says @octocat'] });
+  assert.match(noted.body, /- `fixes #12, says @octocat`/);
 });

@@ -15,7 +15,7 @@ import { PackageProblem } from '@klang-feed/package';
 import { ContentsProblem } from '@klang-feed/verify';
 import { add } from './add.ts';
 import { prepare, sign } from './approve.ts';
-import { lookForNewer, take } from './bot.ts';
+import { lookForNewer, measureNewer, take } from './bot.ts';
 import { rootChanges } from './changes.ts';
 import { check } from './check.ts';
 import { sourceOf } from './commit.ts';
@@ -50,6 +50,7 @@ import { brake, Reports, validate } from './validate/index.ts';
 import { isWrong, type Report, TOOL, toldOf } from './validate/report.ts';
 import { createWeb } from './validate/web.ts';
 import { commentOf, cut, passes, verdict } from './verdict.ts';
+import { leaveAll } from './work.ts';
 
 const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes a feed of plugins
 
@@ -71,9 +72,10 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
   klang-feed pause <id> <revision> --why <reason> [--from <maker|feed|package|source>]
   klang-feed resume <id> <revision>
   klang-feed withdraw <id> <revision> --why <reason>      never again: the package and its files
-  klang-feed newer [<id>…] --to <file>    looks for new releases, and measures each. Loads what is in them, as “new” does
-  klang-feed take <file> <id>             one of those, as the next revision of its plugin
-             [--to <folder>]              title.txt and body.md, for a pull request
+  klang-feed newer                        which plugins have a newer release
+  klang-feed newer <id> --to <file>       brings it and measures it. Loads what is in it, as “new” does
+  klang-feed take <file> <id>             that, as the next revision of its plugin
+             [--to <folder>]              branch.txt, title.txt and body.md, for a pull request
   klang-feed tried <report>…              what Macs elsewhere found, for “fit” and “approve” here
   klang-feed fit <id>                     lets its newest revision install by itself, where its report shows it may
   klang-feed approve [--key <file>]       shows what would be signed, asks, and signs
@@ -404,14 +406,18 @@ async function run(): Promise<number> {
       return RIGHT;
     }
     case 'newer': {
+      const asking = { web: createWeb(), token: process.env.GITHUB_TOKEN };
+      const [id] = rest;
+      if (!id) {
+        for (const each of await lookForNewer(folder, asking))
+          if (each.tag) process.stdout.write(`${each.id} ${each.tag}\n`);
+          else say(`${each.id} could not be asked: ${each.why}`);
+        return RIGHT;
+      }
       const to = resolve(needs(values.to, 'where to write what was found: --to <file>'));
-      const all = await lookForNewer(folder, {
-        ...{ ids: rest.length ? rest : undefined, web: createWeb(), now: new Date(), tell: say },
-        ...{ token: process.env.GITHUB_TOKEN, host: await testHost() },
-      });
-      await writeFile(to, `${JSON.stringify(all, null, 2)}\n`);
-      for (const { id, why } of all.left) say(`${id}: left for a person: ${why}`);
-      say(`${many(all.found.length, 'new release')}, and ${all.left.length} left for a person.`);
+      const now = new Date();
+      const its = await measureNewer(folder, id, { ...asking, now, host: await testHost() });
+      await writeFile(to, `${JSON.stringify(its, null, 2)}\n`);
       return RIGHT;
     }
     case 'take': {
@@ -419,8 +425,10 @@ async function run(): Promise<number> {
         needs(rest[0], 'which file “newer” wrote'),
         needs(rest[1], 'which plugin'),
       ];
-      const taken = await take(folder, JSON.parse(await readFile(resolve(from), 'utf8')), id);
+      const said: unknown = JSON.parse(await readFile(resolve(from), 'utf8'));
+      const taken = await take(folder, said, id, new Date());
       if (values.to) {
+        await writeFile(join(resolve(values.to), 'branch.txt'), `${taken.branch}\n`);
         await writeFile(join(resolve(values.to), 'title.txt'), `${taken.title}\n`);
         await writeFile(join(resolve(values.to), 'body.md'), taken.body);
       }
@@ -626,6 +634,12 @@ async function run(): Promise<number> {
   }
 }
 
+// Stopped half way it leaves nothing open and nothing behind.
+for (const [signal, code] of [
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+] as const)
+  process.once(signal, () => void leaveAll().finally(() => process.exit(code)));
 try {
   if (values.version) say(TOOL.version);
   else if (values.help) help();

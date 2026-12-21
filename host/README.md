@@ -23,8 +23,10 @@ One process tries one plug-in and ends, so a crash or a hang is an answer: whoev
    again they are the same bytes; and `lost`, which controls are elsewhere.
 
 With a folder, `play` leaves the sound of step 1 and the settings of step 4 in it, and says where each control was
-(`values`). `after` is for another version of the plug-in: it says how far its sound is from that one's (`apart`, in dB),
-whether it opens those settings, and where its controls are then.
+(`values`). And as a control at its end may switch everything off, it moves each a quarter of the way there, and leaves those
+settings too, with the sound a new one makes with them (`moved` in `state`). `after` is for another version of the plug-in: it
+says how far its sound is from that one's (`apart`, in dB), whether it opens those settings, where its controls are then, and
+the same of what was `moved`.
 
 **It reports, and judges nothing.** What stops a plug-in from being offered is for whoever asks. And it finds
 accidents, never malice: a plug-in runs in the process that writes the answer, so one that wants to can write it itself.

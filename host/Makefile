@@ -11,21 +11,18 @@ $(OUT)/klang-test-host: $(wildcard src/*) $(VST3) Makefile
 	  -framework Foundation -framework AudioToolbox -framework CoreAudio \
 	  && mv $@.$$$$ $@; rm -rf $@.$$$$*
 
-# A plug-in for the tests, that goes wrong on purpose.
-FIXTURE := $(OUT)/Fixture.clap
-$(FIXTURE)/Contents/MacOS/Fixture: test/fixture/fixture.c test/fixture/Info.plist Makefile
+# Plug-ins for the tests, many of which go wrong on purpose; the version after them; and of both, one that is right alone.
+FIXTURES := $(OUT) $(OUT)/next $(OUT)/alone $(OUT)/alone/next
+$(OUT)/next/%: DEFINES := -DNEXT
+$(OUT)/alone/%: DEFINES := -DALONE
+$(OUT)/alone/next/%: DEFINES := -DALONE -DNEXT
+PROGRAMS := $(addsuffix /Fixture.clap/Contents/MacOS/Fixture,$(FIXTURES))
+$(PROGRAMS): test/fixture/fixture.c test/fixture/Info.plist Makefile
 	@mkdir -p $(dir $@)
-	cp test/fixture/Info.plist $(FIXTURE)/Contents/Info.plist
-	clang -std=c11 -O1 -Wall -Wextra -Werror $(addprefix -arch ,$(ARCHS)) -bundle -isystem vendor/clap/include $< -o $@.$$$$ \
+	cp test/fixture/Info.plist $(dir $@)../Info.plist
+	clang -std=c11 -O1 -Wall -Wextra -Werror $(DEFINES) $(addprefix -arch ,$(ARCHS)) -bundle -isystem vendor/clap/include $< -o $@.$$$$ \
 	  && mv $@.$$$$ $@
-# And the version after it.
-NEXT := $(OUT)/next/Fixture.clap
-$(NEXT)/Contents/MacOS/Fixture: test/fixture/fixture.c test/fixture/Info.plist Makefile
-	@mkdir -p $(dir $@)
-	cp test/fixture/Info.plist $(NEXT)/Contents/Info.plist
-	clang -std=c11 -O1 -Wall -Wextra -Werror -DNEXT $(addprefix -arch ,$(ARCHS)) -bundle -isystem vendor/clap/include $< -o $@.$$$$ \
-	  && mv $@.$$$$ $@
-all: $(OUT)/klang-test-host $(FIXTURE)/Contents/MacOS/Fixture $(NEXT)/Contents/MacOS/Fixture
+all: $(OUT)/klang-test-host $(PROGRAMS)
 
 clean:
 	rm -rf $(OUT)

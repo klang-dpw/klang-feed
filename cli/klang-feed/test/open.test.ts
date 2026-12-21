@@ -92,7 +92,11 @@ describe('a feed that others send packages to', () => {
     assert.match(await wrong({ name: 'Another' }), /its maker is “Example Audio”, .* of “Another”/);
     assert.strictEqual(await wrong({ name: 'Another', curates: true, teams: [] }), '');
     assert.match(await wrong({ curates: true }), /has no teams of its own/);
-    assert.match(await wrong({ accounts: ['-acme'] }), /no name on GitHub/);
+    assert.match(await wrong({ accounts: [{ name: '-acme', id: 7 }] }), /no name on GitHub/);
+    assert.match(
+      await wrong({ accounts: ['acme'] }),
+      /is written \{ "name": "acme-dev", "id": 1234 \}/,
+    );
     assert.match(await wrong({ contact: 'http://acme.example' }), /no https or mailto/);
     assert.match(await wrong({ domain: { name: 'acme', since: '2027-01-01' } }), /no domain/);
     assert.match(await wrong({ acounts: [] }), /publishers\/acme\/publisher.json: .*acounts/);

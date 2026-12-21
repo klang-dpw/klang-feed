@@ -111,6 +111,7 @@ describe('level 5', { concurrency: true }, () => {
       'works.same-sound narrow unknown: it has other outputs than the version before',
       'works.keeps upset: 1 of its 1 controls don’t come back',
       'works.state upset: controls that open elsewhere: Gain',
+      'works.same-sound upset: with its controls moved, up to -24 dB of full scale away from the version before',
     ]);
   });
 

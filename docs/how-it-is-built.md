@@ -37,6 +37,8 @@ cli/klang-feed ───┼─→ packages/verify ─→ packages/feed ─→ pa
 | `klang-feed/bring` | Where a plugin's file comes from: the folder, or its address |
 | `klang-feed/approve` | What an approval is made of, and making one again |
 | `klang-feed/validate/opened`, `/contents`, `/works` | Makers' files opened for as long as they are looked at; what is in them; whether they work, and as before |
+| `klang-feed/validate/macs` | What of all that Macs found still counts, and how two kinds of Mac make one report |
+| `klang-feed/work` | Folders to work in, gone afterwards |
 | `klang-feed/validate/report` | What a finding means: news, a pause, a reason to refuse |
 
 ## The contracts

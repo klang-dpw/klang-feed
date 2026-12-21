@@ -30,10 +30,23 @@
     },
     "before": {
       "type": [
-        "integer",
+        "object",
         "null"
       ],
-      "minimum": 1
+      "required": [
+        "revision",
+        "digest"
+      ],
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
     },
     "at": {
       "type": "string",

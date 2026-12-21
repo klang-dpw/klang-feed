@@ -23,7 +23,7 @@ from a report for that exact package digest, and the approval is what readers tr
 | Field | Says |
 | --- | --- |
 | `package`, `revision`, `digest` | Which package, by id, revision and manifest digest. A report counts for that digest alone |
-| `before` | The revision an update would take the place of, which it was held against (optional); null: there is none |
+| `before` | The revision an update would take the place of, which it was held against, and the digest of its package: `{ "revision": 3, "digest": "c41d…" }` (optional); null: there is none. What was compared with it is said of no other |
 | `at` | When the run ended |
 | `levels` | The levels run: 1 form, 2 links, 3 files, 4 contents, 5 it works, 6 rights |
 | `tool` | What ran it |

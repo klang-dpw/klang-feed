@@ -44,7 +44,7 @@ test('a plugin’s file becomes a draft, and what a person writes into it a pack
   assert.deepStrictEqual(clap.components[0], {
     ...{ nativeId: 'org.example.right', name: 'Example right', plugin: 'Example right' },
   });
-  assert.strictEqual(one.manifest.contents.plugins.length, 16);
+  assert.strictEqual(one.manifest.contents.plugins.length, 19);
   assert.strictEqual(one.manifest.release?.publishedAt, '2027-01-10');
   // The linker signs for Apple silicon by itself.
   assert.deepStrictEqual(way.signing.map((each) => [each.for.join(), each.level]).sort(), [

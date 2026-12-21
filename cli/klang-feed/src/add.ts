@@ -1,7 +1,6 @@
 /** A package into a feed's folder: from a `.klang-package` somebody made, or a folder with a manifest and pictures. */
 import { createReadStream } from 'node:fs';
-import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   checkPackage,
@@ -17,6 +16,7 @@ import { type FeedFolder, manifestAt, type Revision, Wrong } from './folder.ts';
 import { make, servable } from './made.ts';
 import { approvedOf } from './offer.ts';
 import { keepPage } from './open.ts';
+import { leaveFolder, workFolder } from './work.ts';
 
 export interface AddOptions {
   /** Plugins' files the feed is to serve itself. */
@@ -27,7 +27,7 @@ type Pictures = readonly { readonly name: string; readonly bytes: Uint8Array }[]
 export type Added = Revision & { readonly how: 'new' | 'next' | 'replaced' };
 export async function add(folder: FeedFolder, from: string, o: AddOptions = {}): Promise<Added> {
   await folder.settings();
-  const work = await mkdtemp(join(tmpdir(), 'klang-feed-add-'));
+  const work = await workFolder('add');
   try {
     const is = await stat(from).catch(() => null);
     if (!is) throw new Wrong(`There is nothing at ${from}.`);
@@ -68,7 +68,7 @@ export async function add(folder: FeedFolder, from: string, o: AddOptions = {}):
     await keepPage(folder, added);
     return { ...added, how };
   } finally {
-    await rm(work, { recursive: true, force: true });
+    await leaveFolder(work);
   }
 }
 

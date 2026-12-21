@@ -1,7 +1,6 @@
 /** From a signed approval, its owner's decisions and validation's reports, to the feed that Macs read. */
 import { createReadStream } from 'node:fs';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { type FeedSource, type FeedStore, folderSource, type Status } from '@klang-feed/feed';
@@ -28,6 +27,7 @@ import { begunBy, unknownIn } from './pauses.ts';
 import type { Reports } from './validate/index.ts';
 import { pausesOf } from './validate/report.ts';
 import type { Web } from './validate/web.ts';
+import { leaveFolder, workFolder } from './work.ts';
 
 const streamOf = (bytes: Uint8Array<ArrayBuffer>) => async () => new Blob([bytes]).stream();
 
@@ -115,7 +115,7 @@ export async function publishTo(
     bodyOf(out.whole.roles.get('targets') as Uint8Array).version === approval.number &&
     (await isWhole(o.store, roles));
   const now = `${new Date(o.at ?? Date.now()).toISOString().slice(0, 19)}Z`;
-  const work = await mkdtemp(join(tmpdir(), 'klang-feed-publish-'));
+  const work = await workFolder('publish');
   try {
     const published = await publish({
       feed: {
@@ -139,7 +139,7 @@ export async function publishTo(
     });
     return { ...published, carried };
   } finally {
-    await rm(work, { recursive: true, force: true });
+    await leaveFolder(work);
   }
 }
 /**

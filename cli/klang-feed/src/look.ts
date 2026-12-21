@@ -1,6 +1,4 @@
 /** What is published, read as a Mac that never saw it reads it, and what waits in the folder. */
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   type FeedSource,
@@ -16,6 +14,7 @@ import { bodyOf, memoryTrust, publishedIn } from '@klang-feed/feed/write';
 import { withPackage } from '@klang-feed/package';
 import type { FeedFolder } from './folder.ts';
 import { digestsOf, make, servable } from './made.ts';
+import { leaveFolder, workFolder } from './work.ts';
 
 const DAY = 86_400_000;
 /** The roles that end, and how many days before it is time to say so. */
@@ -63,7 +62,7 @@ export async function look(o: {
     // As a Mac sees it that knows nothing of it but its first root.
     ...{ floor: null, built: null },
   });
-  const work = await mkdtemp(join(tmpdir(), 'klang-feed-look-'));
+  const work = await workFolder('look');
   try {
     const roots = (await o.folder?.roots()) ?? [o.root];
     // What a Mac that never saw it finds is said first: this only tells why something is missing.
@@ -120,7 +119,7 @@ export async function look(o: {
       offered: Object.entries(seen.policy.packages).map(([id, { offered }]) => `${id} ${offered}`),
     };
   } finally {
-    await rm(work, { recursive: true, force: true });
+    await leaveFolder(work);
   }
 }
 /** What a Mac couldn't have of a package: itself, a picture, or a file the feed serves. */

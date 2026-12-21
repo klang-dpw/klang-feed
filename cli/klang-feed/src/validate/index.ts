@@ -3,8 +3,7 @@
  * checks, whoever asks: a person, a pull request, the daily job, an approval. It only reads and compares; what is
  * downloaded is opened only where somebody says so (`open`), and never run.
  */
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Place } from '@klang-feed/feed';
 import { hold } from '@klang-feed/feed/write';
@@ -15,6 +14,7 @@ import { type FeedFolder, place as put, type Revision, Wrong } from '../folder.t
 import type { TestHost } from '../host.ts';
 import { digestsOf, type Made, make } from '../made.ts';
 import { beforeOf } from '../offer.ts';
+import { leaveFolder, workFolder } from '../work.ts';
 import { CHECKS, levelOnMac } from './checks.ts';
 import { contents } from './contents.ts';
 import { files } from './files.ts';
@@ -365,7 +365,7 @@ async function onThisMac(
   web: Web | null,
   look: (bringing: (made: Made) => Promise<Bringing>) => Promise<void>,
 ): Promise<void> {
-  const work = await mkdtemp(join(tmpdir(), 'klang-feed-open-'));
+  const work = await workFolder('open');
   try {
     await look(async (made) => {
       const hosted = await folder.hosted(made);
@@ -374,7 +374,7 @@ async function onThisMac(
       return { work, bring: (file) => bring(folder, { ...file, from: from(file) }, { web, work }) };
     });
   } finally {
-    await rm(work, { recursive: true, force: true });
+    await leaveFolder(work);
   }
 }
 /**
