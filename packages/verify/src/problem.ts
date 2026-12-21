@@ -7,7 +7,10 @@ export class ContentsProblem extends Error {
     | 'no-digest'
     | 'too-large'
     | 'licence'
-    | 'unopened';
+    | 'unopened'
+    | 'signed-otherwise'
+    /** Apple couldn't be asked, or didn't say yes. */
+    | 'unconfirmed';
   constructor(kind: ContentsProblem['kind'], message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = 'ContentsProblem';

@@ -1,0 +1,26 @@
+# Everything a change must pass. It runs a stranger's code on a pull request, so it holds no secret and may only read.
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
+
+jobs:
+  check:
+    # Archives, bundles and signatures are read with macOS's own tools. One runner of each processor: the test host
+    # loads code for the one it runs on.
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-15-intel] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: make -C host
+      - run: npm run check
+      # The vectors are what the makers here give: a fault put in by hand would show.
+      - run: node conformance/make/packages.mjs && git diff --exit-code conformance/vectors/package

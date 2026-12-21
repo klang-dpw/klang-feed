@@ -11,13 +11,33 @@ import { pathToFileURL } from 'node:url';
 const VECTORS = join(import.meta.dirname, 'vectors');
 const args = process.argv.slice(2);
 const only = args.find((a) => !a.startsWith('--') && !args[args.indexOf(a) - 1]?.startsWith('--'));
-const option = (name, fallback) => { const i = args.indexOf(name); return i >= 0 ? resolve(args[i + 1]) : fallback; };
+const option = (name, fallback) => {
+  const i = args.indexOf(name);
+  return i >= 0 ? resolve(args[i + 1]) : fallback;
+};
 /** What a step asks: everything it says but where, when and what to answer. */
 const asked = ({ serve, at, expect, ...rest }) => rest;
 /** `--readers library` (the packages, built) or `reference` (the readers written from the text alone). */
-const ours = (kind) => join(import.meta.dirname, 'readers', args[args.indexOf('--readers') + 1] === 'library' && args.includes('--readers') ? 'library' : 'reference', `${kind}.mjs`);
-let failed = 0, passed = 0;
-const report = (name, problem) => { if (problem) { failed++; console.log(`FAIL  ${name}  — ${problem}`); } else { passed++; console.log(`PASS  ${name}`); } };
+const ours = (kind) =>
+  join(
+    import.meta.dirname,
+    'readers',
+    args[args.indexOf('--readers') + 1] === 'library' && args.includes('--readers')
+      ? 'library'
+      : 'reference',
+    `${kind}.mjs`,
+  );
+let failed = 0,
+  passed = 0;
+const report = (name, problem) => {
+  if (problem) {
+    failed++;
+    console.log(`FAIL  ${name}  — ${problem}`);
+  } else {
+    passed++;
+    console.log(`PASS  ${name}`);
+  }
+};
 
 if (!only || only === 'feed') {
   const reader = await import(pathToFileURL(option('--feed-reader', ours('feed'))).href);
@@ -25,11 +45,21 @@ if (!only || only === 'feed') {
     const dir = join(VECTORS, 'feed', name);
     const vector = JSON.parse(readFileSync(join(dir, 'vector.json'), 'utf8'));
     const trust = mkdtempSync(join(tmpdir(), 'klang-feed-trust-'));
-    const r = reader.open({ trust, root: readFileSync(join(dir, 'root.json')), floor: vector.floor, ...(vector.built ? { built: Date.parse(vector.built) } : {}) });
+    const r = reader.open({
+      trust,
+      root: readFileSync(join(dir, 'root.json')),
+      floor: vector.floor,
+      ...(vector.built ? { built: Date.parse(vector.built) } : {}),
+    });
     let problem = null;
     for (const [i, s] of vector.steps.entries()) {
       const got = await r.step({ ...asked(s), served: join(dir, s.serve), now: Date.parse(s.at) });
-      try { deepStrictEqual(got, s.expect); } catch { problem = `step ${i + 1} (${s.action} on ${s.serve}): expected ${JSON.stringify(s.expect)}, got ${JSON.stringify(got)}`; break; }
+      try {
+        deepStrictEqual(got, s.expect);
+      } catch {
+        problem = `step ${i + 1} (${s.action} on ${s.serve}): expected ${JSON.stringify(s.expect)}, got ${JSON.stringify(got)}`;
+        break;
+      }
     }
     rmSync(trust, { recursive: true, force: true });
     report(`feed/${name}: ${vector.says}`, problem);
@@ -41,9 +71,15 @@ if ((!only || only === 'package') && existsSync(join(VECTORS, 'package'))) {
   const answers = JSON.parse(readFileSync(join(VECTORS, 'package', 'answers.json'), 'utf8'));
   for (const a of answers) {
     const got = await reader.read(readFileSync(join(VECTORS, 'package', a.file)));
-    const want = a.refused ? { refused: a.refused } : { ok: true, digest: a.digest, left: a.left ?? [] };
+    const want = a.refused
+      ? { refused: a.refused }
+      : { ok: true, digest: a.digest, left: a.left ?? [] };
     let problem = null;
-    try { deepStrictEqual(got, want); } catch { problem = `expected ${JSON.stringify(want)}, got ${JSON.stringify(got)}`; }
+    try {
+      deepStrictEqual(got, want);
+    } catch {
+      problem = `expected ${JSON.stringify(want)}, got ${JSON.stringify(got)}`;
+    }
     report(`package/${a.file}: ${a.says}`, problem);
   }
 }
@@ -57,7 +93,10 @@ if ((!only || only === 'bundle') && existsSync(join(VECTORS, 'bundle-digest'))) 
     const folder = make.plant(at, vector.tree);
     const got = await reader.digest(folder);
     rmSync(at, { recursive: true, force: true });
-    report(`bundle-digest/${name}: ${vector.says}`, got === vector.digest ? null : `expected ${vector.digest}, got ${got}`);
+    report(
+      `bundle-digest/${name}: ${vector.says}`,
+      got === vector.digest ? null : `expected ${vector.digest}, got ${got}`,
+    );
   }
 }
 

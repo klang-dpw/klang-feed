@@ -5,8 +5,8 @@ them. A reader that fails a vector has a bug, or the specification does: either 
 
 ```sh
 npm install
-npm run conformance                 # every vector, with the reference readers
-node conformance/run.mjs feed       # one kind
+npm run conformance                 # every vector, with both kinds of reader below
+node conformance/run.mjs feed       # one kind, with the reference reader
 node conformance/run.mjs feed --feed-reader path/to/your-reader.mjs
 npm run vectors                     # make the vectors again (see make/all.mjs about committing them)
 ```
@@ -56,12 +56,14 @@ that takes a maker's certificate: a reader that checks them is tried with its ow
 `vectors/bundle-digest/*.json`: a `tree` (the harness plants it: files with their execute bit, links, folders), the
 `lines` the digest is over, and the `digest`. A reader module exports `digest(folder) → hex`.
 
-## The reference readers
+## The readers here
+
+`--readers library` runs [readers/library/](readers/library/): the packages of [`packages/`](../packages), as every program
+that uses them runs them (after `npm run build`, or with `node --conditions=source`). `--readers reference` runs a second
+set that shares no code with them, so a mistake in one shows as a difference:
 
 | Reader | What it is |
 | --- | --- |
-| [readers/feed.mjs](readers/feed.mjs) | tuf-js, with the rules of klang-feed/1 §5 in a `FeedSource` and on the roles it holds; it opens packages with the next one |
-| [readers/package.mjs](readers/package.mjs) | klang-package/1, first written by a reviewer from the specification alone |
-| [readers/bundle-digest.mjs](readers/bundle-digest.mjs) | The bundle digest of klang-receipt/4 §2 |
-
-The libraries of `packages/` replace them and must pass the same vectors.
+| [reference/feed.mjs](readers/reference/feed.mjs) | tuf-js, with the rules of klang-feed/1 §5 in a `FeedSource` and on the roles it holds; it opens packages with the next one |
+| [reference/package.mjs](readers/reference/package.mjs) | klang-package/1, first written by a reviewer from the specification alone |
+| [reference/bundle.mjs](readers/reference/bundle.mjs) | The bundle digest of klang-receipt/4 §2 |

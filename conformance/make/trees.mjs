@@ -12,7 +12,10 @@ export function plant(at, tree, name = 'Example Gate.vst3') {
     mkdirSync(dirname(to), { recursive: true });
     if (what.folder) mkdirSync(to, { recursive: true });
     else if (what.link !== undefined) symlinkSync(what.link, to);
-    else { writeFileSync(to, what.file); chmodSync(to, what.x ? 0o755 : 0o644); }
+    else {
+      writeFileSync(to, what.file);
+      chmodSync(to, what.x ? 0o755 : 0o644);
+    }
   }
   return top;
 }

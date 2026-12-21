@@ -15,6 +15,8 @@ import { type FeedFolder, type Revision, Wrong } from './folder.ts';
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** How a draft begins what a person has to write (klang-feed new). */
+export const TO_WRITE = 'TO WRITE';
 export interface Made extends Revision {
   readonly manifest: KlangPackage;
   /** Of its manifest: the package's identity. */
@@ -44,6 +46,8 @@ export async function make(folder: FeedFolder, of: Revision): Promise<Made> {
     const { manifest, digest } = await readManifest(text);
     if (manifest.id !== of.id || manifest.revision !== of.revision)
       throw new Wrong(`its manifest says it is ${manifest.id} ${manifest.revision}`);
+    const unwritten = new RegExp(`"${TO_WRITE}: ([^"]*)`).exec(new TextDecoder().decode(text))?.[1];
+    if (unwritten !== undefined) throw new Wrong(`nobody has written ${unwritten}`);
     const pictures = await folder.pictures(of);
     const parts: Uint8Array[] = [];
     for await (const part of pack(text, { pictures }, SUMS)) parts.push(part);

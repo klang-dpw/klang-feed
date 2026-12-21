@@ -1,0 +1,45 @@
+# How it is built
+
+## Who owns what
+
+Each thing has one owner, and everything else asks it. Edges go one way:
+
+```
+cli/klang-verify ─┐
+cli/klang-feed ───┼─→ packages/verify ─→ packages/feed ─→ packages/package
+                  └──────────────────────────↑
+```
+
+| Owner | What it alone knows |
+| --- | --- |
+| `package/manifest`, `package/file` | What a package may say, and how it lies in its ZIP |
+| `package/placing` | What a way places on one kind of Mac, and where |
+| `feed/tuf` | TUF. The only file that knows `tuf-js` |
+| `feed/feed` | What a feed offers and allows: every rule of klang-feed/1 §5, once |
+| `feed/write/approval`, `/online`, `/root` | What each role's signed body says. They compose; they hold no key and read no clock |
+| `feed/write/publish` | In which order a feed goes out, and that it is read back first |
+| `verify/open`, `/contents` | What is taken out of a maker's file |
+| `verify/signing`, `/measure`, `/program` | What a bundle is, by Apple's word and its own bytes |
+| `klang-feed/folder` | Where everything in a feed's folder lies |
+| `klang-feed/approve` | What an approval is made of, and making one again |
+| `klang-feed/validate/report` | What a finding means: news, a pause, a reason to refuse |
+
+## The contracts
+
+`FeedSource`, `FeedStore`, `TrustStore`, `Signer` and `Check` are interfaces, in
+[`spec/interfaces/interfaces.ts`](../spec/interfaces/interfaces.ts), and a test holds `packages/feed` to that file. A new
+place to read from, publish to, or keep a key is a new implementation, and changes nothing else. A source and a store are
+never trusted: what they give is checked by signature and digest.
+
+## Rules
+
+- **The specification comes first.** What a reader does is written in `spec/`, tried by a vector in `conformance/`, and
+  then code. A rule in the code alone is a bug.
+- **Two readers.** `conformance/readers/reference/` shares no code with `packages/`. A change to what is accepted
+  changes both.
+- **Nothing downloaded is run**, but by `klang-feed new` and the test host, which say so.
+- **Fail closed.** What can't be checked is refused, and says why with one of the kinds the specification lists.
+- **The same input gives the same bytes**: packages, approvals and vectors can be made again by anyone.
+- Dependencies: `tuf-js`, `@tufjs/models` and `zod`, pinned. Another one needs a reason.
+- Tests run on the source (`node --conditions=source --test`), with real archives, real signatures and temporary
+  folders. They reach nothing outside the Mac.

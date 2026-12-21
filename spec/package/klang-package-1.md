@@ -229,7 +229,7 @@ A bundle:
 | `name` | A bundle name: a letter or digit (Unicode `L` or `N`), then up to 120 characters other than `/ \ : < >`, U+2028, U+2029 and Unicode `C` (control, format, unassigned), then `.component`, `.vst3` or `.clap` | Its folder's name |
 | `format` | `AU`, `VST3` or `CLAP` | Its name ends as its format: `.component`, `.vst3`, `.clap` |
 | `minimumMacos` | `\d{1,6}(\.\d{1,6}){0,2}` | The oldest macOS it runs on. An installer doesn't place it on an older one |
-| `bytes` | integer, at least 1 (a writer: at most 4,000,000,000) | On disk; where the files per processor differ, the larger |
+| `bytes` | integer, at least 1 (a writer: at most 4,000,000,000) | The lengths of all its files together, links not counted; where the files per processor differ, the larger |
 | `reportedVersion` | plain(180) \| null | What the bundle says of itself |
 | `components` | list of `{ nativeId, name: plain(180), plugin: plain(180) }`, at least 1, at most 128 | What a host knows it by. `plugin` names one of `plugins` |
 

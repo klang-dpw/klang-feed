@@ -8,9 +8,11 @@ import { add } from './add.ts';
 import { prepare, sign, sourceOf } from './approve.ts';
 import { decide } from './decide.ts';
 import { FeedFolder, Wrong } from './folder.ts';
+import { testHost } from './host.ts';
 import { ask, keepKey, keyFile, keysFolder, publicAt, signerOf } from './keys.ts';
 import { look } from './look.ts';
-import type { Made } from './made.ts';
+import { type Made, TO_WRITE } from './made.ts';
+import { draft } from './new.ts';
 import { policyOf } from './offer.ts';
 import { folderPlace, publishTo } from './publish.ts';
 import { firstRoot, nextRoot, type Signing, signRoot } from './roots.ts';
@@ -22,6 +24,8 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
 
   klang-feed init --name <name>           a new feed in this folder, with its keys
              [--bins <bits>] [--repository <https address>] [--no-passphrase]
+  klang-feed new <publisher>/<plugin>     a draft of a package, measured from the plugin's own files
+             --file <plugin file>… [--url <its maker's address for it>]… [--picture <file>]…
   klang-feed add <package or folder>…     a package, or a new revision of one, into the feed
              [--file <plugin file>]…      the plugin's own files, for the feed to serve
   klang-feed check                        whether everything in the feed is well made; asks nobody
@@ -44,6 +48,7 @@ const { positionals, values } = parseArgs({
     ...{ feed: { type: 'string' }, name: { type: 'string' }, bins: { type: 'string' } },
     ...{ repository: { type: 'string' }, 'no-passphrase': { type: 'boolean' } },
     ...{ file: { type: 'string', multiple: true }, from: { type: 'string' } },
+    ...{ url: { type: 'string', multiple: true }, picture: { type: 'string', multiple: true } },
     ...{ why: { type: 'string' }, key: { type: 'string' }, yes: { type: 'boolean' } },
     ...{ unchecked: { type: 'boolean' }, to: { type: 'string' }, at: { type: 'string' } },
     ...{ approval: { type: 'string' }, online: { type: 'string' }, reports: { type: 'string' } },
@@ -164,6 +169,23 @@ async function run(): Promise<boolean> {
     case 'init':
       await init();
       return true;
+    case 'new': {
+      const [files, urls] = [values.file ?? [], values.url ?? []];
+      if (urls.length && urls.length !== files.length)
+        throw new Wrong('Give each --file its --url, in the same order, or none of them.');
+      const made = await draft(folder, {
+        id: needs(rest[0], 'which plugin: <publisher>/<plugin>'),
+        files: files.map((path, index) => ({ path: resolve(path), url: urls[index] ?? null })),
+        ...{ pictures: (values.picture ?? []).map((path) => resolve(path)), now: new Date() },
+        host: await testHost(),
+      });
+      say(`A draft of ${made.manifest.id}, revision ${made.manifest.revision}: ${made.folder}`);
+      for (const each of made.notes) say(`  ${each}`);
+      say(`Write what says “${TO_WRITE}” in its manifest.json. Then:`);
+      const own = files.filter((_, index) => !urls[index]).map((path) => ` --file ${path}`);
+      say(`  klang-feed add ${made.folder}${own.join('')}`);
+      return true;
+    }
     case 'add': {
       if (!rest.length) needs(undefined, 'which package');
       for (const from of rest) {
@@ -211,6 +233,7 @@ async function run(): Promise<boolean> {
       const seen = await look({ root, source, folder, now: Date.now(), whole: true });
       say(`${seen.name}, approval ${seen.approval}: ${seen.offered.length} packages`);
       for (const each of seen.offered) say(`  ${each}`);
+      for (const each of seen.paused) say(`paused: ${each}`);
       for (const each of seen.waiting) say(`waits for an approval: ${each}`);
       for (const each of seen.problems) say(`! ${each}`);
       return seen.problems.length === 0;

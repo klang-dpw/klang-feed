@@ -32,7 +32,8 @@ export async function rights(
   );
   const unfounded =
     (hosted.some((each) => !each) && 'a hosted file has no permission recorded') ||
-    (hosted.some((each) => each && !each.source) &&
+    // Who made it may pass on their own as they like.
+    (hosted.some((each) => each && each.basis !== 'own' && !each.source) &&
       COPYLEFT.test(licence.plugin ?? '') &&
       `a hosted file under ${licence.plugin} has no source beside it`) ||
     undefined;

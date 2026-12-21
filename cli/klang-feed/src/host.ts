@@ -3,6 +3,9 @@
  * says what it saw; what that means for a feed is for whoever asks.
  */
 import { execFile } from 'node:child_process';
+import { access } from 'node:fs/promises';
+import { join } from 'node:path';
+import { Wrong } from './folder.ts';
 
 export interface Described {
   readonly format: 'AU' | 'VST3' | 'CLAP';
@@ -87,4 +90,14 @@ export class TestHost {
       });
     });
   }
+}
+
+/** The test host: where `KLANG_TEST_HOST` says, or built beside this program. */
+export async function testHost(): Promise<TestHost> {
+  const beside = join(import.meta.dirname, '../../../host/build/klang-test-host');
+  const program = process.env.KLANG_TEST_HOST ?? beside;
+  await access(program).catch(() => {
+    throw new Wrong(`There is no test host at ${program}. “make -C host” builds it.`);
+  });
+  return new TestHost(program);
 }

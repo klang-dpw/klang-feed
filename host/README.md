@@ -1,0 +1,30 @@
+# The test host
+
+Loads one plug-in (an Audio Unit version 2, a VST3 or a CLAP), plays through it, and says what it saw, as JSON.
+
+```sh
+make -C host
+host/build/klang-test-host describe Gate.vst3                                      # its native IDs, names, versions
+host/build/klang-test-host play Gate.vst3 abcdef019182faeb54696c7267743132         # and one of them, tried
+```
+
+It takes a bundle where it lies: nothing has to be installed. **It runs the plug-in's code as you**, like a DAW. For a
+plug-in you wouldn't run, use a Mac you can throw away.
+
+One process tries one plug-in and ends, so a crash or a hang is an answer: whoever starts it sees how it ended. `play`
+
+1. plays silence, a tone, a sweep and noise through it as it comes, at 48 kHz, and measures what comes out (`sound`);
+2. does the same with another one, and says how far apart they are (`again`, in dB; −400 is no difference). Many
+   plug-ins differ by design: noise, a free-running modulation;
+3. moves every control to its ends while it plays, or a thousand from all over (`moved`);
+4. sets every control away from its usual place, saves its settings, opens them in another one, and says whether they
+   came back (`state`): `same`, saved again they are the same bytes; or `lost`, which controls are elsewhere.
+
+**It reports, and judges nothing.** What stops a plug-in from being offered is for whoever asks.
+
+It is a universal program: which processor's code of the plug-in it loads is its own, so
+`arch -x86_64 host/build/klang-test-host …` tries the Intel code on an Apple silicon Mac.
+
+`vendor/` holds the published interfaces of [CLAP](https://github.com/free-audio/clap) and
+[VST3](https://github.com/steinbergmedia/vst3_pluginterfaces), unchanged, under their own licences (both MIT).
+`test/fixture/` is a CLAP that goes wrong on purpose, for the tests in `cli/klang-feed/test/host.test.ts`.

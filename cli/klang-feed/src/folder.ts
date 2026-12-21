@@ -118,6 +118,9 @@ export class FeedFolder {
     await this.addRoot(root);
     await place(join(this.path, 'feed/decisions.json'), written(UNDECIDED));
     await place(join(this.path, 'feed/feed.json'), written(o));
+    const ignored = join(this.path, '.gitignore');
+    // Validation's memory and unfinished drafts are nobody else's.
+    if (!(await orNull(stat(ignored)))) await place(ignored, 'drafts/\nreports/\n');
   }
   async decisions(): Promise<Decisions> {
     return (await this.#json('feed/decisions.json', decisions)) ?? UNDECIDED;

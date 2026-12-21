@@ -16,7 +16,7 @@ from a report for that exact package digest, and the approval is what readers tr
       "since": "2026-12-20T04:17:00Z", "at": "2026-12-20T20:17:00Z", "tries": 3, "accepted": null },
     { "check": "rights.licence", "about": null, "outcome": "not-run", "expected": null,
       "found": "The source host answers no more questions this hour",
-      "since": null, "at": "2026-12-20T20:17:00Z", "tries": 1, "accepted": null }
+      "since": null, "at": "2026-12-20T20:17:00Z", "tries": 0, "accepted": null }
   ] }
 ```
 
@@ -37,8 +37,11 @@ A finding:
 | `outcome` | `passes`, `notes`, `warns`, `stops`, or `not-run` |
 | `expected`, `found` | What the package states and what was found, as short plain text; null where there is nothing to say |
 | `since` | Since when the outcome has been what it is, or null |
-| `at`, `tries` | When it was last tried, and how many times in a row with this outcome |
+| `at`, `tries` | When it was last tried, and how many times in a row it was found wrong: 0 where it wasn't, or nobody could say |
 | `accepted` | A person accepted this warning: `{ "by": plain, "why": plain, "until": day }`, or null. Only `warns` can be accepted |
+
+A report or a finding MAY have further members, such as what a tool remembers for its next run. A reader ignores those
+it doesn't know. A finding that is `not-run` with `tries` above 0 was found wrong, and not yet often enough to be sure.
 
 **What didn't run is said**: `not-run` is never a pass, and a reader of reports treats it as missing. A newer `check`
 or `outcome` word is read as `not-run` by a reader that doesn't know it.

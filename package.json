@@ -8,10 +8,10 @@
     "cli/*"
   ],
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && chmod +x cli/*/dist/main.js",
     "check": "npm run -s typecheck && biome check . && npm test && npm run -s conformance",
     "test": "node --conditions=source --test 'packages/*/test/*.test.ts' 'cli/*/test/*.test.ts'",
-    "conformance": "node conformance/run.mjs",
+    "conformance": "node --conditions=source conformance/run.mjs --readers reference && node --conditions=source conformance/run.mjs --readers library",
     "vectors": "node conformance/make/all.mjs",
     "typecheck": "tsc -b && tsc -p tsconfig.test.json"
   },

@@ -12,6 +12,8 @@ export interface Look {
   readonly id: string;
   readonly approval: number;
   readonly offered: readonly string[];
+  /** What can't be had from somewhere now, and why. */
+  readonly paused: readonly string[];
   /** What somebody has to do something about. */
   readonly problems: readonly string[];
   /** In the folder, and in no approval that is out. */
@@ -31,22 +33,26 @@ export async function look(o: {
   try {
     const seen = await feed.read(async (view) => {
       const problems: string[] = [];
+      const paused: string[] = [];
       if (!view.status) problems.push(`Its status can’t be used: ${words(view.statusFault)}`);
       const offered = await view.offered();
       const { packages } = await view.policy();
       for (const [id, { offered: revision }] of Object.entries(packages)) {
         const found = offered.find(({ manifest }) => manifest.id === id);
         if (!found) problems.push(`${id} ${revision} is not offered, though its policy says so.`);
-        for (const { way, reason } of found?.paused ?? [])
-          problems.push(`${id} ${revision} is paused, from ${way}: ${reason}`);
+        const why = Map.groupBy(found?.paused ?? [], ({ reason }) => reason);
+        for (const [reason, ways] of why)
+          paused.push(
+            `${id} ${revision}, from ${ways.map(({ way }) => way).join(', ')}: ${reason}`,
+          );
         if (o.whole && found)
           await view
             .fetch(packagePath(id, revision), join(work, 'package'))
             .catch((error: unknown) => problems.push(`${id} ${revision}: ${words(error)}`));
       }
-      return { name: view.name, approval: view.approval.version, packages, problems };
+      return { name: view.name, approval: view.approval.version, packages, paused, problems };
     });
-    const { problems } = seen;
+    const { paused, problems } = seen;
     // Each role lasts its own time: said while there is still time to renew it.
     const kept = await trust.load(feed.id);
     for (const [role, days] of [
@@ -76,7 +82,7 @@ export async function look(o: {
         waiting.push(`${id} ${revision}`);
     }
     return {
-      ...{ name: seen.name, id: feed.id, approval: seen.approval, problems, waiting },
+      ...{ name: seen.name, id: feed.id, approval: seen.approval, paused, problems, waiting },
       offered: Object.entries(seen.packages).map(([id, { offered }]) => `${id} ${offered}`),
     };
   } finally {

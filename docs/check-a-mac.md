@@ -1,0 +1,21 @@
+# Check a Mac
+
+An installer that follows [klang-receipt/4](../spec/receipt/klang-receipt-4.md) writes down everything it places: a
+receipt per plugin. `klang-verify` checks those against the world, without trusting the installer:
+
+```sh
+klang-verify --receipts <the folder of receipts> --feed https://plugins.acme.example
+```
+
+For each plugin it
+
+1. makes the digest of everything on the disk again, and says what was changed or is gone;
+2. reads the feed itself, with its signatures, and says whether the package is one it offers, and wasn't withdrawn;
+3. fetches the maker's own files, opens them, and says whether what is on the disk is in them.
+
+The third step finds an installer that lies, and downloads every plugin once; `--quick` leaves it out. A plugin built on
+your Mac from its source gives code nobody else can make, so it is held against its receipt alone, and that is said.
+
+`✓` nothing is wrong. `–` something couldn't be checked, and why. `✗` something is wrong. It ends with 1 if anything is.
+It changes nothing. Give `--feed` once for each feed your plugins came from; a receipt names its feed by its identity, so
+a wrong address can't pass for the right one.

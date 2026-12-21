@@ -180,6 +180,17 @@ async function archivesIn(folder: string): Promise<{ path: string; kind: Archive
   }
   return found;
 }
+/** Every plug-in's bundle below `root`, never looking inside one. */
+export async function foldersOfBundles(root: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const each of await readdir(root, { withFileTypes: true })) {
+    if (!each.isDirectory()) continue;
+    const path = join(root, each.name);
+    if (/\.(component|vst3|clap)$/i.test(each.name)) found.push(path);
+    else if (!isBundle(each.name)) found.push(...(await foldersOfBundles(path)));
+  }
+  return found;
+}
 /** Folders below `root` whose path is `tail` or ends in it, part for part, never looking inside a bundle. */
 export async function foldersEnding(root: string, tail: string): Promise<string[]> {
   const want = tail.normalize('NFC');

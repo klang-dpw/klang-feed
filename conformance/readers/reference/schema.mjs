@@ -1,13 +1,24 @@
 // A small JSON Schema (2020-12) validator, with only the keywords these specifications' schemas use.
 const cp = (s) => [...s].length; // JSON Schema counts code points
-const typeOf = (v) => (v === null ? 'null' : Array.isArray(v) ? 'array' : Number.isInteger(v) ? 'integer' : typeof v);
+const typeOf = (v) =>
+  v === null ? 'null' : Array.isArray(v) ? 'array' : Number.isInteger(v) ? 'integer' : typeof v;
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const reCache = new Map();
-const re = (p) => { let r = reCache.get(p); if (!r) reCache.set(p, (r = new RegExp(p, 'u'))); return r; };
+const re = (p) => {
+  if (!reCache.has(p)) reCache.set(p, new RegExp(p, 'u'));
+  return reCache.get(p);
+};
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export function valid(s, v) {
-  if (s === true) return true; if (s === false) return false;
-  if (s.type) { const t = typeOf(v); const ok = (Array.isArray(s.type) ? s.type : [s.type]).some((x) => x === t || (x === 'number' && t === 'integer')); if (!ok) return false; }
+  if (s === true) return true;
+  if (s === false) return false;
+  if (s.type) {
+    const t = typeOf(v);
+    const ok = (Array.isArray(s.type) ? s.type : [s.type]).some(
+      (x) => x === t || (x === 'number' && t === 'integer'),
+    );
+    if (!ok) return false;
+  }
   if ('const' in s && !eq(s.const, v)) return false;
   if (s.enum && !s.enum.some((e) => eq(e, v))) return false;
   if (typeof v === 'string') {
@@ -16,7 +27,10 @@ export function valid(s, v) {
     if (s.minLength !== undefined && cp(v) < s.minLength) return false;
     if (s.format === 'date' && !DATE.test(v)) return false;
   }
-  if (typeof v === 'number') { if (s.minimum !== undefined && v < s.minimum) return false; if (s.maximum !== undefined && v > s.maximum) return false; }
+  if (typeof v === 'number') {
+    if (s.minimum !== undefined && v < s.minimum) return false;
+    if (s.maximum !== undefined && v > s.maximum) return false;
+  }
   if (Array.isArray(v)) {
     if (s.minItems !== undefined && v.length < s.minItems) return false;
     if (s.maxItems !== undefined && v.length > s.maxItems) return false;
@@ -26,8 +40,10 @@ export function valid(s, v) {
     for (const r of s.required ?? []) if (!Object.hasOwn(v, r)) return false;
     for (const [k, x] of Object.entries(v)) {
       if (s.propertyNames && !valid(s.propertyNames, k)) return false;
-      if (s.properties && Object.hasOwn(s.properties, k)) { if (!valid(s.properties[k], x)) return false; }
-      else if (s.additionalProperties !== undefined && !valid(s.additionalProperties, x)) return false;
+      if (s.properties && Object.hasOwn(s.properties, k)) {
+        if (!valid(s.properties[k], x)) return false;
+      } else if (s.additionalProperties !== undefined && !valid(s.additionalProperties, x))
+        return false;
     }
   }
   if (s.allOf && !s.allOf.every((x) => valid(x, v))) return false;

@@ -25,3 +25,4 @@ export {
   placingOf,
 } from './placing.ts';
 export { PackageProblem } from './problem.ts';
+export { webpSize } from './webp.ts';

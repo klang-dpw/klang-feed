@@ -100,7 +100,7 @@ const line = (text: string | undefined): string | null =>
   text === undefined
     ? null
     : text
-        .replace(/[\p{C}\s]+/gu, ' ')
+        .replace(/[\p{C}\s<>]+/gu, ' ')
         .trim()
         .slice(0, 300);
 

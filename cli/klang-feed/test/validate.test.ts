@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -241,6 +241,28 @@ test('a package that is right has nothing against it, and is not asked about aga
   assert.ok(!asked.slice(questions).includes('GET api.github.com/repos/example/gate'));
   await run(24 * 8);
   assert.ok(asked.slice(questions).includes('GET api.github.com/repos/example/gate'));
+});
+
+test('what is written down is a report as klang-report/1 has it', async () => {
+  // By a reader of schemas that shares nothing with what wrote the report.
+  const reader = new URL('../../../conformance/readers/reference/schema.mjs', import.meta.url);
+  const { valid } = await import(reader.href);
+  const schema = JSON.parse(
+    readFileSync(
+      new URL('../../../spec/report/klang-report-1.schema.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  sites.delete(SITE);
+  held({
+    accepted: [
+      { id: 'example/gate', check: 'form.picture', why: 'A test.', by: 'me', until: '2027-02-01' },
+    ],
+  });
+  await run(0);
+  const kept = JSON.parse(readFileSync(join(root, 'reports/example/gate/1.json'), 'utf8'));
+  assert.ok(valid(schema, kept));
+  assert.ok(!valid(schema, { ...kept, levels: [7] }));
 });
 
 test('a dead link is news on the third try, over most of a day, and again once it is back', async () => {

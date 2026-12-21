@@ -21,15 +21,23 @@ export function lines(folder) {
     }
     // UTF-16 code units: JavaScript's default order.
     for (const name of [...byName.keys()].sort()) {
-      const path = byName.get(name), r = rel ? `${rel}/${name}` : name;
+      const path = byName.get(name),
+        r = rel ? `${rel}/${name}` : name;
       const st = lstatSync(path);
-      if (st.isSymbolicLink()) out.push(`L ${r} ${utf8(readlinkSync(path, { encoding: 'buffer' }), 'a link')}`);
-      else if (st.isDirectory()) { out.push(`D ${r}`); walk(path, r); }
-      else if (!st.isFile()) throw new Error(`${r} is no file, folder or link`);
-      else if (r !== 'Contents/CodeResources') out.push(`F ${r} ${st.mode & 0o111 ? 'x' : '-'} ${createHash('sha256').update(readFileSync(path)).digest('hex')}`);
+      if (st.isSymbolicLink())
+        out.push(`L ${r} ${utf8(readlinkSync(path, { encoding: 'buffer' }), 'a link')}`);
+      else if (st.isDirectory()) {
+        out.push(`D ${r}`);
+        walk(path, r);
+      } else if (!st.isFile()) throw new Error(`${r} is no file, folder or link`);
+      else if (r !== 'Contents/CodeResources')
+        out.push(
+          `F ${r} ${st.mode & 0o111 ? 'x' : '-'} ${createHash('sha256').update(readFileSync(path)).digest('hex')}`,
+        );
     }
   };
   walk(folder, '');
   return out.map((l) => `${l}\n`).join('');
 }
-export const digest = async (folder) => createHash('sha256').update(lines(folder), 'utf8').digest('hex');
+export const digest = async (folder) =>
+  createHash('sha256').update(lines(folder), 'utf8').digest('hex');
