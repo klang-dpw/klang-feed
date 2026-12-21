@@ -3,7 +3,7 @@ import { PLACES } from '@klang-feed/feed';
 import { type FeedFolder, type Revision, Wrong } from './folder.ts';
 import { digestsOf, make } from './made.ts';
 import { writePages } from './open.ts';
-import { endedOf, sinceNow } from './pauses.ts';
+import { endedOf, isSame, sinceNow } from './pauses.ts';
 
 const now = () => `${new Date().toISOString().slice(0, 19)}Z`;
 
@@ -20,8 +20,8 @@ async function named(folder: FeedFolder, [id, revision]: readonly string[]): Pro
   );
 }
 const timeIn = (said: string): string => {
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(said) && !Number.isNaN(Date.parse(said)))
-    return said;
+  // Also one there never was: a thief's pause may say any.
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(said)) return said;
   throw new Wrong(`--since is a time as “klang-feed status” writes it: ${now()}`);
 };
 const because = (why: string | undefined): string => {
@@ -48,35 +48,42 @@ export async function decide(
   if (what === 'resume') {
     const decided = await folder.decisions();
     if (decided.withdrawn.some(its)) throw new Wrong(`${is} was withdrawn, which is for ever.`);
-    const ends = new Set([
-      ...decided.paused.filter(its).map(({ since }) => since),
-      // Somebody may have paused it elsewhere, and what is published says so, and since when.
-      ...(o.since ?? []).map(timeIn),
-    ]);
-    if (!ends.size)
+    // One that is named alone: somebody may have paused it elsewhere, and what is published says so, and since when.
+    const ends = o.since?.map(timeIn) ?? decided.paused.filter(its).map(({ since }) => since);
+    if (!ends.length)
       throw new Wrong(
         `Nobody paused ${is} in this folder. Where it is published it may be: “klang-feed status” says since when, and --since ends that one. What validation finds wrong ends when validation finds it right.`,
       );
     const all = [...new Set([...endedOf(decided, of), ...ends])].sort();
     await folder.decide((was) => ({
       ...was,
-      paused: was.paused.filter((each) => !its(each)),
+      paused: was.paused.filter((each) => !its(each) || !ends.includes(each.since)),
       resumed: [
         ...was.resumed.filter((each) => !its(each)),
         { id, revision, at: now(), ends: all },
       ],
     }));
-    return `${is} isn’t paused any more, once you publish.`;
+    const which =
+      ends.length === 1
+        ? `The pause of ${is} since ${ends[0]} ends`
+        : `${ends.length} pauses of ${is} end`;
+    const left = decided.paused.filter((each) => its(each) && !ends.includes(each.since)).length;
+    return `${o.since ? which : `All that paused ${is} here ends`}, once you publish${left ? '. Another one goes on' : ''}. “klang-feed status” shows whether it can be had again.`;
   }
   const reason = because(o.why);
   if (what === 'pause') {
     const ways = o.from === undefined ? PLACES : PLACES.filter((place) => place === o.from);
     if (!ways.length) throw new Wrong(`--from is one of ${PLACES.join(', ')}; without it, all.`);
-    const since = sinceNow(await folder.decisions(), of, o.since?.map(timeIn).at(-1));
+    const decided = await folder.decisions();
+    const out = o.since?.map(timeIn).at(-1);
+    // Written down once it was let go, it would be another pause, which nobody published.
+    if (out && endedOf(decided, of).includes(out))
+      throw new Wrong(`The pause of ${is} since ${out} was let go again.`);
+    const since = out ?? sinceNow(decided, of);
     const paused = ways.map((way) => ({ id, revision, way, reason, since }));
     await folder.decide((was) => ({
       ...was,
-      paused: [...was.paused.filter((each) => !its(each) || !ways.includes(each.way)), ...paused],
+      paused: [...was.paused.filter((each) => !paused.some((one) => isSame(one, each))), ...paused],
     }));
     return `${is} is paused, once you publish.`;
   }

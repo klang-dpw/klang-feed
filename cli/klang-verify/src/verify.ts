@@ -266,7 +266,7 @@ async function againstItsFiles(
 export async function unnamedIn(
   { plugins }: Places,
   receipts: readonly Receipt[],
-): Promise<string[]> {
+): Promise<{ readonly unnamed: string[]; readonly unsearched: string[] }> {
   const real = (path: string) => realpath(path).catch(() => null);
   const items = receipts.flatMap((each) => each.items);
   const told = new Set(items.map(({ place }) => onDisk(place)));
@@ -276,7 +276,7 @@ export async function unnamedIn(
   // A music program looks into folders, and through links; one that leads back would be gone round for ever, and one
   // that leads to the whole disk for very long.
   const seen = new Set<string>();
-  let left = 20_000;
+  let left = 0;
   const look = async (place: string): Promise<void> => {
     const at = await real(join(plugins, place));
     if (at === null || seen.has(at)) return;
@@ -291,8 +291,12 @@ export async function unnamedIn(
       } else if ((await stat(join(at, name)).catch(() => null))?.isDirectory()) await look(its);
     }
   };
-  for (const folder of ['Components', 'VST3', 'CLAP']) await look(folder);
-  if (left < 0) found.push('… and what lies in folders with too much in them to look through');
-  return found.filter((place) => !told.has(onDisk(place)));
+  const unsearched: string[] = [];
+  for (const folder of ['Components', 'VST3', 'CLAP']) {
+    left = 20_000;
+    await look(folder);
+    if (left < 0) unsearched.push(folder);
+  }
+  return { unnamed: found.filter((place) => !told.has(onDisk(place))), unsearched };
 }
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));

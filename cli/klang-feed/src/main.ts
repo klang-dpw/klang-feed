@@ -612,10 +612,13 @@ async function run(): Promise<number> {
         out.ended.map(({ id, revision, reason }) => `${id} ${revision}: ${reason}`),
       ))
         say(`not paused any more: ${line}`);
-      for (const { id, revision, since, reason } of out.doubted)
+      for (const [is, its] of Map.groupBy(out.doubted, ({ id, revision }) => `${id} ${revision}`)) {
+        const times = [...new Set(its.map(({ since, reason }) => `${since} (${reason})`))].sort();
+        const more = times.length > 3 ? ` and ${times.length - 3} more times` : '';
         say(
-          `! ${id} ${revision} was paused at ${since} with the online key that was replaced (${reason}), and what lay there last didn’t say so. If you or somebody of yours did that: “klang-feed pause” it anew.`,
+          `! ${is} was paused at ${times.slice(0, 3).join(', ')}${more} with the online key that was replaced, and what lay there last didn’t say so. If you or somebody of yours did that: “klang-feed pause” it anew.`,
         );
+      }
       for (const line of await noPauses(folder)) say(`! ${line}`);
       const last = (await folder.approvals()).at(-1);
       for (const each of await waitingIn(folder, last ? policyOf(last).packages : {}))

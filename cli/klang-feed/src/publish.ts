@@ -25,7 +25,14 @@ import { BY_VALIDATION, type Decisions } from './documents.ts';
 import { type Approval, type FeedFolder, Wrong } from './folder.ts';
 import { digestsOf, type Made, make, picturesOf } from './made.ts';
 import { policyOf, signedSoFar } from './offer.ts';
-import { isByValidation, isResumed, oncePerPlace, unknownIn } from './pauses.ts';
+import {
+  isByValidation,
+  isResumed,
+  isSame,
+  oncePerPause,
+  oncePerPlace,
+  unknownIn,
+} from './pauses.ts';
 import type { Reports } from './validate/index.ts';
 import { pausesOf, staysPaused } from './validate/report.ts';
 import type { Web } from './validate/web.ts';
@@ -56,8 +63,9 @@ async function outAt(
       whole?.former && bodyOf(whole.roles.get('targets') as Uint8Array).version === of.approval;
     if (isTheirs && o.repair && !(await o.sure?.(whole.isOurs ? whole.status.at : null)))
       throw new Wrong('Nothing was published.');
-    const paused = oncePerPlace(whole?.status.paused ?? []);
-    return whole && { status: { ...whole.status, paused }, whole };
+    if (!whole) return null;
+    const once = whole.isOurs ? oncePerPause : oncePerPlace;
+    return { status: { ...whole.status, paused: once(whole.status.paused) }, whole };
   } catch (error) {
     if (!o.repair || !(error instanceof Damaged)) throw error;
   }
@@ -217,7 +225,13 @@ export async function publishTo(
       );
     const ended = letGo(out?.status?.paused ?? []);
     // The place's last word was of a key that was replaced, so what it lacks of that key's others may be a thief's doing.
-    const doubted = isOurs ? [] : letGo(pausedIn({ paused: said.flatMap(({ paused }) => paused) }));
+    const inForce = [...status.paused, ...carried];
+    const doubted = isOurs
+      ? []
+      : pausedIn({ paused: oncePerPause(said.flatMap(({ paused }) => paused)) }).filter(
+          (each) =>
+            !inForce.some((one) => isSame(one, each)) && !gone.has(`${each.id} ${each.revision}`),
+        );
     return { ...published, taken, ended, doubted, mended, carried, former: !isOurs, isPutBack };
   } finally {
     await leaveFolder(work);

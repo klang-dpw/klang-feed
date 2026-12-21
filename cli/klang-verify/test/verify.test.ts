@@ -71,8 +71,8 @@ test('a Mac is checked against the disk, the feed and the maker’s own files', 
   const renamed = await check({ ...receipt, name: 'Something else', version: '99' });
   assert.strictEqual(renamed.wrong.length, 2);
   assert.deepStrictEqual([renamed.name, renamed.version], ['Example Gate', '1.1.0']);
-  assert.deepStrictEqual(await unnamedIn({ plugins, library }, [receipt]), []);
-  assert.deepStrictEqual(await unnamedIn({ plugins, library }, []), [`VST3/${BUNDLE}`]);
+  assert.deepStrictEqual((await unnamedIn({ plugins, library }, [receipt])).unnamed, []);
+  assert.deepStrictEqual((await unnamedIn({ plugins, library }, [])).unnamed, [`VST3/${BUNDLE}`]);
 
   // Changed after it was placed.
   writeFileSync(join(at, 'Contents/MacOS/gate'), 'other');
@@ -109,7 +109,7 @@ test('a Mac is checked against the disk, the feed and the maker’s own files', 
   symlinkSync(plugins, join(hidden, 'round'));
   // A link to one that a receipt names is no other plug-in.
   symlinkSync(join(plugins, 'VST3'), join(hidden, 'again'));
-  assert.deepStrictEqual(await unnamedIn({ plugins, library }, [receipt]), [
+  assert.deepStrictEqual((await unnamedIn({ plugins, library }, [receipt])).unnamed, [
     'VST3/Vendor/Hidden.VST3',
   ]);
   rmSync(hidden, { recursive: true });

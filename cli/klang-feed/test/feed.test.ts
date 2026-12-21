@@ -316,6 +316,32 @@ describe('taking away', () => {
       );
       await studio.folder.decide(() => merged);
     }
+    // Two of one place: the second is not merged yet when the first turns out to be nothing.
+    await decide(studio.folder, 'pause', is, { why: 'It crashes', from: 'feed' });
+    const first = await studio.folder.decisions();
+    await studio.publish();
+    const second = '2027-02-01T00:00:00Z';
+    await decide(studio.folder, 'pause', is, { why: 'Steals', from: 'feed', since: [second] });
+    await studio.publish();
+    await studio.folder.decide(() => first);
+    assert.deepStrictEqual(
+      (await studio.publish()).carried.map((each) => each.since),
+      [second],
+    );
+    await decide(studio.folder, 'resume', is, {});
+    const { carried, ended } = await studio.publish();
+    assert.deepStrictEqual([carried.map(({ reason }) => reason), ended], [['Steals'], []]);
+    await decide(studio.folder, 'resume', is, { since: [second] });
+    assert.deepStrictEqual(
+      (await studio.publish()).ended.map(({ reason }) => reason),
+      ['Steals'],
+    );
+    // Written down after that, it would be a pause that nobody published.
+    await assert.rejects(
+      decide(studio.folder, 'pause', is, { why: 'Steals', since: [second] }),
+      /was let go again/,
+    );
+    await studio.folder.decide(() => merged);
     // One that is withdrawn is not to be had again, and isn't told as if it were.
     await decide(studio.folder, 'pause', is, { why: 'Harm' });
     await studio.publish();
@@ -1261,7 +1287,8 @@ describe('what is out', () => {
     await decided([{ ...pause, since: '2099-01-01T00:00:00Z' }]);
     await studio.publish();
     await decided([]);
-    assert.strictEqual((await studio.publish()).carried.length, 2);
+    // Both of the feed's place, as each is one of its own.
+    assert.strictEqual((await studio.publish()).carried.length, 3);
     studio.at += DAY;
     const ends = ['2099-01-01T00:00:00Z', pause.since];
     await decided([], [{ ...is, at: pause.since, ends }]);

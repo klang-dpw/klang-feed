@@ -64,13 +64,17 @@ async function run(): Promise<number> {
     for (const each of [...wrong, ...unchecked, ...paused]) say(`    ${each}`);
     if (mark === '!') say('    It is what its maker made, and what its feed offered.');
   }
-  const unnamed = await unnamedIn(places, receipts);
+  const { unnamed, unsearched } = await unnamedIn(places, receipts);
   if (unnamed.length) {
     say(
       `${unnamed.length} more plug-in${unnamed.length === 1 ? ' is' : 's are'} in ${places.plugins}, and no receipt names ${unnamed.length === 1 ? 'it' : 'them'}:`,
     );
     for (const each of unnamed) say(`    ${each}`);
   }
+  for (const folder of unsearched)
+    say(
+      `${folder} leads to more files than are looked through, so there may be more plug-ins in it.`,
+    );
   const bad =
     verdicts.filter(({ wrong }) => wrong.length).length + read.filter(({ why }) => why).length;
   const right = verdicts.filter(({ wrong }) => !wrong.length);

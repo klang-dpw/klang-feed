@@ -24,7 +24,7 @@ import { type Approval, type FeedFolder, Wrong } from './folder.ts';
 import { make, servable } from './made.ts';
 import { policyOf, signedSoFar } from './offer.ts';
 import { writePages } from './open.ts';
-import { unknownIn } from './pauses.ts';
+import { isSame as isSamePause, unknownIn } from './pauses.ts';
 import { leaveFolder, workFolder } from './work.ts';
 
 const MOST = 16 * 1024 * 1024;
@@ -220,9 +220,7 @@ function withTaken(
     return place ? [{ ...each, way: place }] : [];
   });
   if (!former) {
-    const mine = was.paused.filter(
-      (each) => !status.paused.some((one) => has([one], each) && one.way === each.way),
-    );
+    const mine = was.paused.filter((each) => !status.paused.some((one) => isSamePause(one, each)));
     for (const is of new Set(mine.map(({ id, revision }) => `${id} ${revision}`)))
       notes.push(
         `${is} is paused here and not where it is published. If that was ended since, “klang-feed resume ${is}”.`,
