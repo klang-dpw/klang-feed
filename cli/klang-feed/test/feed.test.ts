@@ -4,6 +4,7 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -59,7 +60,7 @@ describe('a studio’s feed', () => {
     assert.ok(lines.includes('new: acme/gate, revision 1'));
     assert.ok(lines.some((line) => /signing.*team: "ABCDE12345"/.test(line)));
     assert.deepStrictEqual(await studio.publish(), {
-      ...{ approval: 1, expires: '2027-07-09T08:00:00Z', offered: 1 },
+      ...{ approval: 1, expires: '2027-07-09T08:00:00Z', offered: 1, carried: [] },
     });
 
     const { feed } = await studio.mac();
@@ -599,7 +600,8 @@ describe('what is out', () => {
       rmSync(studio.folder.path, { recursive: true });
       cpSync(copy, studio.folder.path, { recursive: true });
       assert.match(await says(studio.publish()), /klang-feed recover|Nobody has approved/);
-      const { packages, ...got } = await recover(studio.folder, studio.place.source);
+      const { packages, notes, ...got } = await recover(studio.folder, studio.place.source);
+      assert.deepStrictEqual(notes, []);
       assert.deepStrictEqual({ ...got, packages: [...packages].sort() }, { roots: 0, ...brought });
       assert.deepStrictEqual((await studio.folder.approvals()).at(-1), newest);
       const { paused, withdrawn } = await studio.folder.decisions();
@@ -625,6 +627,108 @@ describe('what is out', () => {
     );
   });
 
+  test('brings back a withdrawal that no approval has, and tells what nothing signed settles', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await studio.add('acme/echo', 1);
+    await studio.approve();
+    await studio.publish();
+    const old = join(studio.top, 'old');
+    cpSync(studio.folder.path, old, { recursive: true });
+    await decide(studio.folder, 'withdraw', ['acme/gate', '1'], { why: 'Harm' });
+    await studio.publish();
+    rmSync(studio.folder.path, { recursive: true });
+    cpSync(old, studio.folder.path, { recursive: true });
+    await decide(studio.folder, 'pause', ['acme/echo', '1'], { why: 'Mine', from: 'feed' });
+
+    const { notes } = await recover(studio.folder, studio.place.source);
+    assert.match(notes.join('\n'), /^acme\/echo 1 is paused here and not where/);
+    const { withdrawn } = await studio.folder.decisions();
+    assert.ok(
+      withdrawn.some(({ id, revision, say }) => `${id} ${revision} ${say}` === 'acme/gate 1 Harm'),
+    );
+    // Published somewhere else, where nobody ever heard of it, it stays withdrawn.
+    rmSync(studio.out, { recursive: true });
+    await studio.approve();
+    assert.strictEqual((await studio.publish()).offered, 1);
+    // Another package under a revision's number is somebody's work.
+    const work = await studio.package('acme/echo', 1, 'another');
+    rmSync(join(studio.folder.path, 'publishers/acme/echo'), { recursive: true });
+    rmSync(join(studio.folder.path, 'feed/approvals'), { recursive: true });
+    await add(studio.folder, work);
+    const kept = readFileSync(join(studio.folder.path, 'feed/decisions.json'));
+    assert.match(
+      await says(recover(studio.folder, studio.place.source)),
+      /acme\/echo 1 in this folder is another package/,
+    );
+    assert.deepStrictEqual(readFileSync(join(studio.folder.path, 'feed/decisions.json')), kept);
+    assert.deepStrictEqual(await studio.folder.approvals(), []);
+  });
+
+  test('takes nothing back from a place that somebody else wrote in, and leaves nothing of it', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await studio.approve();
+    await studio.publish();
+    const old = join(studio.top, 'old');
+    cpSync(studio.folder.path, old, { recursive: true });
+    await studio.add('acme/gate', 2);
+    await studio.approve();
+    await studio.publish();
+    rmSync(studio.folder.path, { recursive: true });
+    cpSync(old, studio.folder.path, { recursive: true });
+
+    const metadata = join(studio.out, 'metadata');
+    const { signed: targets } = JSON.parse(readFileSync(join(metadata, '2.targets.json'), 'utf8'));
+    const digest = (path: string) => targets.targets[path].hashes.sha256 as string;
+    const index = join(studio.out, 'targets/bins', `${digest('bins/index.json')}.index.json`);
+    const policy = join(studio.out, 'targets', `${digest('policy.json')}.policy.json`);
+    const bin = join(
+      metadata,
+      readdirSync(metadata).find((name) => name.startsWith('2.bin-')) ?? '',
+    );
+    /** Puts a member of a JSON file, by its path, to another value. */
+    const inJson = (path: string, at: readonly string[], value: unknown) => {
+      const whole = JSON.parse(readFileSync(path, 'utf8'));
+      const of = at.slice(0, -1).reduce((part, name) => part[name], whole);
+      of[at.at(-1) as string] = value;
+      writeFileSync(path, JSON.stringify(whole));
+    };
+    // A role whose name and version lead out of the folder.
+    mkdirSync(join(metadata, '7.vscode'));
+    writeFileSync(
+      join(metadata, '7.vscode/settings.json'),
+      JSON.stringify({ signed: { expires: '2027-01-01T00:00:00Z', version: '../../../../' } }),
+    );
+    const lies: [string, (path: string) => void][] = [
+      [index, (path) => inJson(path, ['bins', 'vscode/settings'], { version: 7, signed: 'x' })],
+      [index, (path) => inJson(path, ['plugins', 'version'], 9)],
+      [policy, (path) => inJson(path, ['packages'], {})],
+      [bin, (path) => inJson(path, ['signed', 'expires'], '2030-01-01T00:00:00Z')],
+      [bin, (path) => cpSync(path.replace('/2.', '/1.'), path)],
+    ];
+    const all = (path: string) => readdirSync(path, { recursive: true }).sort();
+    const before = all(studio.top).filter((name) => !String(name).startsWith('out/'));
+    for (const [path, lie] of lies) {
+      const right = readFileSync(path);
+      lie(path);
+      assert.match(
+        await says(recover(studio.folder, studio.place.source)),
+        /not this feed as it was published/,
+        String(lie),
+      );
+      writeFileSync(path, right);
+      assert.deepStrictEqual(
+        all(studio.top).filter((name) => !String(name).startsWith('out/')),
+        before,
+      );
+    }
+    const { approvals, packages } = await recover(studio.folder, studio.place.source);
+    assert.deepStrictEqual([approvals, packages], [[2], ['acme/gate 2']]);
+  });
+
   test('a pause ends by the word of who paused it, and not by a copy that never knew', async () => {
     using studio = new Studio();
     await studio.begin();
@@ -636,16 +740,30 @@ describe('what is out', () => {
     await decide(studio.folder, 'pause', ['acme/gate', '1'], { why: 'It crashes', from: 'feed' });
     await studio.publish();
     const mine = readFileSync(path);
+    const { feed } = await studio.mac();
+    const paused = () =>
+      feed.read(async (view) => (await view.offered())[0]?.paused.map(({ way }) => way));
+    // The daily run goes on, and so does the pause.
+    writeFileSync(path, before);
+    for (let day = 0; day < 2; day += 1) {
+      const { carried } = await studio.publish();
+      assert.deepStrictEqual(
+        carried.map(({ id, way, reason }) => [id, way, reason]),
+        [['acme/gate', 'feed', 'It crashes']],
+      );
+      assert.deepStrictEqual(await paused(), ['feed']);
+      studio.at += DAY;
+    }
+    writeFileSync(path, mine);
+    assert.deepStrictEqual((await studio.publish()).carried, []);
+    // Also by who has only the copy that never knew.
     writeFileSync(path, before);
     assert.match(
-      await says(studio.publish()),
-      /acme\/gate 1 is paused where it is published \(It crashes\)/,
+      await decide(studio.folder, 'resume', ['acme/gate', '1'], {}),
+      /Nobody paused acme\/gate 1 in this folder/,
     );
-    writeFileSync(path, mine);
-    await decide(studio.folder, 'resume', ['acme/gate', '1'], {});
-    await studio.publish();
-    const { feed } = await studio.mac();
-    assert.deepStrictEqual(await feed.read(async (view) => (await view.offered())[0]?.paused), []);
+    assert.deepStrictEqual((await studio.publish()).carried, []);
+    assert.deepStrictEqual(await paused(), []);
   });
 
   test('says what was decided and isn’t published, and what was withdrawn', async () => {
@@ -777,9 +895,54 @@ describe('the root', () => {
   });
 });
 
-test('the command makes a feed, keeps its keys from others, and says what is wrong in a line', async () => {
+test('a feed begins with keys that lie elsewhere, and its root’s keys are replaced', async () => {
   using studio = new Studio();
-  const run = async (...args: string[]) => {
+  const key = (name: string, pem = makeKey('p256')) => {
+    const path = join(studio.top, `${name}.pem`);
+    writeFileSync(path, pem, { mode: 0o600 });
+    return path;
+  };
+  const [one, two, three, approval] = ['one', 'two', 'three', 'approval'].map((name) => key(name));
+  const run = commandOf(studio);
+  const rootKeys = ['--root', one, '--root', two] as string[];
+  const init = ['init', '--name', 'Acme', '--no-passphrase', '--approval', approval as string];
+  assert.match(
+    (await run(...init, ...rootKeys, '--threshold', '3')).said,
+    /how many of the 2 root keys/,
+  );
+  assert.strictEqual((await run(...init, ...rootKeys)).code, 0);
+  const [feed = ''] = readdirSync(join(studio.top, 'keys'));
+  assert.deepStrictEqual(readdirSync(join(studio.top, 'keys', feed)), ['online.pem']);
+  const shown = (await run('root', 'show')).said;
+  assert.match(shown, new RegExp(`identity: ${feed}\nRoot 1 counts now`));
+  assert.match(shown, /the root’s keys: 1 of [0-9a-f]{16}, [0-9a-f]{16}/);
+  // One is lost: the other names a new one, and keeps itself.
+  const next = [
+    'root',
+    'next',
+    '--yes',
+    '--key',
+    two as string,
+    '--root',
+    two,
+    '--root',
+    three,
+  ] as string[];
+  assert.match((await run(...next)).said, /! the root’s keys: [\s\S]*Root 2 counts now/);
+  // The lost one counts no more.
+  const again = await run('root', 'next', '--yes', '--key', one as string);
+  assert.doesNotMatch(again.said, /counts now/);
+  // Without its roots it is a damaged feed, and no new one.
+  rmSync(join(studio.folder.path, 'feed/root'), { recursive: true });
+  for (const command of [init, ['check']])
+    assert.match(
+      (await run(...command)).said,
+      /has begun: get its roots back|feed’s folder already/,
+    );
+});
+const commandOf =
+  (studio: Studio) =>
+  async (...args: string[]) => {
     const main = join(import.meta.dirname, '../src/main.ts');
     const env = { ...process.env, KLANG_FEED_KEYS: join(studio.top, 'keys') };
     const all = ['--conditions=source', main, '--feed', studio.folder.path, ...args];
@@ -788,6 +951,9 @@ test('the command makes a feed, keeps its keys from others, and says what is wro
       (error) => ({ code: error.code as number, said: `${error.stdout}${error.stderr}` }),
     );
   };
+test('the command makes a feed, keeps its keys from others, and says what is wrong in a line', async () => {
+  using studio = new Studio();
+  const run = commandOf(studio);
   assert.match((await run('--help')).said, /^klang-feed .*\n\n {2}klang-feed init/);
   assert.match((await run('check')).said, /is no feed’s folder/);
   const init = ['init', '--no-passphrase', '--name'];

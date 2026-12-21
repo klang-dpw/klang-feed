@@ -1,13 +1,13 @@
 /** Level 1: what can be wrong with a package, and between packages, without asking anyone. */
-import { componentKey } from '@klang-feed/package';
+import { componentKey, onDisk } from '@klang-feed/package';
 import type { Made } from '../made.ts';
 import type { Look } from './report.ts';
 
 /** Smaller than this a window can't be read on a page. */
 const [WIDE, HIGH] = [640, 360];
 /**
- * A picture of one colour, or of nothing, packs to almost nothing: 0.001 bytes a pixel, where the emptiest window in the
- * catalog takes 0.01. So its size tells, without decoding it.
+ * A picture of one colour, or of nothing, packs to almost nothing: 0.001 bytes a pixel, where the emptiest window of a
+ * plugin takes some 0.01. So its size tells, without decoding it.
  */
 const BYTES_PER_PIXEL = 0.004;
 
@@ -30,14 +30,14 @@ export function owners(entries: readonly Made[], offered: ReadonlyMap<string, un
   const owner = new Map<string, string[]>();
   const claims = ({ manifest }: Made): string[] => [
     ...manifest.contents.bundles.flatMap((bundle) => [
-      `bundle ${bundle.name.toLowerCase()}`,
+      `bundle ${onDisk(bundle.name)}`,
       ...bundle.components.map(({ nativeId }) => componentKey(bundle.format, nativeId)),
     ]),
     ...manifest.install.flatMap((way) =>
       way.how === 'ready-made' ? way.files.map(({ sha256 }) => `file ${sha256}`) : [],
     ),
     // Two plugins with one folder of files would take each other's away.
-    ...manifest.contents.data.map(({ to }) => `data folder ${to.toLowerCase()}`),
+    ...manifest.contents.data.map(({ to }) => `data folder ${onDisk(to)}`),
     ...(['tagline', 'summary', 'description'] as const).map(
       (each) => `${each} ${manifest.product[each].trim().toLowerCase()}`,
     ),

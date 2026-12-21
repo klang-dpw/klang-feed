@@ -12,11 +12,16 @@ import {
   type PackageFile,
   type ReadyMade,
 } from '@klang-feed/package';
+import type { Publisher } from './documents.ts';
 
 /** A revision, with its pictures by digest: the name of each in its `media` folder. */
 export interface Shown {
   readonly manifest: KlangPackage;
   readonly pictures: ReadonlyMap<string, string>;
+  /** Who answers for it, where the feed says so. */
+  readonly publisher: Publisher | null;
+  /** Where the feed is kept, and people can say something. */
+  readonly repository: string | null;
 }
 type Signing = ReadyMade['signing'][number];
 
@@ -28,20 +33,28 @@ const LEVEL: Record<Signing['level'], string> = {
   none: 'Not signed',
 };
 const CHIP = { arm64: 'Apple silicon', x86_64: 'Intel' } as const;
+const ORIGIN = {
+  human: 'A person',
+  'ai-assisted': 'An AI, and a person who answers for it',
+  unknown: 'Nobody says',
+} as const;
 const KIND = { effect: 'Effect', instrument: 'Instrument', midi: 'MIDI' } as const;
 
-/** Their words, as text: what would be Markdown in them is none here. */
+/** Their words, as text: what would be Markdown, HTML, a formula or an address to click in them is none here. */
 const text = (said: string) =>
   said
-    .replace(/[\\`*_[\]|~]|&(?=#?\w+;)/g, '\\$&')
+    .replace(/[\\`*_[\]|~$]|&(?=#?\w+;)|:(?=\/\/)|(?<=\bwww)\./gi, '\\$&')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
     .replace(/^(\s*)([-+=#]|\d+(?=[.)](?:\s|$)))/gm, (_, space, mark) =>
       /\d/.test(mark) ? `${space}${mark}\\` : `${space}\\${mark}`,
     );
-const code = (said: string) => `\`${said.replaceAll('`', '’').replaceAll('|', '¦')}\``;
+const code = (said: string) => `\`${said.replace(/[`\n]/g, '’').replaceAll('|', '¦')}\``;
 const link = (said: string, to: string) => `[${text(said)}](<${to.replaceAll('|', '%7C')}>)`;
 const linked = (to: string) => link(to.replace(/^https:\/\//, ''), to);
+const row = (cells: readonly string[]) => `| ${cells.join(' | ')} |`;
 const table = (head: readonly string[], rows: readonly (readonly string[])[]) =>
-  [head, head.map(() => '---'), ...rows].map((row) => `| ${row.join(' | ')} |`).join('\n');
+  [head, head.map(() => '---'), ...rows].map(row).join('\n');
 const macs = (of: readonly PackageFile['for'][number][]) =>
   of.map((each) => CHIP[each]).join(' and ');
 const size = (bytes: number) =>
@@ -79,7 +92,7 @@ function licenceOf({ licence }: KlangPackage): string {
 function byHand(way: ReadyMade, bundles: readonly PackageBundle[]): string {
   const files = way.files.map((file) => {
     const what = file.url
-      ? link(decodeURIComponent(basename(file.url)), file.url)
+      ? `${code(basename(file.url))} from ${linked(file.url)}`
       : `a ${file.archive} that this feed serves`;
     return `   - ${macs(file.for)}: ${what}, ${size(file.bytes)}<br>SHA-256 ${code(file.sha256)}`;
   });
@@ -92,6 +105,9 @@ function byHand(way: ReadyMade, bundles: readonly PackageBundle[]): string {
       (one) =>
         `   - ${code(one.name)} to ${code(`~/Library/Audio/Plug-Ins/${bundlePlace(one).split('/')[0]}/`)}`,
     ),
+    ...way.data.map(
+      ({ from, to }) => `   - the folder ${code(from)} to ${code(`~/Library/${to}`)}`,
+    ),
     '3. Start your DAW again.',
   ].join('\n');
 }
@@ -100,8 +116,31 @@ function install(way: KlangPackage['install'][number], bundles: readonly Package
   return `Built from ${linked(way.repository)}, commit ${code(way.commit)}, with ${way.recipe.system}.`;
 }
 
-export function pluginPage({ manifest, pictures }: Shown): string {
-  const { product, licence, links, release, contents, revision, id } = manifest;
+/** Who answers for the package here, which may be another than who made the plugin. */
+function publisherOf({ name, curates, domain }: Publisher): string {
+  if (curates) return `${text(name)}, which has other people’s plugins`;
+  return domain
+    ? `${text(name)}, who showed that ${code(domain.name)} is theirs`
+    : `${text(name)}. Nobody has checked who that is`;
+}
+/** Whose files they are to pass on, where this feed serves them. */
+const SERVED = {
+  licence: 'Its licence lets anyone pass it on',
+  agreement: 'Its maker agreed to it',
+  own: 'The publisher says it is their own',
+} as const;
+function servedBy(manifest: KlangPackage): string {
+  const ways = manifest.install.flatMap((way) =>
+    way.how === 'ready-made' && way.permission ? [way.permission] : [],
+  );
+  return ways
+    .map(({ basis, reference }) => `${SERVED[basis]}${reference ? ` (${text(reference)})` : ''}`)
+    .join('; ');
+}
+
+export function pluginPage({ manifest, pictures, publisher, repository }: Shown): string {
+  const { product, licence, links, release, contents, revision, id, updates, provenance } =
+    manifest;
   const { bundles, plugins } = contents;
   const oldest = bundles
     .map(({ minimumMacos }) => minimumMacos)
@@ -109,9 +148,11 @@ export function pluginPage({ manifest, pictures }: Shown): string {
     .at(-1);
   const facts: [string, string | false | null | undefined][] = [
     ['Maker', text(product.maker)],
+    ['Offered by', publisher && publisherOf(publisher)],
     ['Type', typeOf(manifest)],
     ['Plugins in it', plugins.length > 1 && text(plugins.map(({ name }) => name).join(', '))],
     ['Licence', licenceOf(manifest)],
+    ['Before it is installed', licence.mustAccept && 'Its licence asks for a yes'],
     ['Copyright', licence.copyright && text(licence.copyright)],
     [
       'Parts under other terms',
@@ -126,6 +167,15 @@ export function pluginPage({ manifest, pictures }: Shown): string {
     ['Formats', formatsOf(bundles).join(', ')],
     ['Its maker also has', release && text(release.alsoOffers.join(', '))],
     ['Oldest macOS', oldest],
+    [
+      'It also places',
+      contents.data
+        .map(({ to, purpose }) => `${code(`~/Library/${to}`)}: ${text(purpose)}`)
+        .join('<br>'),
+    ],
+    ['This feed serves its files', servedBy(manifest)],
+    ['Newer versions are looked for at', updates && linked(updates.repository)],
+    ['Who wrote this page', ORIGIN[provenance.origin]],
     ['Size on disk', bundles.length > 0 && size(bundles.reduce((sum, one) => sum + one.bytes, 0))],
     ['Package', `${code(id)}, revision ${revision}`],
   ];
@@ -139,6 +189,7 @@ export function pluginPage({ manifest, pictures }: Shown): string {
       const name = pictures.get(sha256);
       return name ? [`![${text(alt)}](<${revision}/media/${name}>)`] : [];
     }),
+    text(product.summary),
     text(product.description),
     product.features.length > 0 &&
       `## What it offers\n\n${product.features.map((one) => `- ${text(one)}`).join('\n')}`,
@@ -164,25 +215,33 @@ export function pluginPage({ manifest, pictures }: Shown): string {
         ),
       )}`,
   ];
+  if (repository?.startsWith('https://github.com/'))
+    parts.push(
+      `**[It does harm](<${repository}/security/advisories/new>)** · [Something is wrong with it, or you made it](<${repository}/issues/new/choose>)`,
+    );
   return `${parts.filter((part) => part !== false).join('\n\n')}\n`;
 }
 
+const HEAD = [
+  MADE,
+  '# The plugins',
+  table(['', 'Plugin', 'Type', 'Maker', 'Licence', 'Version'], []),
+];
 /** Every plugin, by what it is and then by its name. */
 export function listPage(all: readonly Shown[]): string {
   const by = ({ manifest: { contents, product } }: Shown) =>
     [contents.plugins[0]?.kind ?? '', product.categories[0] ?? '', product.name].join('\n');
   const rows = [...all]
     .sort((a, b) => by(a).localeCompare(by(b), 'en', { numeric: true }))
-    .map((one) => {
-      const { id, revision, product, release, media } = one.manifest;
-      const name = one.pictures.get(media[0]?.sha256 ?? '');
-      return [
+    .map(({ manifest, pictures }) => {
+      const { id, revision, product, release, media, licence } = manifest;
+      const name = pictures.get(media[0]?.sha256 ?? '');
+      return row([
         name ? `<img src="${id}/${revision}/media/${name}" width="160" alt="">` : '',
         `[${text(product.name)}](<${id}/README.md>)<br>${text(product.tagline)}`,
-        ...[typeOf(one.manifest), text(product.maker), text(one.manifest.licence.plugin ?? '')],
+        ...[typeOf(manifest), text(product.maker), text(licence.plugin ?? '')],
         text(release?.version ?? ''),
-      ];
+      ]);
     });
-  const head = ['', 'Plugin', 'Type', 'Maker', 'Licence', 'Version'];
-  return `${[MADE, '# The plugins', table(head, rows)].join('\n\n')}\n`;
+  return `${[HEAD.join('\n\n'), ...rows].join('\n')}\n`;
 }

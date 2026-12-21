@@ -4,6 +4,7 @@ export { canonical } from './canonical.ts';
 export { type Contents, inMemory, type OpenedPackage, openPackage, pack } from './file.ts';
 export {
   isAddress,
+  isMakersFile,
   type KlangPackage,
   type Left,
   manifestSchema,
@@ -27,4 +28,4 @@ export {
 } from './placing.ts';
 export { PackageProblem } from './problem.ts';
 export { wrongWith } from './said.ts';
-export { webpSize } from './webp.ts';
+export { webpParts, webpSize } from './webp.ts';

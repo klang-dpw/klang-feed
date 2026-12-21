@@ -129,7 +129,7 @@ paused, waiting for an approval, or about to run out.
 ## Later
 
 **A new release**: `klang-feed new acme/gate --file ~/Desktop/Gate-1.1.zip` makes revision 2, with the words of the last
-one (delete the draft of the last one first). Then add, approve, publish. A revision that was approved is never changed: whatever changes gets a new one.
+one. Without `--file` it is the last one again, for its words to be mended. Then add, approve, publish. A revision that was approved is never changed: whatever changes gets a new one.
 
 **Something is wrong with a plugin**:
 
@@ -157,13 +157,14 @@ it. Find out how that came; then `klang-feed publish --to … --repair` puts eve
 never published over, not with `--repair` either: empty it first, if that is what you want.
 
 **Two copies of the folder** drift apart, so keep one, or keep it in git and pull before you approve. `publish` refuses
-from a copy that lacks an approval or a pause that is out, as it could bring back what the other one took away; so a job
-that publishes daily pulls first.
+from a copy that lacks an approval that is out, as it could bring back what the other one took away; so a job that publishes
+daily pulls first. A pause that is out and that the copy knows nothing of goes on, and is told.
 
 **The folder is lost, or only an old copy is left**: `klang-feed recover --from ~/Sites/acme-feed` (or the feed's address)
 brings the copy up to what is published: approvals, packages, withdrawals, pauses. It takes the folder as it was right
 after `init`, or any later one, so keep at least that one beside your keys. What was decided or added and never published
-is gone.
+is gone; so is every `publisher.json`, which no Mac reads. `recover` says what else a person has to look at. Where the git
+history is lost too, approve again before you publish.
 
 **Validation** finds what breaks by itself: `klang-feed validate` asks again whether links work and makers' files are
 still the ones you approved. A file that is gone, or another one than was approved, is paused at the next publishing by
@@ -173,10 +174,14 @@ itself, and offered again once it is right. Everything else it finds is for you.
 manifests. They are for whoever looks at the folder, on GitHub say; no Mac reads them.
 
 **Others send you packages.** With `"open": true` in `feed/feed.json`, `check` and `approve` ask more: each publisher has
-a `publishers/<publisher>/publisher.json` that says who that is, a maker's plugins are signed by the maker's own teams,
-every plugin has its page (`add` writes it, and `approve` the list), a revision's pictures take 2 MB at most, a file that the
-feed serves is named in `hosted.json` by the address publishing takes it from (`from`), as no proposal carries it, and
-nothing lies among the packages that is no part of one:
+a `publishers/<publisher>/publisher.json` that says who that is; a maker's package names that maker, and is signed by the
+maker's own teams; every plugin has its page (`add` writes it, and `approve` the list), a picture, a category and a link
+to its licence; its pictures take 2 MB at most, and hold nothing but the picture; one revision at a time waits for an
+approval; a file that the feed serves is named in `hosted.json` by the address publishing takes it from (`from`), as no
+proposal carries it; and nothing lies among the packages that is no part of one. `reserved` in `feed.json` lists names
+that no publisher may have, or come close to.
+
+A publisher says:
 
 ```json
 { "format": "klang-publisher/1", "name": "Acme", "curates": false, "website": "https://acme.example",

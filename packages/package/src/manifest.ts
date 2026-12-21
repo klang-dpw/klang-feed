@@ -41,8 +41,11 @@ const OWN_FOLDER = /^(?:Application Support|Audio\/Presets)\//;
 /** Where a maker's file may come from. Another host is added after a look at how it names and keeps its files. */
 const MAKERS_FILE =
   /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/releases\/download\/((?:[\w.+-]|%[0-9A-Fa-f]{2})+)\/((?:[\w.+-]|%[0-9A-Fa-f]{2})+)$/;
-/** An address that a browser would turn into another one, as with `..`, is not the one it looks like. */
-const isMakersFile = (value: string) =>
+/**
+ * Whether an address is one a maker's file may come from. One that a browser would turn into another one, as with `..`,
+ * is not the one it looks like.
+ */
+export const isMakersFile = (value: string) =>
   value.length <= 2048 &&
   (MAKERS_FILE.exec(value)
     ?.slice(1)

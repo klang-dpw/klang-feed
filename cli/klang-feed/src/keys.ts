@@ -35,7 +35,10 @@ export async function signerOf(feed: string, role: Role, said?: string): Promise
   // For a machine that publishes: its secret store hands the key over without a file.
   const given = role === 'online' && said === undefined && process.env.KLANG_FEED_ONLINE_KEY;
   if (given) return opened(given, 'KLANG_FEED_ONLINE_KEY');
-  const path = said ?? keyFile(feed, role);
+  return signerAt(said ?? keyFile(feed, role), role);
+}
+/** The key that lies there: a private one, whose passphrase is asked for, or the program that signs with it. */
+export async function signerAt(path: string, role: Role): Promise<Signer> {
   let text: string;
   try {
     text = await readFile(path, 'utf8');

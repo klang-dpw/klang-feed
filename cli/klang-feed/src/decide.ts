@@ -30,23 +30,20 @@ export async function decide(
 ): Promise<string> {
   const of = await named(folder, names);
   const { id, revision } = of;
-  const its = (each: { id: string; revision: number }) =>
+  const its = (each: { id: string | null; revision: number | null }) =>
     each.id === id && each.revision === revision;
   const is = `${id} ${revision}`;
   if (what === 'resume') {
     const { paused, withdrawn } = await folder.decisions();
-    if (!paused.some(its))
-      throw new Wrong(
-        withdrawn.some((each) => each.id === id && each.revision === revision)
-          ? `${is} was withdrawn, which is for ever.`
-          : `Nobody paused ${is}. What validation finds wrong ends when validation finds it right.`,
-      );
+    if (withdrawn.some(its)) throw new Wrong(`${is} was withdrawn, which is for ever.`);
     await folder.decide((was) => ({
       ...was,
       paused: was.paused.filter((each) => !its(each)),
       resumed: [...was.resumed.filter((each) => !its(each)), { id, revision, at: now() }],
     }));
-    return `${is} isn’t paused any more, once you publish.`;
+    if (paused.some(its)) return `${is} isn’t paused any more, once you publish.`;
+    // Somebody may have paused it elsewhere, and what is published says so.
+    return `Nobody paused ${is} in this folder. If somebody did where it is published, that ends once you publish. What validation finds wrong ends when validation finds it right.`;
   }
   const reason = because(o.why);
   if (what === 'pause') {

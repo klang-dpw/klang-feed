@@ -167,8 +167,7 @@ async function tag(
   const first = o.commit ?? (files === o.of ? seen : undefined);
   try {
     const is = (await o.github.tags(repository))?.get(name);
-    if (!is)
-      return { ...look, saw: 'wrong', mayPass: true, found: 'there is no such tag any more' };
+    if (!is) return { ...look, saw: 'wrong', mayPass: true, found: 'there is no such tag' };
     if (first && is !== first)
       return { ...look, saw: 'wrong', expected: first, found: `it names ${is} now` };
     return { ...look, saw: 'right', mark: `${is} ${o.of}` };

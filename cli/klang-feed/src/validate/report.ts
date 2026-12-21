@@ -5,35 +5,9 @@
  */
 import type { Place } from '@klang-feed/feed';
 import type { Decisions } from '../documents.ts';
+import { CHECKS, type Check, type Outcome } from './checks.ts';
 
 export const TOOL = { name: 'klang-feed', version: '0.0.0' };
-
-type Outcome = 'stops' | 'warns' | 'notes';
-/** Every check there is, with what it does when it finds something. */
-export const CHECKS = {
-  'form.schema': 'stops',
-  'form.digest': 'stops',
-  'form.duplicate': 'stops',
-  'form.words': 'warns',
-  'form.picture': 'warns',
-  'link.gone': 'warns',
-  'link.moved': 'notes',
-  'link.hollow': 'warns',
-  'repository.archived': 'warns',
-  'file.gone': 'stops',
-  'file.changed': 'stops',
-  'tag.moved': 'stops',
-  'release.newer': 'notes',
-  'rights.licence': 'stops',
-  'rights.agreement': 'stops',
-  'rights.hosting': 'stops',
-  'rights.credit': 'warns',
-} as const satisfies Record<string, Outcome>;
-export type Check = keyof typeof CHECKS;
-/** What a person may take as it is: a warning, and a licence only where GitHub can't tell which it is. */
-export const canAccept = (check: string): boolean =>
-  check === 'rights.licence' ||
-  (Object.hasOwn(CHECKS, check) && CHECKS[check as Check] === 'warns');
 
 /** What a level saw, before it is held against what was seen before. */
 export interface Look {
@@ -114,7 +88,8 @@ export const isDue = (was: Result | null, hours: number, now: Date): boolean =>
   // By a clock that was wrong, or by nobody's.
   Date.parse(was.at) > now.getTime();
 
-export function settled(look: Look, was: Result | null, now: Date): Result {
+/** `isOut`: people have it, so what may be the weather is tried for a day. Where nobody does, somebody is asking now. */
+export function settled(look: Look, was: Result | null, now: Date, isOut: boolean): Result {
   const at = timeOf(now);
   const { check, about, saw } = look;
   const mark = look.mark ?? was?.mark ?? null;
@@ -135,6 +110,7 @@ export function settled(look: Look, was: Result | null, now: Date): Result {
   const tries = same ? was.tries + 1 : 1;
   const sure =
     !look.mayPass ||
+    !isOut ||
     // Wrong in another way than before is no reason to let it go meanwhile.
     was?.outcome === 'stops' ||
     (tries >= TRIES && now.getTime() - Date.parse(since) >= OVER);

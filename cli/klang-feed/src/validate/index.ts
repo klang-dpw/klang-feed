@@ -224,7 +224,10 @@ export async function validate(o: {
 
   const ran = subjects.map((each) => {
     const { id, revision, made, known, last, looks, failed } = each;
-    const seen = looks.map((look) => settled(look, before(last, look.check, look.about), now));
+    const offered = o.offered.get(id) === revision;
+    const seen = looks.map((look) =>
+      settled(look, before(last, look.check, look.about), now, offered),
+    );
     const rest = (made ? notDue(made.manifest, last, looks) : []).filter(
       ({ outcome }) => !o.anew || outcome !== 'passes',
     );
@@ -238,7 +241,6 @@ export async function validate(o: {
     };
     const its = paused.filter((one) => one.id === id && one.revision === revision);
     const places = made ? placesOf(made.manifest) : [];
-    const offered = o.offered.get(id) === revision;
     return { report, last: known ? last : null, offered, places, paused: its };
   });
   const { reports, held } =

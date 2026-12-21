@@ -18,3 +18,16 @@ export function webpSize(bytes: Uint8Array): { width: number; height: number } |
     return sized(view.getUint16(26, true) & 0x3fff, view.getUint16(28, true) & 0x3fff);
   return null;
 }
+/** The parts a WebP is made of, in order; null where they don't make one. A picture and nothing beside it has only these. */
+export function webpParts(bytes: Uint8Array): string[] | null {
+  if (!webpSize(bytes)) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const parts: string[] = [];
+  let at = 12;
+  while (at + 8 <= bytes.length) {
+    parts.push(String.fromCharCode(...bytes.subarray(at, at + 4)));
+    const length = view.getUint32(at + 4, true);
+    at += 8 + length + (length % 2);
+  }
+  return at === bytes.length ? parts : null;
+}

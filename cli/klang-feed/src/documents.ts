@@ -2,7 +2,7 @@
 import { ID, PLAIN } from '@klang-feed/feed';
 import { isAddress } from '@klang-feed/package';
 import * as z from 'zod/mini';
-import { canAccept } from './validate/report.ts';
+import { canAccept } from './validate/checks.ts';
 
 const id = z.string().check(z.regex(ID));
 const revision = z.number().check(z.int(), z.minimum(1));
@@ -41,6 +41,10 @@ export const settings = z.strictObject({
   licences: z._default(z.array(z.string()), []),
   /** Others send packages to it, so everybody a package is from is named, and each plugin has a page (open.ts). */
   open: z._default(z.boolean(), false),
+  /** Names that no publisher of it may have. */
+  reserved: z._default(z.array(z.string()), []),
+  /** Which feed this is, once it has begun: without its roots it is damaged then, and not new. */
+  identity: z._default(z.nullable(digest), null),
 });
 export type Settings = z.infer<typeof settings>;
 
@@ -75,6 +79,8 @@ export const decisions = z.strictObject({
     }),
   ),
 });
+/** How a reason begins that validation found: such a pause ends by itself, and a person's never does. */
+export const BY_VALIDATION = 'Validation: ';
 export type Decisions = z.infer<typeof decisions>;
 export const UNDECIDED: Decisions = {
   ...{ format: 'klang-decisions/1', paused: [], withdrawn: [], unfit: [] },
@@ -115,6 +121,10 @@ export const publisher = z
     z.refine(
       ({ curates, teams }) => !curates || !teams.length,
       'one that curates has no teams of its own',
+    ),
+    z.refine(
+      ({ curates, accounts }) => curates || accounts.length > 0,
+      'a maker has an account that may change its folder',
     ),
   );
 export type Publisher = z.infer<typeof publisher>;

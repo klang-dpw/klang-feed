@@ -16,6 +16,7 @@ import {
   storedAt,
 } from '@klang-feed/feed/write';
 import { again } from './approve.ts';
+import { BY_VALIDATION } from './documents.ts';
 import { type Approval, type FeedFolder, Wrong } from './folder.ts';
 import { type Made, picturesOf } from './made.ts';
 import { policyOf, signedSoFar } from './offer.ts';
@@ -25,27 +26,25 @@ import { reason, type Web } from './validate/web.ts';
 
 const streamOf = (bytes: Uint8Array<ArrayBuffer>) => async () => new Blob([bytes]).stream();
 
-/** How a reason begins that validation found: such a pause ends by itself, and a person's never does. */
-export const BY_VALIDATION = 'Validation: ';
 /**
- * Refuses to end a pause that is out and that this folder knows nothing of: another copy of it paused that, and a daily
- * run from here would let everybody have it again.
+ * Pauses that are out and that this folder knows nothing of. Somebody paused that elsewhere, and what they wrote isn't
+ * here yet: a daily run from here goes on with it, as it would let everybody have the plugin again.
  */
-async function mustKnow(folder: FeedFolder, approval: Approval, out: Status['paused']) {
+async function carriedOn(folder: FeedFolder, approval: Approval, out: Status['paused']) {
   const { paused, resumed } = await folder.decisions();
   const { packages } = policyOf(approval);
-  const isIn = ({ id, revision }: { id: string; revision: number }) =>
-    packages[id]?.offered === revision || packages[id]?.earlier.includes(revision);
-  for (const each of out) {
-    if (each.reason.startsWith(BY_VALIDATION) || !isIn(each)) continue;
+  return out.filter((each) => {
+    const { id, revision, way, reason, since } = each;
+    const isIn = packages[id]?.offered === revision || packages[id]?.earlier.includes(revision);
     const its = (one: { id: string; revision: number }) =>
-      one.id === each.id && one.revision === each.revision;
-    if (paused.some((one) => its(one) && one.way === each.way)) continue;
-    if (resumed.some((one) => its(one) && one.at >= each.since)) continue;
-    throw new Wrong(
-      `${each.id} ${each.revision} is paused where it is published (${each.reason}), and this folder knows nothing of it: it is an older copy, or another one. Bring it up to date first; or pause it here too, and resume it.`,
+      one.id === id && one.revision === revision;
+    return (
+      isIn &&
+      !reason.startsWith(BY_VALIDATION) &&
+      !paused.some((one) => its(one) && one.way === way) &&
+      !resumed.some((one) => its(one) && one.at >= since)
     );
-  }
+  });
 }
 
 /** What the status takes away: by the owner's word, and by what validation found. Only ever less is offered for it. */
@@ -85,21 +84,22 @@ export async function publishTo(
     readonly at?: number;
     readonly signal?: AbortSignal;
   },
-): Promise<Published> {
+): Promise<Published & { readonly carried: Status['paused'] }> {
   const [roots, approvals] = await Promise.all([folder.roots(), folder.approvals()]);
   const approval = approvals.at(-1);
   if (!approval) throw new Wrong('Nobody has approved this feed yet: “klang-feed approve”.');
   const signal = o.signal ?? new AbortController().signal;
   const roles = signedSoFar(approvals);
   const out = o.repair ? null : await publishedIn(o.source, { roots, signal });
-  if (out && !out.former) await mustKnow(folder, approval, out.status.paused);
+  const carried = out && !out.former ? await carriedOn(folder, approval, out.status.paused) : [];
+  const status = await statusOf(folder, approval, o.reports);
   const same =
     out !== null &&
     bodyOf(out.roles.get('targets') as Uint8Array).version === approval.number &&
     (await isWhole(o.store, roles));
   const work = await mkdtemp(join(tmpdir(), 'klang-feed-publish-'));
   try {
-    return await publish({
+    const published = await publish({
       feed: {
         ...{ roots, roles },
         approvals: approvals.map((each) => each.roles.get('targets') as Uint8Array),
@@ -109,10 +109,11 @@ export async function publishTo(
           : await remade(folder, approval, (each) => fileOf(folder, each, { web: o.web, work }))),
       },
       ...{ store: o.store, source: o.source, online: o.online, signal },
-      status: await statusOf(folder, approval, o.reports),
+      status: { ...status, paused: [...status.paused, ...carried] },
       anew: o.repair ?? false,
       ...(o.at === undefined ? {} : { at: o.at }),
     });
+    return { ...published, carried };
   } finally {
     await rm(work, { recursive: true, force: true });
   }

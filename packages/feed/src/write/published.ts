@@ -3,13 +3,13 @@
  * there, so nothing in it counts for more than its signature: not a version, not a withdrawal, not an approval. Ends are
  * not looked at, as a feed nobody published for a month goes on from where it was.
  */
-import { read, type Status } from '../documents.ts';
-import { mostOfRole, mostOfTarget, STATUS_PATH, sha256, storedAt } from '../form.ts';
+import { type BinIndex, type Policy, read, type Status } from '../documents.ts';
+import { INDEX, mostOfRole, mostOfTarget, POLICY, STATUS_PATH, sha256, storedAt } from '../form.ts';
 import type { FeedSource, FeedStore } from '../interfaces.ts';
 import { FeedProblem } from '../problem.ts';
 import type { Roles } from './online.ts';
 import { Damaged, NotWritten } from './problem.ts';
-import { bodyOf, type Holders, isBy } from './roles.ts';
+import { type Body, bodyOf, type Holders, isBy, standsFor } from './roles.ts';
 import { areRoots, readRoot } from './root.ts';
 
 export interface PublishedNow {
@@ -80,6 +80,65 @@ export async function publishedIn(
     status: told('status', () => read('status', said)),
     former: ![timestamp, snapshot, status].every((file) => isBy(file, newest)),
   };
+}
+/** One approval as it was published, every file of it held against what its signers named. */
+export interface ApprovalThere {
+  readonly number: number;
+  /** `targets`, `plugins` and every bin it stands on, by name. */
+  readonly roles: Roles;
+  readonly policy: Uint8Array;
+  readonly says: Policy;
+}
+/**
+ * An approval by its number, whole; null: it isn't there, or not whole. What is there and isn't as the holders of an
+ * approval key signed it is refused, down to each name in it: whoever holds the place wrote that.
+ */
+export async function approvalIn(
+  source: FeedSource,
+  number: number,
+  o: { readonly roots: readonly Uint8Array[]; readonly signal: AbortSignal },
+): Promise<ApprovalThere | null> {
+  const approvers = o.roots.map((root) => readRoot(root).keepers.approval);
+  const get = async (path: string, most: number) => {
+    const got = await source.get(path, { most, signal: o.signal });
+    return typeof got === 'string' ? null : got.bytes;
+  };
+  const role = async (name: string, version: number, stands?: { readonly signed: string }) => {
+    const file = `${version}.${name}.json`;
+    const bytes = await get(`metadata/${file}`, mostOfRole(name));
+    if (!bytes) return null;
+    const right = told(file, () => {
+      const body = bodyOf(bytes);
+      return (
+        body.version === version &&
+        approvers.some((holders) => isBy(bytes, holders)) &&
+        (!stands || standsFor(body).signed === stands.signed)
+      );
+    });
+    if (!right) throw damaged(file);
+    return bytes;
+  };
+  const targets = await role('targets', number);
+  if (!targets) return null;
+  const { targets: named } = bodyOf(targets) as Body & {
+    readonly targets: Record<string, { hashes: { sha256: string } }>;
+  };
+  const document = async (path: string) => {
+    const digest = named[path]?.hashes.sha256 ?? '';
+    const bytes = await get(storedAt(path, digest), mostOfTarget(path));
+    if (bytes && sha256(bytes) !== digest) throw damaged(path);
+    return bytes;
+  };
+  const [policy, index] = [await document(POLICY), await document(INDEX)];
+  if (!policy || !index) return null;
+  const { plugins, bins }: BinIndex = told(INDEX, () => read('bins', index));
+  const roles = new Map([['targets', targets]]);
+  for (const [name, stands] of [['plugins', plugins] as const, ...Object.entries(bins)]) {
+    const bytes = await role(name, stands.version, stands);
+    if (!bytes) return null;
+    roles.set(name, bytes);
+  }
+  return { number, roles, policy, says: told(POLICY, () => read('policy', policy)) };
 }
 /** What lies there beside what is out, which only its listing shows. */
 export interface LyingThere {

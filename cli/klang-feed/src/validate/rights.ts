@@ -10,11 +10,14 @@ const WEEKLY = 6.5 * 24;
 const KNOWN = new Set([
   ...['MIT', 'ISC', 'BSD-2-Clause', 'BSD-3-Clause', 'Apache-2.0', 'Zlib', 'Unlicense', '0BSD'],
   ...['GPL-2.0', 'GPL-3.0', 'LGPL-2.1', 'LGPL-3.0', 'AGPL-3.0', 'MPL-2.0', 'CC0-1.0'],
-  // The maker's own terms, where the package says that they allow it.
-  'LicenseRef-Freeware',
 ]);
 const COPYLEFT = /^A?GPL-/;
 /** "GPL-3.0-or-later" and "GPL-3.0" are one text. */
+const plain = (licence: string) =>
+  licence
+    .toLowerCase()
+    .replace(/-?(?:only|or-later|licen[cs]e)$|\bv(?=\d)|[^a-z0-9]/g, '')
+    .replace(/(?<=[a-z])v(?=\d)|0$/g, '');
 const text = (licence: string) => licence.replace(/-(?:only|or-later)$/, '');
 
 export async function rights(
@@ -58,7 +61,11 @@ export async function rights(
     (each) => each && !KNOWN.has(text(each)) && !o.licences.includes(each),
   );
   if (!licence.plugin) return [...found, look('rights.licence', 'the package names no licence')];
-  if (unknown) return [...found, look('rights.licence', `nobody has read ${unknown} yet`)];
+  if (unknown) {
+    const meant = [...KNOWN].find((each) => plain(each) === plain(unknown));
+    const why = meant ? `it is written ${meant}` : 'nobody here has read that one yet';
+    return [...found, look('rights.licence', `${unknown}: ${why}`)];
+  }
   const repository = repositoryOf(links.source);
   if (!repository || !licence.source) return [...found, look('rights.licence')];
   if (!isDue(before(o.last, 'rights.licence', null), WEEKLY, o.now)) return found;

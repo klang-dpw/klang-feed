@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises';
 import { fileDigest } from '@klang-feed/verify';
 import type { FeedFolder } from './folder.ts';
 import type { Made } from './made.ts';
+import { wrongInOpen } from './open.ts';
 import { type Reports, validate } from './validate/index.ts';
 import { isWrong, keepsBack, told } from './validate/report.ts';
 import { reason, type Web } from './validate/web.ts';
@@ -28,6 +29,10 @@ export async function doubtsOf(o: {
   const { folder, changed, offered, reports, web, now, token } = o;
   const doubts: string[] = [];
   const accepted: string[] = [];
+  doubts.push(...(await wrongInOpen(folder)));
+  const { open, repository } = await folder.settings();
+  if (open && !repository)
+    doubts.push('feed.json names no “repository”, so nobody could make this approval again');
   if (!changed.length) return { doubts, accepted };
   const { reports: all } = await validate({
     ...{ folder, web, now, offered, token, only: changed },

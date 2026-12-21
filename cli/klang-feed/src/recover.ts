@@ -6,8 +6,9 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
-import { type BinIndex, type FeedSource, fetchInto, PLACES, type Policy } from '@klang-feed/feed';
+import { type FeedSource, fetchInto, PLACES, type Policy, packagePath } from '@klang-feed/feed';
 import {
+  approvalIn,
   areRoots,
   bodyOf,
   filesSigned,
@@ -18,19 +19,19 @@ import {
   storedAt,
 } from '@klang-feed/feed/write';
 import { outOfPackage } from './add.ts';
-import type { Decisions } from './documents.ts';
+import { BY_VALIDATION, type Decisions } from './documents.ts';
 import { type Approval, type FeedFolder, Wrong } from './folder.ts';
 import { make, servable } from './made.ts';
 import { policyOf, signedSoFar } from './offer.ts';
-import { BY_VALIDATION } from './publish.ts';
 
 const MOST = 16 * 1024 * 1024;
-const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
 export interface Recovered {
   readonly roots: number;
   readonly approvals: readonly number[];
   readonly packages: readonly string[];
+  /** What a person has to look at, as nothing signed settles it. */
+  readonly notes: readonly string[];
 }
 export async function recover(
   folder: FeedFolder,
@@ -52,16 +53,23 @@ export async function recover(
   const roots = await folder.roots();
   const out = await publishedIn(source, { roots, signal });
   if (!out) throw new Wrong('Nothing is published there.');
-  const approvals = await approvalsSince(folder, get, out);
-  for (const each of approvals) await folder.addApproval(each);
-
-  const all = await folder.approvals();
+  const mine = await folder.approvals();
+  const newest = bodyOf(out.roles.get('targets') as Uint8Array).version;
+  const approvals = await approvalsSince(source, mine, { roots, newest, signal });
+  const all = [...mine, ...approvals];
   const last = all.at(-1) as Approval;
-  await folder.decide((was) => withTaken(was, policyOf(last), out));
+  const files = filesSigned(signedSoFar(all));
+  // All of it is right, and nothing of the folder's own is in its way: now it is written.
+  await notAnother(folder, files);
+  const notes: string[] = [];
+  const was = await folder.decisions();
+  const now = withTaken(was, { policy: policyOf(last), out, files, notes });
+  await folder.decide(() => now);
+  for (const each of approvals) await folder.addApproval(each);
   const work = await mkdtemp(join(tmpdir(), 'klang-feed-recover-'));
   try {
     const packages = await packagesOf(folder, policyOf(last), {
-      ...{ files: filesSigned(signedSoFar(all)), work },
+      ...{ files, work },
       async take({ path, length, sha256 }) {
         const got = await source.stream(storedAt(path, sha256), { most: length, signal });
         if (got === 'missing') throw new Wrong(`What is published lacks ${path}.`);
@@ -72,96 +80,148 @@ export async function recover(
     });
     return {
       ...{ roots: roots.length - had, approvals: approvals.map(({ number }) => number) },
-      packages,
+      ...{ packages, notes },
     };
   } finally {
     await rm(work, { recursive: true, force: true });
   }
 }
 
-/** The approvals after the folder's last, each with the roles that it signed. */
+/** The approvals after the folder's last, each with the roles that it signed. Nothing of them is in the folder yet. */
 async function approvalsSince(
-  folder: FeedFolder,
-  get: (path: string) => Promise<Uint8Array | null>,
-  out: PublishedNow,
+  source: FeedSource,
+  mine: readonly Approval[],
+  o: {
+    readonly roots: readonly Uint8Array[];
+    readonly newest: number;
+    readonly signal: AbortSignal;
+  },
 ): Promise<Approval[]> {
-  const mine = await folder.approvals();
-  const newest = bodyOf(out.roles.get('targets') as Uint8Array).version;
-  const document = async (targets: Uint8Array, path: string) => {
-    const named = bodyOf(targets).targets as Record<string, { hashes: { sha256: string } }>;
-    return get(storedAt(path, named[path]?.hashes.sha256 ?? ''));
-  };
-  /** Which version of each role an approval stands on. */
-  const rolesOf = async (targets: Uint8Array): Promise<Map<string, unknown> | null> => {
-    const index = await document(targets, 'bins/index.json');
-    if (!index) return null;
-    const { plugins, bins } = JSON.parse(text(index)) as BinIndex;
-    return new Map([['plugins', plugins], ...Object.entries(bins)]);
-  };
-  for (const { number, roles } of mine) {
-    const there = await get(`metadata/${number}.targets.json`);
-    if (
-      there &&
-      standsFor(bodyOf(there)).signed !==
-        standsFor(bodyOf(roles.get('targets') as Uint8Array)).signed
-    )
-      throw new Wrong(
-        `Approval ${number} that is published is another one than this folder’s. Take feed/approvals/${number} out of it, with every later one, and recover again.`,
-      );
-  }
   const found: Approval[] = [];
-  let before = mine.at(-1)?.roles.get('targets') ?? null;
-  for (let number = (mine.at(-1)?.number ?? 0) + 1; number <= newest; number += 1) {
-    const targets = await get(`metadata/${number}.targets.json`);
-    const policy = targets && (await document(targets, 'policy.json'));
-    const now = targets && (await rolesOf(targets));
-    if (!targets || !policy || !now) {
+  let before: ReadonlyMap<string, Uint8Array> = signedSoFar(mine);
+  for (let number = mine[0]?.number ?? 1; number <= o.newest; number += 1) {
+    const there = await approvalIn(source, number, o);
+    const its = mine.find((each) => each.number === number);
+    if (its) {
+      if (there && !isSame(there.roles, its.roles, 'targets'))
+        throw new Wrong(
+          `Approval ${number} that is published is another one than this folder’s. Take feed/approvals/${number} out of it, with every later one, and recover again.`,
+        );
+      continue;
+    }
+    if (!there) {
       // The feed moved since, and this one was never published here. Those after it stand on their own.
       if (mine.length || found.length)
         throw new Wrong(`What is published lacks approval ${number}, which the later ones follow.`);
       continue;
     }
-    const was = before && (await rolesOf(before));
-    const roles = new Map([['targets', targets]]);
-    for (const [role, stands] of now) {
-      if (JSON.stringify(was?.get(role)) === JSON.stringify(stands)) continue;
-      const { version } = stands as { version: number };
-      const bytes = await get(`metadata/${version}.${role}.json`);
-      if (!bytes) throw new Wrong(`What is published lacks ${version}.${role}.json.`);
-      roles.set(role, bytes);
-    }
-    found.push({ number, roles, policy });
-    before = targets;
+    // What it signed: the rest stands as an approval before signed it.
+    const roles = [...there.roles].filter(([role]) => !isSame(there.roles, before, role));
+    found.push({ number, roles: new Map(roles), policy: there.policy });
+    before = there.roles;
   }
   return found;
 }
+function isSame(
+  a: ReadonlyMap<string, Uint8Array>,
+  b: ReadonlyMap<string, Uint8Array>,
+  role: string,
+): boolean {
+  const [one, other] = [a.get(role), b.get(role)];
+  return !!one && !!other && standsFor(bodyOf(one)).signed === standsFor(bodyOf(other)).signed;
+}
 
+/** A revision of the folder's own that isn't the one that was signed is somebody's work: it is told, and never kept over. */
+async function notAnother(folder: FeedFolder, files: readonly PluginFile[]): Promise<void> {
+  const signed = new Map(files.map(({ path, sha256 }) => [path, sha256]));
+  for (const of of await folder.revisions()) {
+    const digest = signed.get(packagePath(of.id, of.revision));
+    if (!digest) continue;
+    const [file] = (await make(folder, of)).files;
+    if (file?.sha256 !== digest)
+      throw new Wrong(
+        `${of.id} ${of.revision} in this folder is another package than the one that was approved. Move publishers/${of.id}/${of.revision} out of the folder, and recover again.`,
+      );
+  }
+}
+
+type Named = { readonly id: string; readonly revision: number };
 /** The folder's decisions, with what the last approval and the last status take away beside them. */
-function withTaken(was: Decisions, policy: Policy, { status, former }: PublishedNow): Decisions {
-  const gone = new Set(was.withdrawn.map(({ sha256 }) => sha256));
+function withTaken(
+  was: Decisions,
+  o: {
+    readonly policy: Policy;
+    readonly out: PublishedNow;
+    readonly files: readonly PluginFile[];
+    readonly notes: string[];
+  },
+): Decisions {
+  const { policy, notes } = o;
+  const { status, former } = o.out;
+  const has = (all: readonly Named[], one: Named) =>
+    all.some(({ id, revision }) => id === one.id && revision === one.revision);
   const floors = Object.entries(policy.packages).filter(
     ([id, { floor }]) => floor > (was.floors[id] ?? 1),
   );
-  // What a replaced key signed since is for a person to look at.
-  const { paused, unfit } = former ? { paused: [], unfit: [] } : status;
-  const has = (
-    all: readonly { id: string; revision: number }[],
-    one: { id: string; revision: number },
-  ) => all.some(({ id, revision }) => id === one.id && revision === one.revision);
+  /** Whose a digest is, as the path that was signed for it says. */
+  const signedAs = (digest: string) => {
+    const file = o.files.find(({ sha256, custom }) =>
+      [sha256, custom?.klang.manifest].includes(digest),
+    );
+    const [, id = null, revision] =
+      /^(?:packages|files)\/([^/]+\/[^/]+)\/(?:(\d+)\.klang-package$)?/.exec(file?.path ?? '') ??
+      [];
+    return { id, revision: revision ? Number(revision) : null };
+  };
+  const gone = new Map(was.withdrawn.map((each) => [each.sha256, each]));
+  for (const each of policy.withdrawn) if (!gone.has(each.sha256)) gone.set(each.sha256, each);
+  for (const { sha256, reason, since } of status.withdrawn) {
+    if (gone.has(sha256)) continue;
+    // A replaced key may have been a thief's: what it alone says is for a person to look at.
+    if (former) {
+      notes.push(
+        `Withdrawn by a key that was replaced since, and by nothing else: ${sha256} (${reason}). If it was you, withdraw it again.`,
+      );
+      continue;
+    }
+    gone.set(sha256, { sha256, ...signedAs(sha256), say: reason, at: since });
+  }
+  // What validation found it finds again, or doesn't.
+  const paused = (former ? [] : status.paused).filter(
+    ({ reason }) => !reason.startsWith(BY_VALIDATION),
+  );
+  if (former && status.paused.length + status.unfit.length)
+    notes.push(
+      'What was paused there was signed by a key that was replaced since: pause again what should be.',
+    );
   const theirs = paused.flatMap(({ way, ...each }) => {
     const place = PLACES.find((one) => one === way);
     const known = has(was.paused, each) || has(was.resumed, each);
-    // What validation found it finds again, or doesn't.
-    return place && !known && !each.reason.startsWith(BY_VALIDATION)
-      ? [{ ...each, way: place }]
-      : [];
+    return place && !known ? [{ ...each, way: place }] : [];
   });
+  if (!former)
+    for (const { id, revision } of was.paused.filter((each) => !has(paused, each)))
+      notes.push(
+        `${id} ${revision} is paused here and not where it is published. If that was ended since, “klang-feed resume ${id} ${revision}”.`,
+      );
+  const byItself = Object.entries(policy.packages).flatMap(([id, its]) =>
+    its.byItself
+      .filter(({ revision }) => !has(was.byItself, { id, revision }))
+      .map((each) => ({
+        ...{ id, revision: each.revision, from: each.from },
+        for: each.for.filter(
+          (one): one is 'arm64' | 'x86_64' => one === 'arm64' || one === 'x86_64',
+        ),
+        why: 'It was approved so. Why is written in the copy that was lost.',
+      })),
+  );
   return {
     ...was,
-    withdrawn: [...was.withdrawn, ...policy.withdrawn.filter(({ sha256 }) => !gone.has(sha256))],
+    withdrawn: [...gone.values()],
     floors: { ...was.floors, ...Object.fromEntries(floors.map(([id, { floor }]) => [id, floor])) },
     paused: [...was.paused, ...theirs],
-    unfit: [...was.unfit, ...unfit.filter((each) => !has(was.unfit, each))],
+    unfit: [...was.unfit, ...(former ? [] : status.unfit).filter((each) => !has(was.unfit, each))],
+    byItself: [...was.byItself, ...byItself],
   };
 }
 
@@ -181,7 +241,7 @@ async function packagesOf(
   for (const [id, { offered, earlier }] of Object.entries(packages))
     for (const revision of [...earlier, offered]) {
       if (mine.has(`${id} ${revision}`)) continue;
-      const file = signed.get(`packages/${id}/${revision}.klang-package`);
+      const file = signed.get(packagePath(id, revision));
       if (!file) throw new Wrong(`Nothing signed names ${id} ${revision}.`);
       const { manifest, pictures } = await outOfPackage(await o.take(file), o.work);
       const served = servable(manifest).flatMap(({ sha256, archive }) => {

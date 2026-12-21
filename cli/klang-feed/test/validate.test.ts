@@ -286,6 +286,39 @@ test('a dead link is news on the third try, over most of a day, and again once i
   only((await run(56)).news, /link\.gone is right.* again$/);
 });
 
+test('where nobody has it yet, an address that isn’t there is said at once', async () => {
+  const wrong = packageOf('gate');
+  const file = 'https://github.com/example/gate/releases/download/v1.0/other.zip';
+  const [way] = wrong.install;
+  if (way?.how !== 'ready-made') throw new Error('lost');
+  put({
+    ...wrong,
+    install: [{ ...way, files: way.files.map((each) => ({ ...each, url: file })) }],
+  });
+  const found = async (offered?: []) =>
+    (await run(0, offered && { offered })).reports[0]?.checks.find(
+      ({ check }) => check === 'file.gone',
+    );
+  assert.strictEqual((await found())?.outcome, 'not-run');
+  rmSync(join(root, 'reports'), { recursive: true, force: true });
+  assert.strictEqual((await found([]))?.outcome, 'stops');
+});
+
+test('a licence that is written otherwise is told as it is written', async () => {
+  const was = packageOf('gate');
+  for (const [said, meant] of [
+    ['GPLv3', 'GPL-3.0'],
+    ['gpl-3.0', 'GPL-3.0'],
+    ['Apache 2.0', 'Apache-2.0'],
+    ['MIT License', 'MIT'],
+  ] as const) {
+    put({ ...was, licence: { ...was.licence, plugin: said } });
+    const { reports } = await run(0);
+    const its = reports[0]?.checks.find(({ check }) => check === 'rights.licence');
+    assert.match(its?.found ?? '', new RegExp(`it is written ${meant}$`));
+  }
+});
+
 test('trying three times in a minute is one try', async () => {
   sites.delete(SITE);
   for (const minute of [0, 0.01, 0.02]) await run(minute);

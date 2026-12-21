@@ -7,10 +7,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import { ID } from '@klang-feed/feed';
 import {
   type Architecture,
+  isMakersFile,
   type KlangPackage,
   type ReadyMade,
   readManifest,
@@ -27,9 +28,10 @@ import {
   run,
   signingOf,
 } from '@klang-feed/verify';
-import { type FeedFolder, Wrong } from './folder.ts';
+import { type FeedFolder, manifestAt, Wrong } from './folder.ts';
 import type { TestHost } from './host.ts';
 import { TO_WRITE } from './made.ts';
+import { approvedOf } from './offer.ts';
 
 type Component = KlangPackage['contents']['bundles'][number]['components'][number];
 type Plugin = KlangPackage['contents']['plugins'][number];
@@ -61,14 +63,46 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
   await folder.settings();
   if (!ID.test(o.id))
     throw new Wrong(`${o.id} is no id: it is <publisher>/<plugin>, in a–z, 0–9 and -.`);
-  if (!o.files.length) throw new Wrong('Give the plugin’s own file: --file <zip, dmg or pkg>.');
+  const { url: other } = o.files.find(({ url }) => url && !isMakersFile(url)) ?? {};
+  if (other)
+    throw new Wrong(
+      `${other} is not a file’s own address in a GitHub release: https://github.com/<maker>/<project>/releases/download/<tag>/<file>`,
+    );
+  const who = await folder.publisher(o.id.split('/')[0] as string);
+  if (who?.curates && o.files.some(({ url }) => !url))
+    throw new Wrong(
+      `${who.name} has other people’s plugins, from their own addresses: say it with --url.`,
+    );
   const into = join(folder.path, 'drafts', o.id);
-  if (await stat(into).catch(() => null))
-    throw new Wrong(`There is a draft at ${into} already. Add it, or delete it.`);
+  if (await stat(into).catch(() => null)) {
+    if (!(await isAdded(folder, o.id, into)))
+      throw new Wrong(`There is a draft at ${into} that was not added. Add it, or delete it.`);
+    await rm(into, { recursive: true });
+  }
   const work = await mkdtemp(join(tmpdir(), 'klang-feed-new-'));
   const notes: string[] = [];
   try {
     const before = await lastOf(folder, o.id);
+    const { open } = await folder.settings();
+    const approved = approvedOf(await folder.approvals(), o.id);
+    // Where others send packages, one waits at a time: what nobody approved yet is replaced.
+    const revision = (open ? approved : (before?.manifest.revision ?? 0)) + 1;
+    if (!o.files.length) {
+      if (!before) throw new Wrong('Give the plugin’s own file: --file <zip, dmg or pkg>.');
+      const pictures = o.pictures.length ? await webps(o.pictures, work) : before.pictures;
+      const media = o.pictures.length
+        ? pictures.map(({ bytes }) => mediaOf(bytes, before.manifest.product.maker))
+        : before.manifest.media;
+      const { manifest } = await readManifest(
+        await writeManifest({ ...before.manifest, revision, media }),
+      );
+      await put(into, manifest, pictures);
+      return {
+        folder: into,
+        manifest,
+        notes: ['It is the last one as it was: change what is wrong in it.'],
+      };
+    }
     const measured = await measureFiles(o, work);
     const bundles = oneOfEach(measured.flatMap((each) => each.bundles));
     const { listed, plugins } = await listedBy(bundles, o.host, before?.manifest ?? null, notes);
@@ -77,7 +111,11 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
     const way = before?.manifest.install.find((each) => each.how === 'ready-made');
     if (before && before.manifest.install.length > 1)
       notes.push('Its other ways to install are left out: write them again for this release.');
-    notes.push(`It says that it came out today: if it didn’t, change “release.publishedAt”.`);
+    const version = first.reportedVersion ?? write('its version');
+    const was = before?.manifest.release;
+    const isSame = was?.version === version;
+    if (!isSame)
+      notes.push('It says that it came out today: if it didn’t, change “release.publishedAt”.');
     const own = o.files.some(({ url }) => url === null);
     if (own && !way?.permission)
       notes.push('It says that the file is yours to pass on: if it isn’t, change “permission”.');
@@ -86,14 +124,15 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
     const from = releaseOf(o.files.find(({ url }) => url)?.url ?? null);
     const manifest: KlangPackage = {
       ...(before?.manifest ?? wordsFor(o.id, plugins, from)),
-      ...{ format: 'klang-package/1', id: o.id, revision: (before?.manifest.revision ?? 0) + 1 },
+      ...{ format: 'klang-package/1', id: o.id, revision },
       media:
         before && !o.pictures.length
           ? before.manifest.media
-          : pictures.map((bytes) => mediaOf(bytes, before?.manifest.product.maker)),
+          : pictures.map(({ bytes }) => mediaOf(bytes, before?.manifest.product.maker)),
       release: {
-        ...{ version: first.reportedVersion ?? write('its version'), tag: from?.tag ?? null },
-        ...{ publishedAt: o.now.toISOString().slice(0, 10), notes: null, askFirst: null },
+        ...{ version, tag: from?.tag ?? null },
+        publishedAt: isSame && was ? was.publishedAt : o.now.toISOString().slice(0, 10),
+        ...{ notes: isSame ? was.notes : null, askFirst: isSame ? was.askFirst : null },
         alsoOffers: before?.manifest.release?.alsoOffers ?? [],
       },
       contents: {
@@ -123,11 +162,37 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
   }
 }
 
+/** Whether a draft is what the feed's folder has as that revision: nothing of it is lost then. */
+async function isAdded(folder: FeedFolder, id: string, draft: string): Promise<boolean> {
+  const revisions = await folder.revisions();
+  try {
+    const said = new TextDecoder().decode(await writeManifest(await manifestAt(draft)));
+    const { revision } = JSON.parse(said) as { revision: number };
+    const of = revisions.find((each) => each.id === id && each.revision === revision);
+    return (
+      !!of && new TextDecoder().decode(await writeManifest(await folder.manifest(of))) === said
+    );
+  } catch {
+    // Unfinished: nobody could have added it.
+    return false;
+  }
+}
+interface Picture {
+  readonly name: string;
+  readonly bytes: Uint8Array<ArrayBuffer>;
+}
 async function lastOf(folder: FeedFolder, id: string) {
   const last = (await folder.revisions()).filter((each) => each.id === id).at(-1);
   if (!last) return null;
   const text = await writeManifest(await folder.manifest(last));
-  return { manifest: (await readManifest(text)).manifest, pictures: await folder.pictures(last) };
+  const [bytes, names] = [
+    await folder.pictures(last),
+    [...(await folder.namesOfPictures(last)).values()],
+  ];
+  const pictures = bytes.map(
+    (each, index): Picture => ({ name: names[index] as string, bytes: each }),
+  );
+  return { manifest: (await readManifest(text)).manifest, pictures };
 }
 
 /** Each file, and the plug-ins in it. */
@@ -246,7 +311,9 @@ const wordsFor = (id: string, [plugin]: readonly Plugin[], from: ReturnType<type
     tagline: write('what it is, in a line'),
     summary: write('what somebody would use it for, in two sentences'),
     description: write('all there is to say about it'),
-    ...{ features: [], categories: [], notes: [] },
+    features: [write('what it offers, a few words each')],
+    categories: [write('what it is: EQ, Compressor, Reverb')],
+    notes: [],
   },
   links: { website: null, manual: null, source: from?.repository ?? null },
   licence: {
@@ -262,16 +329,27 @@ const wordsFor = (id: string, [plugin]: readonly Plugin[], from: ReturnType<type
 });
 
 /** Pictures as WebP. macOS writes none itself, so others than WebP take Google's `cwebp`. */
-async function webps(paths: readonly string[], work: string): Promise<Uint8Array<ArrayBuffer>[]> {
+async function webps(paths: readonly string[], work: string): Promise<Picture[]> {
+  const names = paths.map((path, index) => {
+    const name = basename(path, extname(path))
+      .replace(/[^A-Za-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .toLowerCase();
+    return `${name && !paths.slice(0, index).some((each) => basename(each) === basename(path)) ? name : index + 1}.webp`;
+  });
   return Promise.all(
     paths.map(async (path, index) => {
-      if (extname(path).toLowerCase() === '.webp') return new Uint8Array(await readFile(path));
+      const name = names[index] as string;
+      if (!(await stat(path).catch(() => null))?.isFile())
+        throw new Wrong(`There is no picture at ${path}.`);
+      if (extname(path).toLowerCase() === '.webp')
+        return { name, bytes: new Uint8Array(await readFile(path)) };
       const into = join(work, `${index}.webp`);
       for (const cwebp of ['/opt/homebrew/bin/cwebp', '/usr/local/bin/cwebp']) {
         if (!(await stat(cwebp).catch(() => null))) continue;
         const { code, err } = await run(cwebp, ['-quiet', '-q', '90', '-m', '6', path, '-o', into]);
         if (code !== 0) throw new Wrong(`${path} can’t be made a WebP: ${err.trim().slice(-300)}`);
-        return new Uint8Array(await readFile(into));
+        return { name, bytes: new Uint8Array(await readFile(into)) };
       }
       throw new Wrong(`${path} is no WebP. Install cwebp (brew install webp), or save it as one.`);
     }),
@@ -290,14 +368,13 @@ function mediaOf(bytes: Uint8Array, maker?: string): KlangPackage['media'][numbe
 async function put(
   into: string,
   manifest: KlangPackage,
-  pictures: readonly Uint8Array[],
+  pictures: readonly Picture[],
 ): Promise<void> {
   const part = join(dirname(into), `.${randomUUID()}`);
   await mkdir(join(part, 'media'), { recursive: true });
   try {
     await writeFile(join(part, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-    for (const [index, bytes] of pictures.entries())
-      await writeFile(join(part, 'media', `${index + 1}.webp`), bytes);
+    for (const { name, bytes } of pictures) await writeFile(join(part, 'media', name), bytes);
     await rename(part, into);
   } finally {
     await rm(part, { recursive: true, force: true });

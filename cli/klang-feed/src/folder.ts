@@ -24,7 +24,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
-import { ID } from '@klang-feed/feed';
+import { feedId, ID } from '@klang-feed/feed';
 import { areRoots, bodyOf, isBy, readRoot } from '@klang-feed/feed/write';
 import { wrongWith } from '@klang-feed/package';
 import type * as z from 'zod/mini';
@@ -56,6 +56,7 @@ export interface Approval {
   readonly policy: Uint8Array;
 }
 
+const ROOT = /^([1-9]\d*)\.root\.json$/;
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 const orNull = <T>(work: Promise<T>): Promise<T | null> =>
   work.catch((error: unknown) => {
@@ -81,7 +82,8 @@ const textAt = async (path: string) => new TextDecoder().decode(await bytesAt(pa
 /** Folders and files a person sees, and none that a Mac or an editor left. */
 const namesIn = async (folder: string) =>
   ((await orNull(readdir(folder))) ?? []).filter((name) => !name.startsWith('.')).sort();
-const written = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+const isCount = (value: unknown) => Number.isSafeInteger(value) && (value as number) > 0;
+export const written = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 /** Whole, or not at all. */
 export async function place(path: string, bytes: string | Uint8Array): Promise<void> {
@@ -138,11 +140,17 @@ export class FeedFolder {
 
   async settings(): Promise<Settings> {
     const read = await this.#json('feed/feed.json', settings);
-    if (!read) throw new Wrong(`${this.path} is no feed’s folder. “klang-feed init” makes one.`);
+    if (!read)
+      throw new Wrong(
+        `${this.path} is no feed’s folder: go to the one that has feed/feed.json. (“klang-feed init” begins a feed of your own.)`,
+      );
     return read;
   }
   /** Whether it has its keys: a feed's folder may be laid out, and filled, before anybody makes them. */
-  hasRoot = async (): Promise<boolean> => (await namesIn(join(this.path, 'feed/root'))).length > 0;
+  async hasRoot(): Promise<boolean> {
+    if ((await this.settings()).identity) return true;
+    return (await namesIn(join(this.path, 'feed/root'))).some((name) => ROOT.test(name));
+  }
   /**
    * What a feed that begins here is, asked before a key is made for it: what its folder says already, or else this.
    * Never where one has begun: its new keys would open nothing of it.
@@ -172,9 +180,9 @@ export class FeedFolder {
     const is = await this.mayBegin(o);
     const decided = join(this.path, 'feed/decisions.json');
     if (!(await orNull(stat(decided)))) await place(decided, written(UNDECIDED));
-    await place(join(this.path, 'feed/feed.json'), written(is));
-    // Last: what makes it a feed that can't begin again.
     await this.addRoot(root);
+    // Last: from now on it can't begin again.
+    await place(join(this.path, 'feed/feed.json'), written({ ...is, identity: feedId(root) }));
     const ignored = join(this.path, '.gitignore');
     // Validation's memory and unfinished drafts are nobody else's.
     if (!(await orNull(stat(ignored)))) await place(ignored, 'drafts/\nreports/\n');
@@ -193,25 +201,35 @@ export class FeedFolder {
   /** In order, from the first. */
   async roots(): Promise<Uint8Array[]> {
     // A folder that is no feed's says so, and not that a file is missing.
-    await this.settings();
+    const { identity } = await this.settings();
     const folder = join(this.path, 'feed/root');
     const found = (await namesIn(folder)).flatMap((name) => {
-      const [, number] = /^([1-9]\d*)\.root\.json$/.exec(name) ?? [];
+      const [, number] = ROOT.exec(name) ?? [];
       return number ? [Number(number)] : [];
     });
     found.sort((a, b) => a - b);
-    if (!found.length) throw new Wrong('This feed has no keys yet: “klang-feed init” makes them.');
+    if (!found.length)
+      throw new Wrong(
+        identity
+          ? 'feed/root is empty, and this feed has begun: get its roots back, from its history or a copy.'
+          : 'This feed has no keys yet: “klang-feed init” makes them.',
+      );
     if (found.some((number, index) => number !== index + 1))
       throw new Wrong('feed/root doesn’t hold every root from the first.');
     const roots = await Promise.all(
       found.map((number) => bytesAt(join(folder, `${number}.root.json`))),
     );
+    if (identity && feedId(roots[0] as Uint8Array) !== identity)
+      throw new Wrong('feed/root holds another feed’s roots than feed.json names.');
     if (!areRoots(roots))
       throw new Wrong('feed/root holds a root that the keys of the one before it didn’t sign.');
     return roots;
   }
-  addRoot = (root: Uint8Array): Promise<void> =>
-    place(join(this.path, `feed/root/${bodyOf(root).version}.root.json`), root);
+  async addRoot(root: Uint8Array): Promise<void> {
+    const { version } = bodyOf(root);
+    if (!isCount(version)) throw new Wrong('A root has no such version.');
+    await place(join(this.path, `feed/root/${version}.root.json`), root);
+  }
 
   /**
    * In order, from the first, as far as this feed's own keys signed them: what the next one is shown to change, and may
@@ -258,6 +276,10 @@ export class FeedFolder {
     );
   }
   async addApproval({ number, roles, policy }: Approval): Promise<void> {
+    for (const [role, bytes] of roles)
+      if (!/^(?:targets|plugins|bin-[0-9a-f]{1,4})$/.test(role) || !isCount(bodyOf(bytes).version))
+        throw new Wrong(`An approval has no ${role}.`);
+    if (!isCount(number)) throw new Wrong(`${number} is no approval’s number.`);
     const folder = join(this.path, 'feed/approvals');
     const part = join(folder, `.${randomUUID()}`);
     await mkdir(part, { recursive: true });
@@ -283,7 +305,9 @@ export class FeedFolder {
           const id = `${publisher}/${plugin}`;
           const folder = join(top, id, name);
           if (!ID.test(id) || !/^[1-9]\d{0,9}$/.test(name))
-            throw new Wrong(`publishers/${id}/${name} is no place for a package’s revision.`);
+            throw new Wrong(
+              `publishers/${id}/${name} is no place for a package: that is publishers/<publisher>/<plugin>/<revision>/.`,
+            );
           found.push({ id, revision: Number(name), folder });
         }
     return found.sort((a, b) => (a.id === b.id ? a.revision - b.revision : a.id < b.id ? -1 : 1));
@@ -309,8 +333,9 @@ export class FeedFolder {
   publisher = (name: string): Promise<Publisher | null> =>
     this.#json(`publishers/${name}/publisher.json`, publisher);
   /** A plugin's page as it lies there; null: it has none. */
-  page = (id: string): Promise<string | null> =>
-    orNull(textAt(join(this.path, 'publishers', id, 'README.md')));
+  page = (id: string): Promise<string | null> => this.text(`publishers/${id}/README.md`);
+  /** What a file for people says; null: there is none. */
+  text = (path: string): Promise<string | null> => orNull(textAt(join(this.path, path)));
   async hosted(of: Revision): Promise<Hosted['files']> {
     const path = relative(this.path, join(of.folder, 'hosted.json'));
     return (await this.#json(path, hosted))?.files ?? [];

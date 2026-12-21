@@ -41,7 +41,9 @@ A finding:
 | `accepted` | A person accepted this warning: `{ "by": plain, "why": plain, "until": day }`, or null. Only a warning can be accepted: `warns`, or a `not-run` that was found wrong and would warn once it is sure |
 
 A report or a finding MAY have further members, such as what a tool remembers for its next run. A reader ignores those
-it doesn't know. A finding that is `not-run` with `tries` above 0 was found wrong, and not yet often enough to be sure.
+it doesn't know. A finding that is `not-run` with `tries` above 0 was found wrong, and not yet often enough to be sure: a tool
+tries again what people have already, as a page may be down for a day. Where nobody can install it yet, the first answer
+counts.
 
 **What didn't run is said**: `not-run` is never a pass, and a reader of reports treats it as missing. A newer `check`
 or `outcome` word is read as `not-run` by a reader that doesn't know it.

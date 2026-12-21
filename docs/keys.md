@@ -9,7 +9,7 @@ is never losing all.
 | **approval** | What the feed offers | At every approval | Offer anything, until you replace it | A hardware key, or a file with a passphrase |
 | **online** | The day's word: still the latest, and what is taken away | Every day, by a machine | Take plugins away, and show a new Mac an older approval that hasn't ended ([below](#the-online-key-was-stolen)); never add or change one | The machine's secret store |
 
-`klang-feed init` makes all three as files in `~/.klang-feed/<identity>/`, readable by you alone, the first two under
+`klang-feed init` makes those of the three you don't name (`--root`, `--approval`, `--online`), as files in `~/.klang-feed/<identity>/`, readable by you alone, the first two under
 one passphrase. That is enough for a studio. `KLANG_FEED_KEYS` names another folder, and `--key <file>` another file for
 one command. A key file that others on the Mac can read is refused.
 
@@ -59,8 +59,8 @@ and approve, which makes every withdrawal so far part of the approval itself. A 
 that nothing can follow them, and `publish` says so: the new key ends that too. If they write into the published place
 again with the old key, `publish --repair` passes over it.
 
-**A lost root key can't be replaced.** The feed goes on until its root ends, a year at most, and then everybody has to
-add a new feed. Keep a second copy, or have several people hold one each.
+**The only root key, once lost, can't be replaced.** The feed goes on until its root ends, a year at most, and then
+everybody has to add a new feed. Keep a second copy, or have more than one ([below](#several-people)).
 
 ## Several people
 
@@ -71,5 +71,15 @@ klang-feed root next --key kim.pem      # begins it: feed/root/next.json
 klang-feed root sign --key sam.pem      # the next one signs; with enough, it counts
 ```
 
-To have several from the start, or change how many it takes, the root's keys and threshold are given to the library
-(`composeRoot` of `@klang-feed/feed/write`): the command makes roots of one key.
+To have several from the start, name them to `init`: `--root kim.pem --root sam.pem --threshold 2`. All of them sign the
+first root, so all of them are there. To change them later, name every one that is to count from then on, by its public key:
+
+```sh
+klang-feed root next --key kim.pem --root kim.pub --root lee.pub --threshold 2
+klang-feed root sign --key sam.pem
+```
+
+A new root needs as many signatures of the old keys as it took so far, and as many of the new ones as it takes from now on. So
+a lost key is replaced by the others, and the last one that is lost can't be.
+
+`klang-feed root show` says the feed's identity, and who signs what now.

@@ -7,16 +7,17 @@ import { PackageProblem } from '@klang-feed/package';
 import { ContentsProblem } from '@klang-feed/verify';
 import { add } from './add.ts';
 import { prepare, sign, sourceOf } from './approve.ts';
+import { rootChanges } from './changes.ts';
 import { decide } from './decide.ts';
 import { doubtsOf, servedWrongly } from './doubt.ts';
 import { FeedFolder, Wrong } from './folder.ts';
 import { testHost } from './host.ts';
-import { ask, askNew, keepKey, keyFile, keysFolder, publicAt, signerOf } from './keys.ts';
+import { ask, askNew, keepKey, keyFile, keysFolder, publicAt, signerAt, signerOf } from './keys.ts';
 import { look, waitingIn } from './look.ts';
 import { TO_WRITE } from './made.ts';
 import { draft } from './new.ts';
 import { policyOf } from './offer.ts';
-import { writePage, writePages, wrongInOpen } from './open.ts';
+import { keepPage, whoseIn, writePages, wrongInOpen } from './open.ts';
 import { publishTo, servedFrom } from './publish.ts';
 import { recover } from './recover.ts';
 import { firstRoot, newKey, nextRoot, type Signing, signRoot } from './roots.ts';
@@ -28,15 +29,18 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
 
   klang-feed init --name <name>           a new feed in this folder, with its keys
              [--bins <bits>] [--repository <https address>] [--no-passphrase]
+             [--root <key>]… [--threshold <n>] [--approval <public key>] [--online <public key>]   with keys of yours
   klang-feed new <publisher>/<plugin>     a draft of a package, measured from the plugin's own files
              --file <plugin file>… [--url <its maker's address for it>]… [--picture <file>]…
+             without --file: the last one again, to mend its words
   klang-feed add <package or folder>…     a package, or a new revision of one, into the feed
              [--file <plugin file>]…      the plugin's own files, for the feed to serve
-  klang-feed check                        whether everything in the feed is well made; asks nobody
-  klang-feed pages                        a page for each plugin, and the list of them, for people to browse
+  klang-feed check                        whether everything in the feed is well made; works offline
+  klang-feed pages [<id>…]                a page for each plugin, and the list of them, for people to browse
   klang-feed validate [<id>…]             asks the web too: links, files, newer releases, licences
              [--news]                     says only what is new since the last time
-  klang-feed pause <id> <revision> --from <maker|feed|package|source> --why <reason>
+             GITHUB_TOKEN=…               asks GitHub as you, which answers many more questions an hour
+  klang-feed pause <id> <revision> --why <reason> [--from <maker|feed|package|source>]
   klang-feed resume <id> <revision>
   klang-feed withdraw <id> <revision> --why <reason>      never again: the package and its files
   klang-feed approve [--key <file>]       shows what would be signed, asks, and signs
@@ -51,6 +55,8 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
   klang-feed root next [--key <file>]     the next root: once a year. Shows it, and asks, as “root sign” does
              [--new <approval|online>]    with a new key, made and kept here
              [--approval <public key>] [--online <public key>]   with a key of yours
+             [--root <public key>]… [--threshold <n>]            the root's keys from now on, all of them
+  klang-feed root show                    the feed's identity, and who signs what
   klang-feed root sign --key <file>       one more signature on a root that takes several
 
 Every command takes --feed <folder>; without it, the feed is this folder. It ends with 0 when all is well, 1 when
@@ -80,6 +86,7 @@ const { positionals, values } = parseArgs({
     ...{ approval: { type: 'string' }, online: { type: 'string' }, reports: { type: 'string' } },
     ...{ new: { type: 'string' }, news: { type: 'boolean' }, repair: { type: 'boolean' } },
     ...{ identity: { type: 'string' }, 'not-withdrawn': { type: 'string', multiple: true } },
+    ...{ root: { type: 'string', multiple: true }, threshold: { type: 'string' } },
     ...{ help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' } },
   },
 } as const);
@@ -107,36 +114,56 @@ async function init(): Promise<void> {
     ...(repository === undefined ? {} : { repository }),
   };
   await folder.mayBegin(settings);
-  const passphrase = values['no-passphrase']
-    ? undefined
-    : await askNew(
-        'A passphrase for the root and approval keys (empty: none): ',
-        '--no-passphrase',
-      );
-  const [root, approval] = [makeKey('p256'), makeKey('p256')];
-  const online = makeKey('ed25519');
-  const signer = pemSigner(root);
-  const one = (key: PublicKey) => ({ keys: [key], threshold: 1 });
+  const passphrase =
+    values['no-passphrase'] || (values.root && values.approval)
+      ? undefined
+      : await askNew(
+          'A passphrase for the root and approval keys (empty: none): ',
+          '--no-passphrase',
+        );
+  // Those that somebody has already, on hardware say, are used; the others are made here.
+  const holders = await Promise.all(
+    (values.root ?? []).map((path) => signerAt(resolve(path), 'root')),
+  );
+  const made = {
+    root: holders.length ? null : makeKey('p256'),
+    approval: values.approval ? null : makeKey('p256'),
+    online: values.online ? null : makeKey('ed25519'),
+  };
+  const signers = made.root ? [pemSigner(made.root)] : holders;
+  const publicOf = async (pem: string | null, path?: string): Promise<PublicKey> =>
+    pem ? pemSigner(pem).public : publicAt(resolve(path as string));
   const first = await firstRoot({
-    ...{ name, signers: [signer], at: Date.now() },
+    ...{ name, signers, at: Date.now() },
     keepers: {
-      ...{ root: one(signer.public), approval: one(pemSigner(approval).public) },
-      online: pemSigner(online).public,
+      root: { keys: signers.map((each) => each.public), threshold: thresholdOf(signers.length) },
+      approval: { keys: [await publicOf(made.approval, values.approval)], threshold: 1 },
+      online: await publicOf(made.online, values.online),
     },
   });
   const feed = feedId(first);
-  const locked = (pem: string) => (passphrase === undefined ? pem : lockKey(pem, passphrase));
-  await keepKey(keyFile(feed, 'root'), locked(root));
-  await keepKey(keyFile(feed, 'approval'), locked(approval));
-  // It signs every day with nobody there, so a passphrase would lie beside it.
-  await keepKey(keyFile(feed, 'online'), online);
+  for (const role of ['root', 'approval', 'online'] as const) {
+    const pem = made[role];
+    if (!pem) continue;
+    // The online one signs every day with nobody there, so a passphrase would lie beside it.
+    const open = role === 'online' || passphrase === undefined;
+    await keepKey(keyFile(feed, role), open ? pem : lockKey(pem, passphrase));
+  }
   // Last: a feed whose keys were never kept would be dead from its first day.
   await folder.begin(settings, first);
   say(`${name} is a feed, in ${folder.path}.`);
   say(`Its identity: ${feed}`);
-  say(
-    `Its keys: ${keysFolder(feed)}. Copy them somewhere safe: without them nobody can change it.`,
-  );
+  if (Object.values(made).some((pem) => pem))
+    say(
+      `Its keys: ${keysFolder(feed)}. Copy them somewhere safe: without them nobody can change it.`,
+    );
+}
+/** How many of a root's keys it takes. */
+function thresholdOf(keys: number): number {
+  const threshold = Number(values.threshold ?? 1);
+  if (!Number.isInteger(threshold) || threshold < 1 || threshold > keys)
+    throw new Wrong(`--threshold is how many of the ${many(keys, 'root key')} it takes to sign.`);
+  return threshold;
 }
 
 /** What stops, or only warns, of every package's form. */
@@ -178,33 +205,30 @@ async function approve(): Promise<void> {
   if (!lines.length) say('Nothing changed. Approving again renews it for six months.');
   else say('What each package says of itself, and what you decided:');
   for (const line of lines) say(line);
-  const open = await wrongInOpen(folder);
-  if (open.length) throw new Wrong(['Not approved:', ...open].map(plain).join('\n'));
-  if (changed.length) {
-    const names = changed.map(({ id, revision }) => `${id} ${revision}`).join(', ');
-    if (!values.unchecked) say(`Validating ${names} …`);
-    const { doubts, accepted } = await doubtsOf({
-      ...{ folder, changed, offered: await offered(), reports },
-      web: values.unchecked ? null : createWeb(),
-      ...{ now: new Date(), token: process.env.GITHUB_TOKEN },
-    });
-    for (const each of accepted) say(`  ${each}`);
-    if (doubts.length)
-      throw new Wrong(
-        [
-          'Not approved:',
-          ...doubts,
-          'Mend it, or accept a warning in feed/decisions.json.',
-          ...(values.unchecked
-            ? []
-            : ['Where the web can’t be asked now, --unchecked leaves it out.']),
-        ]
-          .map(plain)
-          .join('\n'),
-      );
-    if (values.unchecked)
-      say('Nobody asked the web whether its links, files and licences are right.');
-  }
+  for (const line of await whoseIn(folder, changed)) say(line);
+  const names = changed.map(({ id, revision }) => `${id} ${revision}`).join(', ');
+  if (names && !values.unchecked) say(`Validating ${names} …`);
+  const { doubts, accepted } = await doubtsOf({
+    ...{ folder, changed, offered: await offered(), reports },
+    web: values.unchecked ? null : createWeb(),
+    ...{ now: new Date(), token: process.env.GITHUB_TOKEN },
+  });
+  for (const each of accepted) say(`  ${each}`);
+  if (doubts.length)
+    throw new Wrong(
+      [
+        'Not approved:',
+        ...doubts,
+        'Mend it, or accept a warning in feed/decisions.json.',
+        ...(values.unchecked
+          ? []
+          : ['Where the web can’t be asked now, --unchecked leaves it out.']),
+      ]
+        .map(plain)
+        .join('\n'),
+    );
+  if (names && values.unchecked)
+    say('Nobody asked the web whether its links, files and licences are right.');
   if (!(await agreed('Approve this?'))) {
     say('Nothing was signed.');
     return;
@@ -274,7 +298,9 @@ async function run(): Promise<number> {
       });
       say(`A draft of ${made.manifest.id}, revision ${made.manifest.revision}: ${made.folder}`);
       for (const each of made.notes) say(`  ${each}`);
-      say(`Write what says “${TO_WRITE}” in its manifest.json. Then:`);
+      if (JSON.stringify(made.manifest).includes(TO_WRITE))
+        say(`Write what says “${TO_WRITE}” in its manifest.json. Then:`);
+      else say('Go through its manifest.json. Then:');
       const own = files.filter((_, index) => !urls[index]).map((path) => ` --file ${path}`);
       say(`  klang-feed add ${made.folder}${own.join('')}`);
       return RIGHT;
@@ -283,19 +309,23 @@ async function run(): Promise<number> {
       if (!rest.length) needs(undefined, 'which package');
       for (const from of rest) {
         const added = await add(folder, resolve(from), { files: values.file ?? [] });
-        if ((await folder.settings()).open) await writePage(folder, added.id);
-        const its = (await folder.revisions()).filter(({ id }) => id === added.id).length;
-        say(
-          `${added.id}, revision ${added.revision}, is in the feed’s folder${its === 1 ? ', and new to it' : ''}.`,
-        );
+        await keepPage(folder, added);
+        const how = {
+          new: ', and new to it',
+          next: '',
+          replaced: ', in place of the one that was there',
+        };
+        say(`${added.id}, revision ${added.revision}, is in the feed’s folder${how[added.how]}.`);
       }
       return RIGHT;
     }
-    case 'pages':
+    case 'pages': {
+      const written = await writePages(folder, rest);
       say(
-        `${many(await writePages(folder), 'plugin')} have their pages, and publishers/README.md lists them.`,
+        `Written: ${many(written, 'page')}${rest.length ? '' : ', and the list of them, publishers/README.md'}.`,
       );
       return RIGHT;
+    }
     case 'check':
       return check();
     case 'validate': {
@@ -343,6 +373,10 @@ async function run(): Promise<number> {
       const last = (await folder.approvals()).at(-1);
       for (const each of await waitingIn(folder, last ? policyOf(last).packages : {}))
         say(`waits for an approval: ${each}`);
+      for (const { id, revision, reason } of out.carried)
+        say(
+          `! ${id} ${revision} stays paused, as somebody published (${reason}), and this folder doesn’t say so yet. Bring it up to date; or “klang-feed resume ${id} ${revision}” ends it.`,
+        );
       say('Publish again every day: what a Mac may install from is never older than a week.');
       return RIGHT;
     }
@@ -361,6 +395,7 @@ async function run(): Promise<number> {
       say(
         what.length ? `Brought back: ${what.join(', ')}.` : 'It lacked no approval and no package.',
       );
+      for (const each of [...got.notes, ...(await wrongInOpen(folder))]) say(`! ${each}`);
       say('What was decided and not published is in no place but the copy that was lost.');
       return RIGHT;
     }
@@ -369,7 +404,14 @@ async function run(): Promise<number> {
         rooted(await signRoot(folder, await signerOf(await id(), 'root', values.key), confirm));
         return RIGHT;
       }
-      if (rest[0] !== 'next') needs(undefined, '“root next” or “root sign”');
+      if (rest[0] === 'show') {
+        say(`The feed’s identity: ${await id()}`);
+        const roots = await folder.roots();
+        say(`Root ${roots.length} counts now. It says:`);
+        for (const line of rootChanges(null, roots.at(-1) as Uint8Array)) say(line);
+        return RIGHT;
+      }
+      if (rest[0] !== 'next') needs(undefined, '“root next”, “root sign” or “root show”');
       const { new: role } = values;
       if (role !== undefined) {
         if (role !== 'approval' && role !== 'online')
@@ -391,8 +433,10 @@ async function run(): Promise<number> {
         return RIGHT;
       }
       const named = async (path?: string) => (path ? publicAt(resolve(path)) : undefined);
+      const keys = await Promise.all((values.root ?? []).map((path) => publicAt(resolve(path))));
       rooted(
         await nextRoot(folder, {
+          ...(keys.length ? { root: { keys, threshold: thresholdOf(keys.length) } } : {}),
           ...{ approval: await named(values.approval), online: await named(values.online) },
           ...{ signer: await signerOf(await id(), 'root', values.key), at: Date.now(), confirm },
         }),

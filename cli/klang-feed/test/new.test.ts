@@ -54,7 +54,7 @@ test('a plugin’s file becomes a draft, and what a person writes into it a pack
 
   await assert.rejects(
     add(folder, one.folder, { files: [zip] }),
-    /TO WRITE still, in product\.maker, product\.tagline/,
+    /TO WRITE still, in product\.maker, product\.tagline.*product\.categories/,
   );
   assert.deepStrictEqual(await folder.revisions(), []);
   const path = join(one.folder, 'manifest.json');
@@ -64,13 +64,12 @@ test('a plugin’s file becomes a draft, and what a person writes into it a pack
       .replaceAll('TO WRITE: ', '')
       .replace('its licence, as SPDX names it, or LicenseRef- and a name', 'MIT'),
   );
-  await assert.rejects(make(), /a draft at/);
-  await add(folder, one.folder, { files: [zip] });
+  await assert.rejects(make(), /a draft at .* not added/);
+  assert.strictEqual((await add(folder, one.folder, { files: [zip] })).how, 'new');
   assert.strictEqual((await folder.revisions()).length, 1);
 
   // The next release keeps its words, and names by what never changes.
   const said = JSON.parse(readFileSync(path, 'utf8')) as KlangPackage;
-  execFileSync('/bin/rm', ['-r', join(folder.path, 'drafts')]);
   const two = await make({
     pictures: [],
     files: [{ path: zip, url: 'https://github.com/a/b/releases/download/v2/f.zip' }],
@@ -78,12 +77,20 @@ test('a plugin’s file becomes a draft, and what a person writes into it a pack
   assert.strictEqual(two.manifest.revision, 2);
   assert.deepStrictEqual(two.manifest.product, said.product);
   assert.deepStrictEqual(two.manifest.media, said.media);
-  assert.deepStrictEqual(readdirSync(join(two.folder, 'media')), ['1.webp']);
-  await add(folder, two.folder);
+  assert.deepStrictEqual(readdirSync(join(two.folder, 'media')), ['window.webp']);
+  assert.strictEqual(two.manifest.release?.tag, 'v2');
+  // The same version still came out when it did.
+  assert.strictEqual(two.manifest.release?.publishedAt, '2027-01-10');
+  assert.strictEqual((await add(folder, two.folder)).how, 'next');
+  assert.strictEqual((await add(folder, two.folder)).how, 'replaced');
   assert.deepStrictEqual(
     (await folder.revisions()).map(({ revision }) => revision),
     [1, 2],
   );
+  // Without a file: the last one, for its words to be mended.
+  const three = await make({ files: [], pictures: [] });
+  assert.deepStrictEqual({ ...three.manifest, revision: 2 }, two.manifest);
+  assert.strictEqual(three.manifest.revision, 3);
 });
 
 test('files that are no plugin say so', async () => {
@@ -101,6 +108,13 @@ test('files that are no plugin say so', async () => {
     });
   await assert.rejects(make(join(studio.top, 'nothing.zip')), /There is no file/);
   await assert.rejects(make(import.meta.filename), /is no \.zip/);
+  const from = (url: string, pictures: string[] = []) =>
+    draft(studio.folder, {
+      ...{ id: 'klang/gate', files: [{ path: studio.zip('code'), url }], pictures, host },
+      now: new Date(START),
+    });
+  await assert.rejects(from('https://github.com/a/b/releases/tag/v1'), /not a file’s own address/);
+  await assert.rejects(from('https://acme.example/gate.zip'), /not a file’s own address/);
   // A bundle whose program is a word.
   await assert.rejects(make(studio.zip('code')), /no plug-in for a Mac of today/);
 });

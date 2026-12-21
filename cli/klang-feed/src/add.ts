@@ -23,7 +23,8 @@ export interface AddOptions {
 }
 type Pictures = readonly { readonly name: string; readonly bytes: Uint8Array }[];
 
-export async function add(folder: FeedFolder, from: string, o: AddOptions = {}): Promise<Revision> {
+export type Added = Revision & { readonly how: 'new' | 'next' | 'replaced' };
+export async function add(folder: FeedFolder, from: string, o: AddOptions = {}): Promise<Added> {
   await folder.settings();
   const work = await mkdtemp(join(tmpdir(), 'klang-feed-add-'));
   try {
@@ -49,7 +50,13 @@ export async function add(folder: FeedFolder, from: string, o: AddOptions = {}):
       files.push([path, digest, file.archive]);
       hosted.push({ sha256: digest, from: null });
     }
-    return await folder.addRevision(id, revision, {
+    const its = (await folder.revisions()).filter((each) => each.id === id);
+    const how = its.some((each) => each.revision === revision)
+      ? 'replaced'
+      : its.length
+        ? 'next'
+        : 'new';
+    const added = await folder.addRevision(id, revision, {
       ...{ manifest, pictures, hosted },
       // Nothing half right stays: whoever adds it mends it where it came from.
       right: async (of) => {
@@ -57,6 +64,7 @@ export async function add(folder: FeedFolder, from: string, o: AddOptions = {}):
         for (const each of files) await folder.addFile(...each);
       },
     });
+    return { ...added, how };
   } finally {
     await rm(work, { recursive: true, force: true });
   }

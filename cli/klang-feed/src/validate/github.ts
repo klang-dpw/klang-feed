@@ -49,7 +49,12 @@ export function createGitHub(web: Web, token?: string | undefined) {
     return turn;
   };
   async function question<T>(path: string): Promise<T | null> {
-    if (full) throw new NotNow('GitHub answers no more questions this hour');
+    if (full)
+      throw new NotNow(
+        token
+          ? 'GitHub answers no more questions this hour'
+          : 'GitHub answers no more questions this hour to who isn’t signed in (GITHUB_TOKEN)',
+      );
     let answer: Answer;
     try {
       answer = await web.ask(`${API}${path}`, {

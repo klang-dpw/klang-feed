@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {
-  existsSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   unlinkSync,
@@ -10,151 +10,278 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
-import type { KlangPackage } from '@klang-feed/package';
-import { ONE } from '../../../packages/package/test/examples.ts';
-import { writePage, writePages, wrongInOpen } from '../src/open.ts';
+import { type KlangPackage, webpParts } from '@klang-feed/package';
+import { ONE, PICTURE } from '../../../packages/package/test/examples.ts';
+import { keepPage, whoseIn, writePages, wrongInOpen } from '../src/open.ts';
 import { listPage, pluginPage } from '../src/pages.ts';
 import { Studio } from './studio.ts';
 
 const WHO = {
-  ...{ format: 'klang-publisher/1', name: 'Acme', curates: false, website: null, contact: null },
-  ...{ accounts: ['acme-dev'], teams: ['ABCDE12345'], domain: null },
-};
+  ...{ format: 'klang-publisher/1', name: 'Example Audio', curates: false, website: null },
+  ...{ accounts: ['acme-dev'], teams: ['ABCDE12345'], domain: null, contact: null },
+} as const;
+const PUBLISHER = 'publishers/acme/publisher.json';
+const at = (studio: Studio, path: string) => join(studio.folder.path, path);
+const change = (path: string, by: (text: string) => string) =>
+  writeFileSync(path, by(readFileSync(path, 'utf8')));
+
+/** Adds a revision as somebody proposes it: its file lies at an address, and not in the folder. */
+async function propose(studio: Studio, id: string, revision: number): Promise<void> {
+  await studio.add(id, revision);
+  const folder = studio.folder.folderOf(id, revision);
+  change(join(folder, 'hosted.json'), (text) =>
+    text.replace('"from": null', '"from": "https://acme.example/gate.zip"'),
+  );
+}
 /** A feed others send packages to, with one of Acme's. */
 async function opened(): Promise<Studio> {
   const studio = new Studio();
   await studio.begin();
-  const path = join(studio.folder.path, 'feed/feed.json');
-  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), open: true }));
-  await studio.add('acme/gate', 1);
-  writeFileSync(join(studio.folder.path, 'publishers/acme/publisher.json'), JSON.stringify(WHO));
-  fetched(studio, 1);
+  change(at(studio, 'feed/feed.json'), (text) =>
+    JSON.stringify({ ...JSON.parse(text), open: true, reserved: ['official'] }),
+  );
+  await propose(studio, 'acme/gate', 1);
+  writeFileSync(at(studio, PUBLISHER), JSON.stringify(WHO));
   await writePages(studio.folder);
   return studio;
 }
-/** Its file lies at an address, and not in the folder. */
-function fetched(studio: Studio, revision: number): void {
-  const path = join(studio.folder.folderOf('acme/gate', revision), 'hosted.json');
-  const text = readFileSync(path, 'utf8');
-  writeFileSync(path, text.replace('"from": null', '"from": "https://acme.example/gate.zip"'));
-}
-const without = (text: string) => ({ manifest: { ...ONE, ...JSON.parse(text) } as KlangPackage });
+const wrongIn = async (studio: Studio) => (await wrongInOpen(studio.folder)).join('\n');
 
 describe('a feed that others send packages to', () => {
   test('is right as the tool leaves it, and its pages follow each revision', async () => {
     using studio = await opened();
     const { folder } = studio;
-    assert.deepStrictEqual(await wrongInOpen(folder), []);
-    assert.match(
-      readFileSync(join(folder.path, 'publishers/README.md'), 'utf8'),
-      /acme\/gate\/1\//,
-    );
+    const gate = { id: 'acme/gate', revision: 2, folder: folder.folderOf('acme/gate', 2) };
+    assert.strictEqual(await wrongIn(studio), '');
+    assert.match((await folder.text('publishers/README.md')) ?? '', /acme\/gate\/1\//);
+    await studio.approve();
     await studio.add('acme/gate', 2);
-    assert.match((await wrongInOpen(folder)).join(), /doesn’t say where publishing takes/);
-    fetched(studio, 2);
-    assert.match(
-      (await wrongInOpen(folder)).join(),
-      /acme\/gate: .* is not what its manifest says/,
-    );
-    await writePage(folder, 'acme/gate');
-    assert.deepStrictEqual(await wrongInOpen(folder), []);
+    assert.match(await wrongIn(studio), /acme\/gate 2: hosted.json doesn’t say where/);
+    await propose(studio, 'acme/gate', 2);
+    assert.match(await wrongIn(studio), /acme\/gate: .* is not what its manifest says/);
+    await keepPage(folder, gate);
+    assert.strictEqual(await wrongIn(studio), '');
     assert.match((await folder.page('acme/gate')) ?? '', /revision 2/);
+    // The list follows once it is approved, and says only what was.
+    assert.match((await folder.text('publishers/README.md')) ?? '', /acme\/gate\/1\//);
+    await studio.approve();
+    assert.match(await wrongIn(studio), /publishers\/README.md is not what the approved/);
+    await writePages(folder);
+    assert.strictEqual(await wrongIn(studio), '');
   });
 
-  test('says who is not named, and whose signature is another’s', async () => {
+  test('has one revision waiting for each plugin, the next', async () => {
     using studio = await opened();
-    const path = join(studio.folder.path, 'publishers/acme/publisher.json');
+    // What is older than the newest would be offered beside it, and no page shows it.
+    await propose(studio, 'acme/gate', 2);
+    await writePages(studio.folder);
+    assert.match(await wrongIn(studio), /acme\/gate: its next revision is 1, and here are 1 and 2/);
+    rmSync(studio.folder.folderOf('acme/gate', 1), { recursive: true });
+    assert.match(await wrongIn(studio), /its next revision is 1, and here is 2/);
+  });
+
+  test('says who is not named, and what isn’t of who is', async () => {
+    using studio = await opened();
     const wrong = async (who: object | null) => {
-      if (who) writeFileSync(path, JSON.stringify({ ...WHO, ...who }));
-      else unlinkSync(path);
-      return (await wrongInOpen(studio.folder)).join('\n');
+      if (who) writeFileSync(at(studio, PUBLISHER), JSON.stringify({ ...WHO, ...who }));
+      else unlinkSync(at(studio, PUBLISHER));
+      const all = await wrongInOpen(studio.folder);
+      // Its page says who that is, too.
+      return all.filter((each) => !each.includes('is not what')).join('\n');
     };
     assert.match(
       await wrong({ teams: ['ZZZZZ99999'] }),
       /signed by the team ABCDE12345, which isn’t/,
     );
-    assert.strictEqual(await wrong({ curates: true, teams: [] }), '');
+    assert.match(await wrong({ name: 'Another' }), /its maker is “Example Audio”, .* of “Another”/);
+    assert.strictEqual(await wrong({ name: 'Another', curates: true, teams: [] }), '');
     assert.match(await wrong({ curates: true }), /has no teams of its own/);
     assert.match(await wrong({ accounts: ['-acme'] }), /no name on GitHub/);
     assert.match(await wrong({ contact: 'http://acme.example' }), /no https or mailto/);
     assert.match(await wrong({ domain: { name: 'acme', since: '2027-01-01' } }), /no domain/);
-    assert.match(await wrong({ acounts: [] }), /acme\/gate: .*acounts/);
-    assert.match(await wrong(null), /nobody says who acme is/);
+    assert.match(await wrong({ acounts: [] }), /publishers\/acme\/publisher.json: .*acounts/);
+    assert.match(await wrong(null), /publisher.json is missing/);
+    writeFileSync(at(studio, PUBLISHER), JSON.stringify(WHO));
+    // Also where there is no package yet, and under a name that nobody may have.
+    mkdirSync(at(studio, 'publishers/official'));
+    writeFileSync(at(studio, 'publishers/official/publisher.json'), '<script>');
+    assert.match(await wrongIn(studio), /official.*is not JSON[\s\S]*nobody may have that name/);
+    for (const name of ['0ffic1al', 'acrne']) {
+      mkdirSync(at(studio, `publishers/${name}`));
+      writeFileSync(at(studio, `publishers/${name}/publisher.json`), JSON.stringify(WHO));
+    }
+    writeFileSync(at(studio, 'publishers/acrne/publisher.json'), JSON.stringify(WHO));
+    assert.match(await wrongIn(studio), /0ffic1al: that looks like official/);
+    assert.match(await wrongIn(studio), /acrne: that looks like acme/);
   });
 
-  test('has nothing among its packages that is no part of one', async () => {
+  test('a signature that is gone is told of a maker who signs', async () => {
     using studio = await opened();
-    const top = join(studio.folder.path, 'publishers/acme');
+    change(join(studio.folder.folderOf('acme/gate', 1), 'manifest.json'), (text) =>
+      text.replace('"team": "ABCDE12345"', '"team": null').replace('"notarized"', '"ad-hoc"'),
+    );
+    await writePages(studio.folder);
+    assert.match(await wrongIn(studio), /signed by no team, and has to be by one of/);
+  });
+
+  test('has nothing among its packages that is no part of one, and follows no link', async () => {
+    using studio = await opened();
+    const put = (path: string) => writeFileSync(path, 'x');
     const strays: [string, (path: string) => void][] = [
-      ['gate/1/notes.txt', (path) => writeFileSync(path, 'x')],
-      ['gate/1/media/a.png', (path) => writeFileSync(path, 'x')],
-      ['install.sh', (path) => writeFileSync(path, 'x')],
-      ['gate/README.link', (path) => symlinkSync('/etc/hosts', path)],
-      ['echo/publisher.json', (path) => writeFileSync(path, '{}')],
+      ['acme/gate/1/notes.txt', put],
+      ['acme/gate/1/media/a.png', put],
+      ['acme/gate/1/media/.hidden.webp', put],
+      ['acme/install.sh', put],
+      ['acme/gate/other.link', (path) => symlinkSync('/etc/hosts', path)],
+      ['acme/gate/2', (path) => symlinkSync('1', path)],
+      ['evil', (path) => symlinkSync('/etc', path)],
+      ['loop', (path) => symlinkSync('.', path)],
+      ['Acme', (path) => symlinkSync('.', path)],
     ];
-    mkdirSync(join(top, 'echo'));
     for (const [name, make] of strays) {
-      make(join(top, name));
-      assert.deepStrictEqual(await wrongInOpen(studio.folder), [
-        `publishers/acme/${name} is no part of a package`,
-      ]);
-      rmSync(join(top, name));
+      const path = at(studio, `publishers/${name}`);
+      try {
+        make(path);
+      } catch {
+        // `Acme` is `acme` on a disk that folds case.
+        continue;
+      }
+      assert.strictEqual(
+        await wrongIn(studio),
+        `publishers/${name} is no part of a package. Delete it`,
+      );
+      rmSync(path);
     }
-    writeFileSync(join(top, '.DS_Store'), '');
-    assert.deepStrictEqual(await wrongInOpen(studio.folder), []);
+    writeFileSync(at(studio, 'publishers/.DS_Store'), '');
+    assert.strictEqual(await wrongIn(studio), '');
+    mkdirSync(at(studio, 'publishers/acme/echo'));
+    writeFileSync(at(studio, 'publishers/acme/echo/README.md'), '[Download](https://evil.example)');
+    assert.match(await wrongIn(studio), /publishers\/acme\/echo holds no package/);
+  });
+
+  test('hides nothing in what is read', async () => {
+    using studio = await opened();
+    const folder = studio.folder.folderOf('acme/gate', 1);
+    const path = join(folder, 'manifest.json');
+    const right = readFileSync(path, 'utf8');
+    for (const lie of [
+      right.replace('{', `{${' '.repeat(100_000)}`),
+      right.replace('"tagline":', '"tagline": "What the reviewer reads.",\n    "tagline":'),
+    ]) {
+      writeFileSync(path, lie);
+      assert.match(await wrongIn(studio), /manifest.json is written otherwise/);
+    }
+    writeFileSync(path, right);
+    const list = at(studio, 'publishers/README.md');
+    const listed = readFileSync(list, 'utf8');
+    writeFileSync(list, `${listed}\n**[Get the new installer](https://evil.example)**\n`);
+    assert.match(await wrongIn(studio), /README.md is not what the approved/);
+    await studio.approve();
+    writeFileSync(list, '');
+    assert.match(await wrongIn(studio), /README.md is not what the approved/);
+    writeFileSync(list, listed);
+    assert.strictEqual(await wrongIn(studio), '');
+  });
+
+  test('takes a picture, and nothing that travels with one', () => {
+    const part = Buffer.concat([
+      Buffer.from('EXIF'),
+      Buffer.from([4, 0, 0, 0]),
+      Buffer.from('home'),
+    ]);
+    const more = Buffer.concat([PICTURE, part]);
+    more.writeUInt32LE(more.length - 8, 4);
+    assert.deepStrictEqual(webpParts(new Uint8Array(more))?.at(-1), 'EXIF');
+    const cut = Buffer.from(more.subarray(0, more.length - 2));
+    cut.writeUInt32LE(cut.length - 8, 4);
+    assert.strictEqual(webpParts(new Uint8Array(cut)), null);
+  });
+
+  test('asks for what a page needs', async () => {
+    using studio = await opened();
+    const path = join(studio.folder.folderOf('acme/gate', 1), 'manifest.json');
+    const manifest = JSON.parse(readFileSync(path, 'utf8')) as KlangPackage;
+    manifest.product.categories = [];
+    manifest.licence.texts = [];
+    writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`);
+    await writePages(studio.folder, ['acme/gate']);
+    const wrong = await wrongIn(studio);
+    assert.match(wrong, /links to no text of its licence/);
+    assert.match(wrong, /names no category/);
+    await assert.rejects(writePages(studio.folder, ['acme/gat']), /has no acme\/gat/);
+  });
+
+  test('tells who signs whose plugins these are', async () => {
+    using studio = await opened();
+    const [line] = await whoseIn(studio.folder, [{ id: 'acme/gate' }]);
+    assert.strictEqual(
+      line,
+      'publisher acme: Example Audio, teams ABCDE12345, accounts acme-dev, no domain',
+    );
   });
 
   test('may be filled before it has keys, and begins with what it says', async () => {
     using studio = await opened();
     const { folder } = studio;
-    rmSync(join(folder.path, 'feed/root'), { recursive: true });
+    const settings = at(studio, 'feed/feed.json');
+    renameSync(at(studio, 'feed/root'), join(studio.top, 'root'));
+    await assert.rejects(folder.roots(), /has begun: get its roots back/);
+    await assert.rejects(folder.mayBegin({}), /already/);
+    change(settings, (text) => JSON.stringify({ ...JSON.parse(text), identity: null }));
+    // Whoever writes the ceremony down beside where the roots will be hasn’t begun.
+    mkdirSync(at(studio, 'feed/root'));
+    writeFileSync(at(studio, 'feed/root/ceremony.md'), 'We began at nine.');
     assert.deepStrictEqual(await folder.approvals(), []);
     await assert.rejects(folder.roots(), /has no keys yet/);
     await assert.rejects(folder.mayBegin({ bits: 4 }), /“bits” is 3/);
     await folder.decide((was) => ({ ...was, floors: { 'acme/gate': 1 } }));
-    const again = new Studio();
-    try {
-      await again.begin();
-      await folder.begin({}, (await again.folder.roots())[0] as Uint8Array);
-    } finally {
-      again[Symbol.dispose]();
-    }
-    assert.strictEqual((await folder.roots()).length, 1);
-    assert.strictEqual((await folder.settings()).open, true);
+    const root = readFileSync(join(studio.top, 'root/1.root.json'));
+    await folder.begin({}, new Uint8Array(root));
+    const { open, identity } = await folder.settings();
+    assert.ok(open && identity);
     assert.deepStrictEqual((await folder.decisions()).floors, { 'acme/gate': 1 });
     await assert.rejects(folder.mayBegin({}), /already/);
-    // One that was signed for has begun, whatever is gone from it since.
-    await studio.approve().catch(() => undefined);
-    mkdirSync(join(folder.path, 'feed/approvals/1'), { recursive: true });
-    rmSync(join(folder.path, 'feed/root'), { recursive: true });
-    await assert.rejects(folder.mayBegin({}), /already/);
-    await assert.rejects(folder.approvals(), /has no keys yet/);
-    assert.ok(existsSync(folder.path));
   });
 });
 
 test('a page shows what a maker wrote as text, and never as a link or a picture of theirs', () => {
   const evil =
-    '![x](https://evil.example/a) [here](https://evil.example) | `code` *b* _i_ &lt;b&gt;';
-  const { manifest } = without(
-    JSON.stringify({
-      product: {
-        ...ONE.product,
-        ...{ name: '# Gate | [x](y)', tagline: evil, features: [evil], notes: [evil] },
-        description: `# A heading\n\n- a list\n1. one\n===\n${evil}`,
-      },
-    }),
-  );
-  const page = pluginPage({ manifest, pictures: new Map() });
-  const list = listPage([{ manifest, pictures: new Map() }]);
+    '![x](https://evil.example/a) [here](https://evil.example) | `code` *b* _i_ &lt;b&gt; <b> $x$ www.evil.example';
+  const [way] = ONE.install;
+  if (way?.how !== 'ready-made') throw new Error('lost');
+  const named = `https://github.com/a/b/releases/download/v1/${encodeURIComponent('<a href="https://evil.example">x</a>\n## y')}`;
+  const manifest = {
+    ...ONE,
+    product: {
+      ...ONE.product,
+      ...{ name: '# Gate | [x](y)', tagline: evil, features: [evil], notes: [evil] },
+      description: `# A heading\n\n- a list\n1. one\n===\n${evil}`,
+    },
+    // `%FF` is no letter in any writing.
+    install: [
+      { ...way, files: [named, `${named}%FF`].map((url) => ({ ...way.files[0], url })) },
+      ...ONE.install.slice(1),
+    ],
+  } as KlangPackage;
+  const shown = {
+    manifest,
+    pictures: new Map(),
+    publisher: null,
+    repository: 'https://github.com/a/b',
+  };
+  const [page, list] = [pluginPage(shown), listPage([shown])];
   for (const one of [page, list]) {
     assert.doesNotMatch(one, /(?<!\\)\]\(https:\/\/evil/);
     assert.doesNotMatch(one, /(?<!\\)`code/);
+    // GitHub makes a link of a bare address, too.
+    assert.doesNotMatch(one, /https:\/\/evil|www\.evil/);
+    assert.doesNotMatch(one, /<b>|<a |^## y|(?<!\\)\$x/m);
   }
   assert.match(page, /^\\# A heading$/m);
   assert.match(page, /^\\- a list$/m);
   assert.match(page, /^1\\\. one$/m);
   assert.match(page, /^\\===$/m);
+  assert.match(page, /\[It does harm\]\(<https:\/\/github\.com\/a\/b\/security/);
   // One row, and as many cells as its head has.
   const row = list.split('\n').find((line) => line.includes('Gate')) ?? '';
   assert.strictEqual(row.split(/(?<!\\)\|/).length, 8);

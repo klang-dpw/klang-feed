@@ -197,6 +197,8 @@ async function checkout(folder: FeedFolder, commit: string) {
     return { folder: new FeedFolder(join(at, below)), close };
   } catch (error) {
     await close();
-    throw new Wrong(`Commit ${commit} can’t be read here: ${(error as Error).message}`);
+    throw new Wrong(
+      `Commit ${commit}, which the approval was made from, can’t be read here: ${(error as Error).message.trim().split('\n').at(-1)}. Fetch the whole history (“git fetch --unshallow”). If it is lost, approve again.`,
+    );
   }
 }
