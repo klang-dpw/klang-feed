@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import { before, test } from 'node:test';
+import { type Played, TestHost } from '../src/host.ts';
+
+const root = join(import.meta.dirname, '../../../host');
+const fixture = join(root, 'build/Fixture.clap');
+const host = new TestHost(join(root, 'build/klang-test-host'), 20_000);
+before(() => void execFileSync('/usr/bin/make', ['-s', '-C', root], { stdio: 'pipe' }));
+
+const play = (which: string, by = host) => by.play(fixture, `org.example.${which}`);
+const said = async (which: string): Promise<Played> => {
+  const trial = await play(which);
+  if (trial.how !== 'answered') throw new Error(`${trial.how}: ${trial.why}`);
+  return trial.said;
+};
+
+test('a plug-in is described by its native IDs', async () => {
+  const trial = await host.describe(fixture);
+  assert.ok(trial.how === 'answered');
+  assert.strictEqual(trial.said.format, 'CLAP');
+  assert.deepStrictEqual(trial.said.components[0], {
+    ...{ nativeId: 'org.example.right', name: 'Example right', maker: 'Acme' },
+    ...{ version: '1.2.3', kind: 'effect' },
+  });
+});
+
+test('Audio Units of macOS itself, where they lie', async () => {
+  const trial = await host.describe('/System/Library/Components/CoreAudio.component');
+  assert.ok(trial.how === 'answered');
+  const low = trial.said.components.find(
+    ({ nativeId }) => nativeId === '61756678:6c706173:6170706c',
+  );
+  assert.deepStrictEqual([low?.name, low?.maker, low?.kind], ['AULowpass', 'Apple', 'effect']);
+});
+
+test('one that is right plays what it is given, and keeps its settings', async () => {
+  const right = await said('right');
+  assert.deepStrictEqual([right.inputs, right.outputs, right.delay], [2, 2, 0]);
+  assert.ok(Math.abs(right.sound.peak - 20 * Math.log10(0.25)) < 0.01, String(right.sound.peak));
+  // Twice as loud with its one control at its end.
+  assert.ok(Math.abs(right.moved.peak - 20 * Math.log10(0.5)) < 0.1, String(right.moved.peak));
+  assert.deepStrictEqual([right.sound.broken, right.moved.broken, right.again], [0, 0, -400]);
+  assert.deepStrictEqual(right.state, { bytes: 8, opens: true, same: true, lost: [] });
+});
+
+test('what goes wrong is told apart, and takes nothing with it', async () => {
+  const forgets = await said('forgets');
+  assert.deepStrictEqual(forgets.state, { bytes: 8, opens: true, same: false, lost: ['7'] });
+  assert.strictEqual((await said('refuses')).state.opens, false);
+  assert.ok((await said('broken')).sound.broken > 0);
+  assert.deepStrictEqual(await play('crashes'), { how: 'crashed', why: 'SIGABRT' });
+  assert.deepStrictEqual(await play('hangs', new TestHost(host.program, 1500)), {
+    ...{ how: 'hung', why: 'no answer in 1.5 s' },
+  });
+  assert.strictEqual((await play('nobody')).how, 'refused');
+  assert.strictEqual(
+    (await host.describe('/System/Library/CoreServices/Finder.app')).how,
+    'refused',
+  );
+});

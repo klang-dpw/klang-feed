@@ -1,0 +1,90 @@
+/**
+ * Trying a plug-in in the test host (host/): one process for each, so what it does to itself is an answer. The host
+ * says what it saw; what that means for a feed is for whoever asks.
+ */
+import { execFile } from 'node:child_process';
+
+export interface Described {
+  readonly format: 'AU' | 'VST3' | 'CLAP';
+  readonly components: readonly {
+    readonly nativeId: string;
+    readonly name: string;
+    readonly maker: string;
+    readonly version: string;
+    readonly kind: 'effect' | 'instrument' | 'midi' | null;
+  }[];
+}
+/** Levels are in dB of full scale; −400 is silence, or no difference. */
+export interface Played {
+  readonly inputs: number;
+  readonly outputs: number;
+  /** What it says it holds the sound back by, in samples at 48 kHz. */
+  readonly delay: number;
+  readonly controls: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly least: number;
+    readonly most: number;
+    readonly usual: number;
+    readonly moves: boolean;
+  }[];
+  /** `broken` counts samples that are no number. */
+  readonly sound: { readonly peak: number; readonly level: number; readonly broken: number };
+  /** How far a second one, given the same, was from the first. */
+  readonly again: number;
+  readonly moved: { readonly controls: number; readonly peak: number; readonly broken: number };
+  readonly state: {
+    readonly problem?: string;
+    readonly bytes?: number;
+    /** Whether it said that it opened its settings. */
+    readonly opens?: boolean;
+    /** Whether they are the same, saved again. */
+    readonly same?: boolean;
+    /** The controls that weren't where they had been. */
+    readonly lost?: readonly string[];
+  };
+}
+/** `crashed` and `hung` are the plug-in's doing: the host itself ends, and says why it couldn't. */
+export type Trial<T> =
+  | { readonly how: 'answered'; readonly said: T }
+  | { readonly how: 'refused' | 'crashed' | 'hung'; readonly why: string };
+
+export class TestHost {
+  readonly program: string;
+  readonly longestMs: number;
+  constructor(program: string, longestMs = 120_000) {
+    this.program = program;
+    this.longestMs = longestMs;
+  }
+  describe(bundle: string): Promise<Trial<Described>> {
+    return this.#ask(['describe', bundle]);
+  }
+  play(bundle: string, nativeId: string): Promise<Trial<Played>> {
+    return this.#ask(['play', bundle, nativeId]);
+  }
+  #ask<T>(words: readonly string[]): Promise<Trial<T>> {
+    return new Promise((resolve, reject) => {
+      const limits = {
+        timeout: this.longestMs,
+        killSignal: 'SIGKILL',
+        maxBuffer: 64 << 20,
+      } as const;
+      execFile(this.program, words, limits, (error, stdout) => {
+        if (error?.code === 'ENOENT')
+          return reject(new Error(`There is no test host at ${this.program}.`));
+        if (error?.killed)
+          return resolve({ how: 'hung', why: `no answer in ${this.longestMs / 1000} s` });
+        let said: (T & { problem?: string }) | null = null;
+        try {
+          said = JSON.parse(stdout);
+        } catch {}
+        if (error?.signal || !said)
+          return resolve({
+            how: 'crashed',
+            why: error?.signal ?? `it ended with ${error?.code ?? 0}`,
+          });
+        resolve(said.problem ? { how: 'refused', why: said.problem } : { how: 'answered', said });
+      });
+    });
+  }
+}

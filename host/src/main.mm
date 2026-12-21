@@ -1,0 +1,259 @@
+// klang-test-host: loads one plug-in, plays through it, and says what it saw, as JSON on its standard output. It runs
+// for one plug-in and ends, so one that crashes or hangs takes nothing with it: whoever starts it sees how it ended.
+//
+//   klang-test-host describe <bundle>            what the bundle holds
+//   klang-test-host play <bundle> <native ID>    loads it, plays, moves every control, saves and opens its settings
+#include "host.h"
+#import <Foundation/Foundation.h>
+#include <cmath>
+#include <functional>
+#include <thread>
+#include <unistd.h>
+
+namespace {
+constexpr double kRate = 48000;
+constexpr int kFrames = 512;
+constexpr size_t kLength = size_t(kRate * 3.25), kLoudest = size_t(kRate * 0.5), kLoudestEnd = size_t(kRate * 2.7);
+constexpr size_t kMostMoved = 1000;
+using Sound = std::vector<std::vector<float>>;
+
+// A plug-in's window, timers and messages live on the main thread's run loop: it gets a moment of it.
+void breathe(double seconds = 0.02) { CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, false); }
+// Sound is made on a thread of its own, as in a DAW. A problem there is this thread's.
+void onItsOwnThread(const std::function<void()>& work) {
+  std::exception_ptr fault;
+  std::thread([&] {
+    try {
+      work();
+    } catch (...) {
+      fault = std::current_exception();
+    }
+  }).join();
+  if (fault) std::rethrow_exception(fault);
+}
+
+/** Silence, a tone, a sweep, noise, silence: the same every time. */
+Sound material(int channels) {
+  const int length = int(kLength);
+  Sound all((size_t)channels, std::vector<float>((size_t)length));
+  uint32_t random = 1;
+  double phase = 0;
+  for (int i = 0; i < length; i++) {
+    const double t = i / kRate;
+    double value = 0;
+    if (t >= 0.25 && t < 1.25) phase += 440 / kRate, value = sin(2 * M_PI * phase);
+    else if (t >= 1.25 && t < 2.25) phase += 20 * pow(1000, t - 1.25) / kRate, value = sin(2 * M_PI * phase);
+    else if (t >= 2.25 && t < 2.75) random = random * 1664525 + 1013904223, value = int32_t(random) / 2147483648.0;
+    for (int channel = 0; channel < channels; channel++)
+      all[size_t(channel)][size_t(i)] = float(value * (channel % 2 ? 0.2 : 0.25));
+  }
+  return all;
+}
+struct Level {
+  double peak = 0, sum = 0;
+  size_t count = 0, broken = 0;
+  void add(const Sound& sound, int frames) {
+    for (const auto& channel : sound)
+      for (int i = 0; i < frames; i++) {
+        const double value = channel[size_t(i)];
+        if (!std::isfinite(value)) {
+          broken++;
+          continue;
+        }
+        peak = std::max(peak, std::fabs(value));
+        sum += value * value;
+        count++;
+      }
+  }
+  double rms() const { return count ? sqrt(sum / double(count)) : 0; }
+};
+/** One block's worth of sound on its way through. */
+struct Block {
+  explicit Block(Instance& of)
+      : of(of), in((size_t)of.inputs, std::vector<float>(kFrames)), out((size_t)of.outputs, std::vector<float>(kFrames)) {}
+  Instance& of;
+  Sound in, out;
+  void play(const Sound& sound, size_t at) {
+    for (size_t channel = 0; channel < in.size(); channel++)
+      std::copy_n(sound[channel].begin() + long(at), kFrames, in[channel].begin());
+    of.process(in, out, kFrames);
+  }
+};
+/** The whole of it through the plug-in. An instrument gets a note besides. */
+Sound played(Instance& instance, const Sound& in) {
+  Sound all((size_t)instance.outputs, std::vector<float>(kLength));
+  onItsOwnThread([&] {
+    Block block(instance);
+    for (size_t at = 0; at + kFrames <= kLength; at += kFrames) {
+      if (at == kFrames * 24) instance.note(true);
+      if (at == kFrames * 200) instance.note(false);
+      block.play(in, at);
+      for (size_t channel = 0; channel < all.size(); channel++)
+        std::copy_n(block.out[channel].begin(), kFrames, all[channel].begin() + long(at));
+    }
+  });
+  return all;
+}
+NSNumber* decibels(double level) { return @(level > 0 ? std::max(-400.0, 20 * log10(level)) : -400.0); }
+NSString* text(const std::string& of) {
+  NSString* made = [NSString stringWithUTF8String:of.c_str()];
+  return made ? made : @"?";
+}
+NSNumber* number(double value) { return std::isfinite(value) ? @(value) : @0; }
+
+NSArray* described(Bundle& bundle) {
+  NSMutableArray* all = [NSMutableArray array];
+  for (const auto& each : bundle.components()) {
+    const id kind = each.kind.empty() ? (id)NSNull.null : (id)text(each.kind);
+    [all addObject:@{
+      @"nativeId" : text(each.id),
+      @"name" : text(each.name),
+      @"maker" : text(each.maker),
+      @"version" : text(each.version),
+      @"kind" : kind
+    }];
+  }
+  return all;
+}
+
+NSDictionary* tried(Bundle& bundle, const std::string& nativeId) {
+  auto first = bundle.make(nativeId, kRate, kFrames);
+  breathe();
+  const auto parameters = first->parameters();
+  NSMutableArray* controls = [NSMutableArray array];
+  for (const auto& each : parameters)
+    [controls addObject:@{
+      @"id" : text(each.id), @"name" : text(each.name), @"least" : number(each.least), @"most" : number(each.most),
+      @"usual" : number(each.usual), @"moves" : @(each.moves)
+    }];
+
+  // As it comes, on sound a person would hear.
+  const Sound in = material(first->inputs);
+  Level level;
+  const Sound out = played(*first, in);
+  level.add(out, int(kLength));
+
+  // Another one plays the same: what isn't, plays differently every time by design, or by chance.
+  double differs = 0;
+  {
+    auto other = bundle.make(nativeId, kRate, kFrames);
+    breathe();
+    const Sound again = played(*other, in);
+    for (size_t channel = 0; channel < out.size(); channel++)
+      for (size_t i = 0; i < out[channel].size(); i++)
+        differs = std::max(differs, std::fabs(double(out[channel][i]) - again[channel][i]));
+  }
+
+  // Every control to its ends, while it plays. Of very many, some from all over.
+  std::vector<size_t> moving;
+  for (size_t i = 0; i < parameters.size(); i++)
+    if (parameters[i].moves) moving.push_back(i);
+  const size_t all = moving.size(), step = std::max<size_t>(1, (all + kMostMoved - 1) / kMostMoved);
+  Level moved;
+  size_t count = 0;
+  onItsOwnThread([&] {
+    Block block(*first);
+    size_t at = kLoudest;
+    for (size_t i = 0; i < all; i += step, count++) {
+      const auto& each = parameters[moving[i]];
+      for (double value : {each.least, each.most, each.usual}) {
+        first->set(moving[i], value);
+        at = at + kFrames * 2 > kLoudestEnd ? kLoudest : at + kFrames;
+        block.play(in, at);
+        moved.add(block.out, kFrames);
+      }
+    }
+  });
+  breathe();
+
+  // Each control at the end farther from its usual place, which every kind of control can hold; saved; and opened in
+  // another one. What moved and isn't there again was lost.
+  NSMutableDictionary* state = [NSMutableDictionary dictionary];
+  for (size_t i : moving) {
+    const auto& each = parameters[i];
+    first->set(i, each.usual - each.least > each.most - each.usual ? each.least : each.most);
+  }
+  onItsOwnThread([&] {
+    Block block(*first);
+    for (int i = 0; i < 8; i++) block.play(in, 0);
+  });
+  breathe(0.5);  // what a plug-in saves follows its controls on a timer
+  try {
+    const auto saved = first->save();
+    auto other = bundle.make(nativeId, kRate, kFrames);
+    other->parameters();
+    state[@"opens"] = @(other->load(saved));
+    // Some open them later, on a timer or with the next sound: they get two seconds.
+    // Saved again they are the same, or every control is where it was: either says that they were opened.
+    NSMutableArray* lost = [NSMutableArray array];
+    bool same = false;
+    for (int tries = 0; tries < 20; tries++) {
+      breathe(0.1);
+      onItsOwnThread([&] { Block(*other).play(in, 0); });
+      [lost removeAllObjects];
+      for (size_t i : moving) {
+        const auto& each = parameters[i];
+        if (std::fabs(other->get(i) - first->get(i)) > 0.01 * std::fabs(each.most - each.least)) [lost addObject:text(each.id)];
+      }
+      same = other->save() == saved;
+      if (same || !lost.count) break;
+    }
+    state[@"same"] = @(same);
+    state[@"bytes"] = @(saved.size());
+    state[@"lost"] = lost;
+  } catch (const Problem& problem) {
+    state[@"problem"] = text(problem.what());
+  }
+  return @{
+    @"inputs" : @(first->inputs),
+    @"outputs" : @(first->outputs),
+    @"delay" : number(first->latency()),
+    @"controls" : controls,
+    @"sound" : @{@"peak" : decibels(level.peak), @"level" : decibels(level.rms()), @"broken" : @(level.broken)},
+    @"again" : decibels(differs),
+    @"moved" : @{@"controls" : @(count), @"peak" : decibels(moved.peak), @"broken" : @(moved.broken)},
+    @"state" : state,
+  };
+}
+std::unique_ptr<Bundle> opened(const std::string& path) {
+  const std::string ending = text(path).pathExtension.lowercaseString.UTF8String;
+  if (ending == "component") return openAudioUnit(path);
+  if (ending == "vst3") return openVst3(path);
+  if (ending == "clap") return openClap(path);
+  throw Problem("Its name ends in none of .component, .vst3 and .clap.");
+}
+}  // namespace
+
+int main(int count, const char** words) {
+  @autoreleasepool {
+    const std::string command = count > 2 ? words[1] : "";
+    if (!(command == "describe" && count == 3) && !(command == "play" && count == 4)) {
+      fputs("klang-test-host describe <bundle>\nklang-test-host play <bundle> <native ID>\n", stderr);
+      return 2;
+    }
+    // What a plug-in prints is not the answer: that goes out by a way of its own.
+    const int answer = dup(STDOUT_FILENO);
+    dup2(STDERR_FILENO, STDOUT_FILENO);
+    NSMutableDictionary* said = [NSMutableDictionary dictionary];
+    said[@"host"] = @"klang-test-host/1";
+#if defined(__arm64__)
+    said[@"processor"] = @"arm64";
+#else
+    said[@"processor"] = @"x86_64";
+#endif
+    int code = 0;
+    try {
+      auto bundle = opened(words[2]);
+      said[@"format"] = text(bundle->format());
+      if (command == "describe") said[@"components"] = described(*bundle);
+      else [said addEntriesFromDictionary:tried(*bundle, words[3])];
+    } catch (const std::exception& problem) {
+      said[@"problem"] = text(problem.what());
+      code = 1;
+    }
+    NSData* json = [NSJSONSerialization dataWithJSONObject:said options:NSJSONWritingSortedKeys error:nil];
+    [[[NSFileHandle alloc] initWithFileDescriptor:answer] writeData:json];
+    // Straight out: what plug-ins do when a process unwinds is not what is tried here.
+    _exit(code);
+  }
+}
