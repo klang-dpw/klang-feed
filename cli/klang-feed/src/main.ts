@@ -603,7 +603,12 @@ async function run(): Promise<number> {
       const last = (await folder.approvals()).at(-1);
       for (const each of await waitingIn(folder, last ? policyOf(last).packages : {}))
         say(`waits for an approval: ${each}`);
-      const carried = Map.groupBy(out.carried, ({ id, revision }) => `${id} ${revision}`);
+      // Of one that is withdrawn nobody has to end a pause.
+      const gone = new Set(out.taken.withdrawn.map(({ id, revision }) => `${id} ${revision}`));
+      const carried = Map.groupBy(
+        out.carried.filter(({ id, revision }) => !gone.has(`${id} ${revision}`)),
+        ({ id, revision }) => `${id} ${revision}`,
+      );
       for (const [is, its] of carried)
         say(
           `! ${is} stays paused, as somebody published${out.former ? ' with the online key that was replaced' : ''} (${[...new Set(its.map(({ reason }) => reason))].join('; ')}), and this folder doesn’t say so yet. Bring it up to date; or “klang-feed resume ${is}” ends it.`,
