@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/head-dark.png">
+  <img src=".github/images/head-light.png" alt="Klang Feed: signed plugin feeds, and a way to check them">
+</picture>
+
 # klang-feed
 
 The open foundation of Klang's plugin feeds: what a plugin package is, what a feed that offers packages is, and the
