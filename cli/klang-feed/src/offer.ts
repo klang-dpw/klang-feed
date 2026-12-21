@@ -50,6 +50,26 @@ export const everSigned = (approvals: readonly Approval[]): Map<string, string> 
   );
 export const policyOf = ({ policy }: Approval): Policy =>
   JSON.parse(new TextDecoder().decode(policy)) as Policy;
+/**
+ * What an update to a revision would take the place of: what people have, or had last. One that was never offered nobody
+ * has, whatever lies in the folder; only in a feed that approved nothing yet it is the one before.
+ */
+export function beforeOf<T extends { readonly id: string; readonly revision: number }>(
+  { id, revision }: { readonly id: string; readonly revision: number },
+  of: {
+    readonly revisions: readonly T[];
+    readonly approvals: readonly Approval[];
+    readonly offered: ReadonlyMap<string, number>;
+  },
+): T | null {
+  const earlier = of.revisions.filter((each) => each.id === id && each.revision < revision);
+  const had = [
+    of.offered.get(id),
+    ...of.approvals.map((one) => policyOf(one).packages[id]?.offered).reverse(),
+  ].find((each) => each !== undefined && each < revision);
+  if (had !== undefined) return earlier.find((each) => each.revision === had) ?? null;
+  return of.approvals.length ? null : (earlier.at(-1) ?? null);
+}
 
 export async function offerOf(
   folder: FeedFolder,

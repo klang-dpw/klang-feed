@@ -37,11 +37,12 @@ export async function doubtsOf(o: {
   if (open && !repository)
     doubts.push('feed.json names no “repository”, so nobody could make this approval again');
   if (!changed.length) return { doubts, accepted };
-  const { reports: all } = await validate({
+  const { reports: all, failed } = await validate({
     ...{ folder, web, now, offered, token, only: changed, open: openFiles },
     // Nothing that was right before is taken as right now: a memory is a file, and no word of anybody's.
     ...{ reports: web && reports, anew: true },
   });
+  doubts.push(...failed);
   const decisions = await folder.decisions();
   for (const made of changed) {
     const { id, revision, digest } = made;

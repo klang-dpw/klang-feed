@@ -11,9 +11,6 @@ import {
 } from '@klang-feed/package';
 import { openFiles, type Ready, takeContents } from '@klang-feed/verify';
 
-/** What a person calls the two kinds of Mac. */
-export const MAC = { arm64: 'Apple silicon', x86_64: 'Intel' } as const;
-
 export interface Bringing {
   /** The file on this Mac's disk. */
   readonly bring: (file: PackageFile) => Promise<string>;

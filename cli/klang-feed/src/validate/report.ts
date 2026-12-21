@@ -6,6 +6,7 @@
 import type { Place } from '@klang-feed/feed';
 import type { Decisions } from '../documents.ts';
 import { CHECKS, type Check, type Outcome } from './checks.ts';
+import { isCompared } from './macs.ts';
 
 export const TOOL = { name: 'klang-feed', version: '0.0.0' };
 
@@ -52,7 +53,7 @@ export interface Report {
   readonly revision: number;
   readonly digest: string;
   /** The revision it was held against, which an update would take the place of; null: it is the first. */
-  readonly before: number | null;
+  readonly before: { readonly revision: number; readonly digest: string } | null;
   readonly at: string;
   /** Which of the levels ran. */
   readonly levels: readonly number[];
@@ -136,8 +137,10 @@ export const accepting = (
         Date.parse(one.until) + 36 * HOUR > now.getTime(),
     );
     const { by = '', why = '', until = '' } = yes ?? {};
-    // Also what isn't sure yet: who knows that a link is down needn't wait for its third try.
-    const warns = each.outcome === 'warns' || (isUnsure(each) && CHECKS[each.check] === 'warns');
+    // Also what isn't sure yet: who knows that a link is down needn't wait for its third try. And what can't be held
+    // against the version before, as that is gone, or never worked.
+    const isOpen = isUnsure(each) || (each.outcome === 'not-run' && isCompared(each.check));
+    const warns = each.outcome === 'warns' || (isOpen && CHECKS[each.check] === 'warns');
     return { ...each, accepted: warns && yes ? { by, why, until } : null };
   });
 

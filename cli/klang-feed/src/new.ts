@@ -11,6 +11,7 @@ import { basename, dirname, extname, join, relative } from 'node:path';
 import { ID } from '@klang-feed/feed';
 import {
   type Architecture,
+  byVersion,
   isMakersFile,
   type KlangPackage,
   type ReadyMade,
@@ -253,7 +254,10 @@ async function measureFiles({ files }: NewOptions, work: string) {
     }),
   );
 }
-/** One for each name: the largest where the files for two processors both have it, and an error where one has two. */
+/**
+ * One for each name: the largest where the files for two processors both have it, with the newest macOS that any of them
+ * takes; and an error where one has two.
+ */
 function oneOfEach(all: readonly Bundle[]): Bundle[] {
   const found = new Map<string, Bundle>();
   for (const each of [...all].sort((a, b) => b.bytes - a.bytes)) {
@@ -264,9 +268,22 @@ function oneOfEach(all: readonly Bundle[]): Bundle[] {
       each.architectures.some((one) => other.architectures.includes(one))
     )
       throw new Wrong(`The files hold two different ${each.name}.`);
+    else found.set(each.name, { ...other, minimumMacos: newer(other, each) });
   }
   return [...found.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
 }
+
+const newer = (...of: readonly Bundle[]): string | null =>
+  of
+    // That code for Apple silicon says 11 tells of no bound, as there is nothing older.
+    .filter(
+      ({ architectures, minimumMacos }) =>
+        !architectures.every((each) => each === 'arm64') ||
+        byVersion(minimumMacos ?? '11.0', '11.0') > 0,
+    )
+    .flatMap(({ minimumMacos }) => minimumMacos ?? [])
+    .sort(byVersion)
+    .at(-1) ?? null;
 
 /** What each bundle's plug-ins are to a DAW, asked of the plug-ins themselves. */
 async function listedBy(

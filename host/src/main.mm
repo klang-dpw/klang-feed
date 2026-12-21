@@ -7,7 +7,7 @@
 //                                                and leaves its sound and its settings in the folder
 //   klang-test-host after <bundle> <native ID> <folder>
 //                                                the version after the one that left them: whether it opens those
-//                                                settings, and how far its sound is from that
+//                                                settings, and how far its sound is from that, as it comes and with them
 #include "host.h"
 #import <Foundation/Foundation.h>
 #include <cmath>
@@ -20,6 +20,7 @@ constexpr double kRate = 48000;
 constexpr int kFrames = 512;
 constexpr size_t kLength = size_t(kRate * 3.25), kLoudest = size_t(kRate * 0.5), kLoudestEnd = size_t(kRate * 2.7);
 constexpr size_t kMostMoved = 1000;
+constexpr unsigned kLongest = 600;
 using Sound = std::vector<std::vector<float>>;
 
 // A plug-in's window, timers and messages live on the main thread's run loop: it gets a moment of it.
@@ -105,7 +106,8 @@ Sound played(Instance& instance, const Sound& in) {
   });
   return all;
 }
-NSNumber* decibels(double level) { return @(level > 0 ? std::max(-400.0, 20 * log10(level)) : -400.0); }
+// Within what JSON can say: a sound without end is 400.
+NSNumber* decibels(double level) { return @(level > 0 ? std::clamp(20 * log10(level), -400.0, 400.0) : -400.0); }
 NSString* text(const std::string& of) {
   NSString* made = [NSString stringWithUTF8String:of.c_str()];
   return made ? made : @"?";
@@ -127,17 +129,81 @@ NSArray* described(Bundle& bundle) {
   return all;
 }
 
-// What one version leaves for the next to be held against: its sound as it comes, channel after channel, and its settings.
+// What one version leaves for the next to be held against: its sound as it comes, channel after channel; its settings with
+// every control at an end; and the settings and the sound with every control moved a little, as somebody would have it.
 NSString* soundIn(const std::string& folder) { return [text(folder) stringByAppendingPathComponent:@"sound.f32"]; }
 NSString* settingsIn(const std::string& folder) { return [text(folder) stringByAppendingPathComponent:@"settings"]; }
+NSString* movedSoundIn(const std::string& folder) { return [text(folder) stringByAppendingPathComponent:@"moved.f32"]; }
+NSString* movedSettingsIn(const std::string& folder) { return [text(folder) stringByAppendingPathComponent:@"moved"]; }
 void leave(NSData* what, NSString* at) {
   if (![what writeToFile:at atomically:YES]) throw Problem("Its sound and settings can't be written.");
+}
+void leave(const Sound& sound, NSString* at) {
+  NSMutableData* all = [NSMutableData data];
+  for (const auto& channel : sound) [all appendBytes:channel.data() length:channel.size() * sizeof(float)];
+  leave(all, at);
+}
+void leave(const std::vector<uint8_t>& settings, NSString* at) {
+  leave([NSData dataWithBytes:settings.data() length:settings.size()], at);
 }
 NSData* left(NSString* at) {
   NSData* what = [NSData dataWithContentsOfFile:at];
   if (!what) throw Problem("Nothing was left there to be held against.");
   return what;
 }
+std::vector<uint8_t> settingsLeft(NSString* at) {
+  NSData* what = left(at);
+  const auto* bytes = static_cast<const uint8_t*>(what.bytes);
+  return std::vector<uint8_t>(bytes, bytes + what.length);
+}
+Sound soundLeft(NSString* at) {
+  NSData* what = left(at);
+  const float* all = static_cast<const float*>(what.bytes);
+  Sound sound;
+  for (size_t channel = 0; channel < what.length / sizeof(float) / kLength; channel++)
+    sound.emplace_back(all + channel * kLength, all + (channel + 1) * kLength);
+  return sound;
+}
+/** How far two sounds are apart at most. One that is no number is like another, and like nothing else. */
+double between(const Sound& a, const Sound& b) {
+  double most = 0;
+  for (size_t channel = 0; channel < std::min(a.size(), b.size()); channel++)
+    for (size_t i = 0; i < std::min(a[channel].size(), b[channel].size()); i++) {
+      const float one = a[channel][i], other = b[channel][i];
+      if (std::isfinite(one) && std::isfinite(other)) most = std::max(most, std::fabs(double(one) - other));
+      else if (std::isfinite(one) != std::isfinite(other)) return INFINITY;
+    }
+  return most;
+}
+/** Opens settings, and waits until they count: some open them later, on a timer or with the next sound. */
+bool opens(Instance& of, const std::vector<uint8_t>& settings, bool& same) {
+  if (!of.load(settings)) return false;
+  const Sound in = material(of.inputs);
+  // One that didn't save the same again before isn't waited for as long.
+  const int most = same ? 20 : 4;
+  same = false;
+  for (int tries = 0; tries < most && !same; tries++) {
+    breathe(of, 0.1);
+    onItsOwnThread([&] { Block(of).play(in, 0); });
+    same = of.save() == settings;
+  }
+  return true;
+}
+/** What a new one plays with these settings; and by how much it says it holds that back. */
+struct With {
+  bool opened = false;
+  Sound sound;
+  double delay = 0;
+  With(Bundle& bundle, const std::string& nativeId, const std::vector<uint8_t>& settings, bool& same) {
+    auto one = bundle.make(nativeId, kRate, kFrames);
+    one->parameters();
+    breathe(*one);
+    if (!(opened = opens(*one, settings, same))) return;
+    sound = played(*one, material(one->inputs));
+    breathe(*one);
+    delay = one->latency();
+  }
+};
 NSDictionary* valuesOf(Instance& of, const std::vector<Parameter>& parameters) {
   NSMutableDictionary* all = [NSMutableDictionary dictionary];
   for (size_t i = 0; i < parameters.size(); i++)
@@ -161,11 +227,7 @@ NSDictionary* tried(Bundle& bundle, const std::string& nativeId, const std::stri
   Level level;
   const Sound out = played(*first, in);
   level.add(out, int(kLength));
-  if (!folder.empty()) {
-    NSMutableData* sound = [NSMutableData data];
-    for (const auto& channel : out) [sound appendBytes:channel.data() length:channel.size() * sizeof(float)];
-    leave(sound, soundIn(folder));
-  }
+  if (!folder.empty()) leave(out, soundIn(folder));
   // Now, and not once every control was at its ends: that is another delay.
   breathe(*first);
   const double delay = first->latency();
@@ -175,10 +237,7 @@ NSDictionary* tried(Bundle& bundle, const std::string& nativeId, const std::stri
   {
     auto other = bundle.make(nativeId, kRate, kFrames);
     breathe(*other);
-    const Sound again = played(*other, in);
-    for (size_t channel = 0; channel < out.size(); channel++)
-      for (size_t i = 0; i < out[channel].size(); i++)
-        differs = std::max(differs, std::fabs(double(out[channel][i]) - again[channel][i]));
+    differs = between(out, played(*other, in));
   }
 
   // Every control to its ends, while it plays: an instrument a note, struck again as it dies away. Of very many
@@ -214,19 +273,23 @@ NSDictionary* tried(Bundle& bundle, const std::string& nativeId, const std::stri
   // Each control at the end farther from its usual place, which every kind of control can hold; saved; and opened in
   // another one. What moved and isn't there again was lost.
   NSMutableDictionary* state = [NSMutableDictionary dictionary];
-  for (size_t i : moving) {
-    const auto& each = parameters[i];
-    first->set(i, each.usual - each.least > each.most - each.usual ? each.least : each.most);
-  }
-  onItsOwnThread([&] {
-    Block block(*first);
-    for (int i = 0; i < 8; i++) block.play(in, 0);
-  });
-  breathe(*first, 0.5);  // what a plug-in saves follows its controls on a timer
+  const auto moveAll = [&](double by) {
+    for (size_t i : moving) {
+      const auto& each = parameters[i];
+      const double end = each.usual - each.least > each.most - each.usual ? each.least : each.most;
+      first->set(i, each.usual + (end - each.usual) * by);
+    }
+    onItsOwnThread([&] {
+      Block block(*first);
+      for (int i = 0; i < 8; i++) block.play(in, 0);
+    });
+    breathe(*first, 0.5);  // what a plug-in saves follows its controls on a timer
+  };
+  moveAll(1);
   try {
     const auto saved = first->save();
     if (!folder.empty()) {
-      leave([NSData dataWithBytes:saved.data() length:saved.size()], settingsIn(folder));
+      leave(saved, settingsIn(folder));
       state[@"values"] = valuesOf(*first, parameters);
     }
     auto other = bundle.make(nativeId, kRate, kFrames);
@@ -253,6 +316,15 @@ NSDictionary* tried(Bundle& bundle, const std::string& nativeId, const std::stri
     state[@"same"] = @(same);
     state[@"bytes"] = @(saved.size());
     state[@"lost"] = lost;
+    if (!folder.empty() && [state[@"opens"] boolValue]) {
+      // At its ends a control may switch everything off. A little way there it is as somebody has it.
+      moveAll(0.25);
+      const auto little = first->save();
+      const With one(bundle, nativeId, little, same), again(bundle, nativeId, little, same);
+      leave(little, movedSettingsIn(folder));
+      leave(one.sound, movedSoundIn(folder));
+      state[@"moved"] = @{@"again" : decibels(between(one.sound, again.sound)), @"delay" : number(one.delay)};
+    }
   } catch (const Problem& problem) {
     state[@"problem"] = text(problem.what());
   }
@@ -272,32 +344,28 @@ NSDictionary* after(Bundle& bundle, const std::string& nativeId, const std::stri
   {
     auto fresh = bundle.make(nativeId, kRate, kFrames);
     breathe(*fresh);
-    const Sound out = played(*fresh, material(fresh->inputs));
-    NSData* before = left(soundIn(folder));
-    const size_t channels = before.length / sizeof(float) / kLength;
-    const float* was = static_cast<const float*>(before.bytes);
-    double differs = 0;
-    for (size_t channel = 0; channel < std::min(channels, out.size()); channel++)
-      for (size_t i = 0; i < kLength; i++)
-        differs = std::max(differs, std::fabs(double(out[channel][i]) - was[channel * kLength + i]));
-    said[@"channels"] = @(channels);
-    said[@"apart"] = decibels(differs);
+    const Sound was = soundLeft(soundIn(folder));
+    said[@"channels"] = @(was.size());
+    said[@"apart"] = decibels(between(played(*fresh, material(fresh->inputs)), was));
   }
-  auto other = bundle.make(nativeId, kRate, kFrames);
-  const auto parameters = other->parameters();
-  breathe(*other);
-  NSData* settings = left(settingsIn(folder));
-  const auto* bytes = static_cast<const uint8_t*>(settings.bytes);
-  const std::vector<uint8_t> were(bytes, bytes + settings.length);
-  said[@"opens"] = @(other->load(were));
-  // As long as one of its own is given, or until it saves the very same.
-  const Sound in = material(other->inputs);
-  for (int tries = 0; tries < 20; tries++) {
-    breathe(*other, 0.1);
-    onItsOwnThread([&] { Block(*other).play(in, 0); });
-    if (other->save() == were) break;
+  // One that saves none left none.
+  const auto has = [](NSString* at) { return [NSFileManager.defaultManager fileExistsAtPath:at]; };
+  bool same = true;
+  if (has(settingsIn(folder))) {
+    auto other = bundle.make(nativeId, kRate, kFrames);
+    const auto parameters = other->parameters();
+    breathe(*other);
+    said[@"opens"] = @(opens(*other, settingsLeft(settingsIn(folder)), same));
+    said[@"values"] = valuesOf(*other, parameters);
   }
-  said[@"values"] = valuesOf(*other, parameters);
+  if (has(movedSettingsIn(folder))) {
+    const With one(bundle, nativeId, settingsLeft(movedSettingsIn(folder)), same);
+    said[@"moved"] = @{
+      @"opens" : @(one.opened),
+      @"apart" : decibels(between(one.sound, soundLeft(movedSoundIn(folder)))),
+      @"delay" : number(one.delay)
+    };
+  }
   return said;
 }
 std::unique_ptr<Bundle> opened(const std::string& path) {
@@ -319,6 +387,8 @@ int main(int count, const char** words) {
             stderr);
       return 2;
     }
+    // Whoever waits for it may be gone: then it ends by itself.
+    alarm(kLongest);
     // What a plug-in prints is not the answer: that goes out by a way of its own.
     const int answer = dup(STDOUT_FILENO);
     dup2(STDERR_FILENO, STDOUT_FILENO);

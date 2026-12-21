@@ -9,7 +9,7 @@
 #include <unistd.h>
 
 enum { RIGHT, FORGETS, BROKEN, CRASHES, HANGS, REFUSES, EMPTY, LATE, MIDI, SILENT, LOUDER, RENAMED, DELAYED, NARROW, UPSET,
-  GONE, COUNT };
+  DRIVEN, ENDLESS, STATELESS, GONE, COUNT };
 #ifdef NEXT
 static const bool next = true;
 #else
@@ -18,7 +18,8 @@ static const bool next = false;
 static const char* const effect[] = {CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUGIN_FEATURE_STEREO, NULL};
 #define ONE(id) {CLAP_VERSION_INIT, "org.example." id, "Example " id, "Acme", "", "", "", "1.2.3", "", effect}
 static const clap_plugin_descriptor_t each[COUNT] = {ONE("right"), ONE("forgets"), ONE("broken"), ONE("crashes"), ONE("hangs"), ONE("refuses"),
-  ONE("empty"), ONE("late"), ONE("midi"), ONE("silent"), ONE("louder"), ONE("renamed"), ONE("delayed"), ONE("narrow"), ONE("upset"), ONE("gone")};
+  ONE("empty"), ONE("late"), ONE("midi"), ONE("silent"), ONE("louder"), ONE("renamed"), ONE("delayed"), ONE("narrow"), ONE("upset"),
+  ONE("driven"), ONE("endless"), ONE("stateless"), ONE("gone")};
 
 typedef struct { clap_plugin_t plugin; int kind; double gain, later; bool held; const clap_host_t* host; } Self;
 static Self* of(const clap_plugin_t* plugin) { return plugin->plugin_data; }
@@ -95,11 +96,13 @@ static clap_process_status process(const clap_plugin_t* p, const clap_process_t*
   while (of(p)->kind == HANGS) sleep(1);
   // One that plays notes, told in MIDI alone, and breaks when its control moves under one.
   const float tone = !of(p)->held ? 0 : of(p)->gain == 2 ? NAN : 0.5f;
-  const float also = of(p)->kind == SILENT ? 0 : next && of(p)->kind == LOUDER ? 1.1f : 1;
+  // Louder at once, or only once somebody moved its control.
+  const float also = of(p)->kind == SILENT ? 0 : !next ? 1 : of(p)->kind == LOUDER ? 1.1f :
+      of(p)->kind == DRIVEN && of(p)->gain != 1 ? 6 : 1;
   for (uint32_t channel = 0; channel < block->audio_outputs[0].channel_count; channel++)
     for (uint32_t i = 0; i < block->frames_count; i++)
       block->audio_outputs[0].data32[channel][i] = of(p)->kind == MIDI ? tone :
-          of(p)->kind == BROKEN && i == 3 ? NAN : block->audio_inputs[0].data32[channel][i] * (float)of(p)->gain * also;
+          of(p)->kind == BROKEN && i == 3 ? NAN : next && of(p)->kind == ENDLESS && i == 3 ? INFINITY : block->audio_inputs[0].data32[channel][i] * (float)of(p)->gain * also;
   return CLAP_PROCESS_CONTINUE;
 }
 static const void* extension(const clap_plugin_t* p, const char* id) {
@@ -108,7 +111,7 @@ static const void* extension(const clap_plugin_t* p, const char* id) {
   if (!strcmp(id, CLAP_EXT_PARAMS)) return &params;
   if (!strcmp(id, CLAP_EXT_LATENCY)) return &latency;
   if (!strcmp(id, CLAP_EXT_NOTE_PORTS) && of(p)->kind == MIDI) return &note_ports;
-  return strcmp(id, CLAP_EXT_STATE) ? NULL : &state;
+  return strcmp(id, CLAP_EXT_STATE) || of(p)->kind == STATELESS ? NULL : &state;
 }
 static uint32_t plugins(const clap_plugin_factory_t* f) { return (void)f, next ? GONE : COUNT; }
 static const clap_plugin_descriptor_t* descriptor(const clap_plugin_factory_t* f, uint32_t i) { return (void)f, i < COUNT ? &each[i] : NULL; }

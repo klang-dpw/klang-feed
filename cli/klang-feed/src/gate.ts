@@ -17,11 +17,12 @@ import { digestOf, type FeedFolder, type Revision, Wrong } from './folder.ts';
 import { bytesOf, type Change, changesIn, gitIn } from './git.ts';
 import type { TestHost } from './host.ts';
 import { type Made, make } from './made.ts';
-import { approvedOf, policyOf } from './offer.ts';
+import { approvedOf, beforeOf, policyOf } from './offer.ts';
 import { isPart, isTheirs, type Judged, judge, spelledTwice } from './proposal.ts';
 import { howMuch } from './review.ts';
-import { runsOn, triedOn, validate } from './validate/index.ts';
-import { isWrong, TOOL, timeOf, toldOf } from './validate/report.ts';
+import { validate } from './validate/index.ts';
+import { runsOn, triedOn } from './validate/macs.ts';
+import { isWrong, type Report, TOOL, timeOf, toldOf } from './validate/report.ts';
 import { reason, type Web } from './validate/web.ts';
 import type { Verdict } from './verdict.ts';
 
@@ -44,6 +45,8 @@ interface Options {
   readonly open?: boolean | undefined;
   /** And run (level 5). */
   readonly host?: TestHost | undefined;
+  /** Given the whole report of what it proposes, where it could be looked at. */
+  readonly keep?: ((report: Report) => void) | undefined;
 }
 /** Always answers, as nobody hears of a gate that broke: what it can't take is what stops it. */
 export async function gate(
@@ -193,12 +196,14 @@ async function judged(
         if (!left.get(gone)?.some((native) => nativesIn(made.manifest).includes(native)))
           said.stops.push(`${gone} is offered, and ${made.id} has none of its plug-ins`);
 
-    const was = await beforeOf(feed, made, revisions, offered);
+    const had = beforeOf(made, { revisions, approvals, offered });
+    const was = had && (await make(feed, had).catch(() => null));
     const { reports, failed } = await validate({
       ...{ folder: feed, offered, reports: null, web: o.web, now: o.now, token: o.token },
       ...{ open: o.open, host: o.host, only: [made] },
     });
     const [report] = reports;
+    if (report) o.keep?.(report);
     const lines = (outcome: string) =>
       toldOf(
         (report?.checks ?? []).filter(
@@ -222,7 +227,7 @@ async function judged(
         ...{ keeps: standing.keeps, warned: warns.length > 0 },
       }),
       levels: [...(report?.levels ?? [])],
-      ...{ runsOn: runsOn(made.manifest), tried: triedOn(report ?? null) },
+      ...{ runsOn: runsOn(made.manifest), tried: triedOn(report?.checks ?? []) },
       ...{ stops: [...said.stops, ...fresh(lines('stops'))], warns },
       unasked: [...lines('not-run'), ...failed],
       notes: [...said.notes, ...lines('notes')],
@@ -277,18 +282,6 @@ async function filesOf(feed: FeedFolder): Promise<Map<string, string[]>> {
     .split('\0')
     .filter(Boolean);
   return Map.groupBy(files.filter(isPart), (path) => path.split('/').slice(1, 3).join('/'));
-}
-/** What people have of it now, or the revision before: what this one is held against. */
-async function beforeOf(
-  feed: FeedFolder,
-  { id, revision }: Made,
-  before: readonly { readonly id: string; readonly revision: number }[],
-  offered: ReadonlyMap<string, number>,
-): Promise<Made | null> {
-  const its = before.filter((one) => one.id === id && one.revision < revision);
-  const was = its.find((one) => one.revision === offered.get(id)) ?? its.at(-1);
-  if (!was) return null;
-  return make(feed, { ...was, folder: feed.folderOf(id, was.revision) }).catch(() => null);
 }
 
 /** Writes what a proposal has of these files over the feed's own. Their paths are known to be a feed's. */

@@ -2,11 +2,13 @@
  * Level 4: what is in a maker's files, held against what the package says of it. They are opened with the platform's own
  * tools, on a Mac, and nothing in them is ever run.
  */
+import { readdir } from 'node:fs/promises';
 import { basename } from 'node:path';
-import type { Architecture, KlangPackage, Placing } from '@klang-feed/package';
+import { type Architecture, byVersion, type KlangPackage, type Placing } from '@klang-feed/package';
 import {
   architecturesOf,
   ContentsProblem,
+  fallsShort,
   foldersOfBundles,
   formatOf,
   type Measured,
@@ -15,14 +17,15 @@ import {
   signingOf,
 } from '@klang-feed/verify';
 import type { Check } from './checks.ts';
-import { type Bringing, eachOpened, MAC } from './opened.ts';
+import { MAC } from './macs.ts';
+import { type Bringing, eachOpened } from './opened.ts';
 import type { Look } from './report.ts';
 
 type Said = Extract<KlangPackage['install'][number], { how: 'ready-made' }>['signing'][number];
 
 /** Which check a refused file is told by. */
 const REFUSED: Record<ContentsProblem['kind'], Check> = {
-  ...{ missing: 'bundle.missing', unopened: 'bundle.missing', licence: 'rights.agreement' },
+  ...{ missing: 'bundle.missing', unopened: 'bundle.missing', licence: 'bundle.agreement' },
   ...{ differs: 'bundle.unsafe', link: 'bundle.unsafe', unclear: 'bundle.unsafe' },
   ...{ runs: 'bundle.unsafe', 'no-digest': 'bundle.unsafe', 'too-large': 'bundle.unsafe' },
   ...{ 'signed-otherwise': 'bundle.signature', unconfirmed: 'bundle.signature' },
@@ -40,7 +43,10 @@ export async function contents({
     bringing,
     async ({ placing, architectures, folders, ready }) => {
       for (const { root, from } of ready) {
-        if (root !== 'plugins') continue;
+        if (root !== 'plugins') {
+          looks.push(await dataIn(from));
+          continue;
+        }
         const is = await measure(from);
         measured.set(is.name, [...(measured.get(is.name) ?? []), is]);
         looks.push(...codeFor(is, architectures));
@@ -57,17 +63,17 @@ export async function contents({
       });
     },
   );
+  const isRefused = looks.some(({ check, saw }) => saw === 'wrong' && check !== 'bundle.signature');
   return [
-    ...(looks.some(({ check }) => check === 'bundle.missing')
-      ? []
-      : [right('bundle.missing', null)]),
-    ...(looks.some(({ check }) => check === 'bundle.unsafe') ? [] : [right('bundle.unsafe', null)]),
-    ...onePerThing(looks),
-    ...manifest.contents.bundles.flatMap((said) => {
-      // The largest, where the files for two kinds of Mac both have it: as a draft is measured.
-      const [is] = (measured.get(said.name) ?? []).toSorted((a, b) => b.bytes - a.bytes);
-      return is ? asMeasured(said, is) : [];
-    }),
+    ...(['bundle.missing', 'bundle.unsafe', 'bundle.agreement'] as const).flatMap((check) =>
+      looks.some((one) => one.check === check && one.saw === 'wrong') ? [] : [right(check, null)],
+    ),
+    ...onePerThing([
+      ...looks,
+      ...manifest.contents.bundles.flatMap((said) =>
+        asMeasured(said, measured.get(said.name) ?? [], isRefused),
+      ),
+    ]),
     ...unnamed(manifest, more),
   ];
 }
@@ -104,8 +110,8 @@ async function signatures(
       const is = await signingOf(from, each);
       const [expected, found] = [said ? words(said) : 'not said', words(is)];
       if (expected === found) looks.push(right('bundle.signature', about));
-      // Whether Apple notarized it is asked of Apple, who may be out of reach.
-      else if (said?.level === 'notarized' && is.level === 'developer-id' && is.team === said.team)
+      // Whether Apple notarized it is asked of Apple, who may be out of reach. That all of it is as it was signed isn't.
+      else if (said && fallsShort(said, is) === 'unconfirmed')
         looks.push({
           check: 'bundle.signature',
           about,
@@ -119,17 +125,43 @@ async function signatures(
   }
   return looks;
 }
-function asMeasured(said: KlangPackage['contents']['bundles'][number], is: Measured): Look[] {
+/** Every copy of a bundle, as the files for two kinds of Mac each have one. Its size is the larger's, as a draft says. */
+function asMeasured(
+  { name, minimumMacos, bytes, reportedVersion }: KlangPackage['contents']['bundles'][number],
+  copies: readonly Measured[],
+  isRefused: boolean,
+): Look[] {
+  const [size, version] = [`${name}, size`, `${name}, version`];
+  // Where a file could not be opened, that is told already.
+  if (!copies.length)
+    return isRefused
+      ? []
+      : [{ check: 'bundle.measured', about: size, saw: 'nothing', found: 'no file has it' }];
   return [
-    compared(
-      'bundle.platform',
-      `${said.name}, oldest macOS`,
-      said.minimumMacos,
-      is.minimumMacos ?? '10.13',
-    ),
-    compared('bundle.measured', `${said.name}, size`, said.bytes, is.bytes),
-    compared('bundle.measured', `${said.name}, version`, said.reportedVersion, is.reportedVersion),
+    compared('bundle.measured', size, bytes, Math.max(...copies.map((one) => one.bytes))),
+    ...copies.flatMap((is) => [
+      compared('bundle.measured', version, reportedVersion, is.reportedVersion),
+      compared(
+        'bundle.platform',
+        `${name}, oldest macOS`,
+        minimumMacos,
+        isFirstOfItsKind(is) && byVersion(minimumMacos, FIRST) <= 0
+          ? minimumMacos
+          : (is.minimumMacos ?? '10.13'),
+      ),
+    ]),
   ];
+}
+/** The oldest macOS there is for Apple silicon: that code for it says so tells of no other bound. */
+const FIRST = '11.0';
+const isFirstOfItsKind = ({ architectures, minimumMacos }: Measured) =>
+  architectures.every((each) => each === 'arm64') && byVersion(minimumMacos ?? FIRST, FIRST) <= 0;
+/** A folder of presets, say, has a file in it at least: a link is never placed. */
+async function dataIn(from: string): Promise<Look> {
+  const all = await readdir(from, { recursive: true, withFileTypes: true }).catch(() => null);
+  const [check, about] = ['bundle.missing', basename(from)] as const;
+  if (all === null || all.some((each) => each.isFile())) return right(check, about);
+  return { check, about, saw: 'wrong', found: 'there is no file in it' };
 }
 /** Plug-ins that the files hold and the package doesn't speak of: what is not placed, a person should know of. */
 function unnamed({ contents, release }: KlangPackage, found: ReadonlySet<string>): Look[] {
@@ -141,7 +173,7 @@ function unnamed({ contents, release }: KlangPackage, found: ReadonlySet<string>
   return [{ check: 'bundle.more', about: null, saw: 'wrong', found: list }];
 }
 /** What two files say of one thing is told once, and what is wrong before what is right. */
-function onePerThing(looks: readonly Look[]): Look[] {
+export function onePerThing(looks: readonly Look[]): Look[] {
   const found = new Map<string, Look>();
   for (const each of looks) {
     const key = `${each.check} ${each.about}`;

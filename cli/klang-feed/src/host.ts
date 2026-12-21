@@ -50,6 +50,8 @@ export interface Played {
     readonly lost?: readonly string[];
     /** Where each control was when they were saved, where they were left for the next version. */
     readonly values?: Readonly<Record<string, number>>;
+    /** With every control moved a little, for the next version: how far a second one was from it, and its delay. */
+    readonly moved?: { readonly again: number; readonly delay: number };
   };
 }
 /** A plug-in held against what the version before it left. */
@@ -58,8 +60,11 @@ export interface After {
   readonly channels: number;
   /** How far its own sound is from that. */
   readonly apart: number;
-  readonly opens: boolean;
-  readonly values: Readonly<Record<string, number>>;
+  /** Whether it opens the settings that were left; none: there were none. */
+  readonly opens?: boolean;
+  readonly values?: Readonly<Record<string, number>>;
+  /** With those of every control moved a little. */
+  readonly moved?: { readonly opens: boolean; readonly apart: number; readonly delay: number };
 }
 /**
  * `crashed` and `hung` are the plug-in's doing: the host itself ends, and says why it couldn't. None of it is evidence
@@ -79,15 +84,13 @@ export class TestHost {
     this.longestMs = longestMs;
     this.as = as;
   }
-  /** The kinds of code this Mac runs: its own, and on Apple silicon Intel's too, where Rosetta is there. */
-  async runs(): Promise<Architecture[]> {
-    const can = (each: Architecture) =>
-      new Promise<boolean>((resolve) =>
-        execFile('/usr/bin/arch', [`-${each}`, '/usr/bin/true'], (error) => resolve(!error)),
-      );
-    const all = ['arm64', 'x86_64'] as const;
-    const run = await Promise.all(all.map(can));
-    return all.filter((_, index) => run[index]);
+  /** The kind of Mac this is. What runs in Rosetta on Apple silicon was tried on no Intel Mac. */
+  mac(): Promise<Architecture> {
+    return new Promise((resolve) =>
+      execFile('/usr/sbin/sysctl', ['-n', 'hw.optional.arm64'], (_, said) =>
+        resolve(said.trim() === '1' ? 'arm64' : 'x86_64'),
+      ),
+    );
   }
   asOn = (architecture: Architecture): TestHost =>
     new TestHost(this.program, this.longestMs, architecture);

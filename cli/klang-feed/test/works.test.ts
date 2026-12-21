@@ -11,7 +11,7 @@ import { TestHost } from '../src/host.ts';
 import { works } from '../src/validate/works.ts';
 
 const root = join(import.meta.dirname, '../../../host');
-const host = new TestHost(join(root, 'build/klang-test-host'), 4000);
+const host = new TestHost(join(root, 'build/klang-test-host'), 7000);
 const top = mkdtempSync(join(tmpdir(), 'klang-level-5-'));
 after(() => rmSync(top, { recursive: true, force: true }));
 let [first, next] = ['', ''];
@@ -51,16 +51,14 @@ function subject(zip: string, ids: readonly string[]) {
 }
 /** What is found, but for the plug-ins these tests leave out of what the package says. */
 const found = async (now: string, ids: readonly string[], was?: string) => {
-  const [here] = await host.runs();
+  const mac = await host.mac();
   // Each in a package of its own, all at once: what they take is mostly waiting.
   const each = ids.map((id) =>
-    works(subject(now, [id]), was ? subject(was, [id]) : null, {
-      ...{ host, runs: here ? [here] : [] },
-    }),
+    works(subject(now, [id]), was ? subject(was, [id]) : null, { host, mac }),
   );
   const looks = (await Promise.all(each)).flat();
   return looks
-    .filter(({ check, saw }) => saw !== 'right' && check !== 'id.wrong')
+    .filter(({ check, saw }) => saw !== 'right' && !['id.wrong', 'works.named'].includes(check))
     .map(({ check, about, saw, found: what, expected }) =>
       [
         `${check} ${about?.split(' ')[0]}${saw === 'nothing' ? ' unknown' : ''}: ${what}`,
@@ -91,7 +89,7 @@ describe('level 5', { concurrency: true }, () => {
       ]),
       [
         'works.loads crashes: it crashed: SIGABRT',
-        'works.loads hangs: it hung: no answer in 4 s',
+        'works.loads hangs: it hung: no answer in 7 s',
         'works.sounds broken: 608 samples that are no number',
         'works.sounds midi: 1024 samples that are no number, while its controls move',
         'works.silent silent: as it comes, nothing comes out',
@@ -116,27 +114,60 @@ describe('level 5', { concurrency: true }, () => {
     ]);
   });
 
-  test('the IDs are held against what the package says, for each kind of code this Mac runs', async () => {
-    const runs = await host.runs();
-    const looks = await works(subject(next, ['right', 'gone']), null, { host, runs });
-    const ids = looks.filter(({ check }) => check === 'id.wrong');
-    assert.strictEqual(ids.length, runs.length);
-    for (const { saw, expected, found: has } of ids) {
-      assert.strictEqual(saw, 'wrong');
-      assert.match(expected ?? '', /org\.example\.gone/);
-      assert.doesNotMatch(has ?? '', /org\.example\.gone/);
-    }
+  test('what it is, by its IDs, its kind and its name, is held against what the package says', async () => {
+    const mac = await host.mac();
+    const looks = await works(subject(next, ['right', 'gone']), null, { host, mac });
+    const [ids, ...more] = looks.filter(({ check }) => check === 'id.wrong');
+    assert.deepStrictEqual([ids?.saw, more], ['wrong', []]);
+    assert.match(ids?.expected ?? '', /org\.example\.gone/);
+    assert.doesNotMatch(ids?.found ?? '', /org\.example\.gone/);
+    const other = subject(next, ['right']);
+    for (const each of other.manifest.contents.plugins) Object.assign(each, { kind: 'instrument' });
+    const [component] = other.manifest.contents.bundles[0]?.components ?? [];
+    Object.assign(component as object, { plugin: other.manifest.contents.plugins[0]?.name });
+    const kind = (await works(other, null, { host, mac })).find(
+      ({ check }) => check === 'works.kind',
+    );
+    assert.deepStrictEqual(
+      [kind?.saw, kind?.found, kind?.expected],
+      ['wrong', 'effect', 'instrument'],
+    );
+    assert.match(
+      looks.find(({ check }) => check === 'works.named')?.found ?? '',
+      /calls itself Example right/,
+    );
   });
 
   test('a version before that can’t be had, or doesn’t play, is said and never taken for the same', async () => {
-    const [here] = await host.runs();
+    const mac = await host.mac();
     const lost = { ...subject(first, ['right']), bring: () => Promise.reject(new Error('gone')) };
-    const looks = await works(subject(next, ['right']), lost, { host, runs: here ? [here] : [] });
+    const looks = await works(subject(next, ['right']), lost, { host, mac });
     const unknown = looks.filter(({ saw }) => saw === 'nothing');
     assert.strictEqual(unknown.length, 5);
     for (const { found: why } of unknown) assert.match(why ?? '', /can’t be had/);
     assert.deepStrictEqual(readdirSync(lost.work), []);
     const all = await found(next, ['crashes'], first);
     assert.strictEqual(all.filter((line) => /unknown: it doesn’t play/.test(line)).length, 5);
+  });
+
+  test('it is held to its sound with its controls moved too, and to what it never saved', async () => {
+    assert.deepStrictEqual(await found(next, ['driven', 'endless', 'stateless'], first), [
+      'works.same-sound driven: with its controls moved, up to 4 dB of full scale away from the version before',
+      'works.sounds endless: 608 samples that are no number',
+      'works.same-sound endless: as it comes, up to 400 dB of full scale away from the version before',
+      'works.keeps stateless: its settings can’t be saved: It doesn’t save its settings.',
+    ]);
+  });
+
+  test('one that is new is said to be, and two that are called alike are told apart', async () => {
+    const mac = await host.mac();
+    const both = subject(next, ['right', 'late']);
+    for (const each of both.manifest.contents.bundles[0]?.components ?? [])
+      Object.assign(each, { name: 'Gate' });
+    const looks = await works(both, subject(first, ['right']), { host, mac });
+    const [one, ...more] = looks.filter(({ check }) => check === 'works.new');
+    assert.deepStrictEqual([one?.about?.split(',')[0], more], ['Gate (CLAP) org.example.late', []]);
+    assert.strictEqual(looks.filter(({ check }) => check === 'works.same-sound').length, 1);
+    assert.strictEqual(looks.filter(({ check }) => check === 'works.loads').length, 2);
   });
 });

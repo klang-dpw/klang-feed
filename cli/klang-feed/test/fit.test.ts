@@ -11,7 +11,9 @@ import { fitnessOf, letItself } from '../src/fit.ts';
 import { TestHost } from '../src/host.ts';
 import { type Made, make } from '../src/made.ts';
 import { Reports, validate } from '../src/validate/index.ts';
+import { COMPARED, isCompared } from '../src/validate/macs.ts';
 import type { Report, Result } from '../src/validate/report.ts';
+import { namesIn, on } from '../src/validate/works.ts';
 import { fixturePackage, fixtureZip, host, makeFixture } from './fixture.ts';
 import { Studio } from './studio.ts';
 
@@ -29,23 +31,32 @@ const signed = (change: (of: KlangPackage) => void = () => {}): Made => {
   change(manifest);
   return { manifest, digest: DIGEST, id: manifest.id, revision: 2 } as Made;
 };
-const plugins = signed().manifest.contents.bundles.flatMap(({ components }) => components);
+const plugins = [...namesIn(signed().manifest).values()];
+const bundles = signed().manifest.contents.bundles.map(({ name }) => name);
 const result = (check: string, about: string | null, outcome: Result['outcome'] = 'passes') =>
   ({ check, about, outcome, found: outcome === 'passes' ? null : 'odd', tries: 0 }) as Result;
 const report = (change: (checks: Result[]) => Result[] = (all) => all): Report => ({
   ...{ format: 'klang-report/1', tool: { name: 'x', version: '0' }, package: 'example-audio/x' },
-  ...{ revision: 2, digest: DIGEST, before: 1, at: '2027-01-10T08:00:00Z', held: false },
+  ...{
+    revision: 2,
+    digest: DIGEST,
+    before: { revision: 1, digest: 'c'.repeat(64) },
+    at: '2027-01-10T08:00:00Z',
+    held: false,
+  },
   levels: [1, 2, 3, 4, 5, 6],
   checks: change([
-    ...['bundle.missing', 'bundle.unsafe', 'id.lost', 'signer.changed'].map((each) =>
-      result(each, null),
+    ...['bundle.missing', 'bundle.unsafe', 'bundle.agreement', 'id.lost', 'signer.changed'].map(
+      (each) => result(each, null),
     ),
-    ...['Apple silicon', 'Intel'].flatMap((mac) => [
-      ...['bundle.signature', 'id.wrong'].map((each) => result(each, `Gate.vst3, ${mac}`)),
-      ...plugins.flatMap((_, index) =>
-        [
-          ...['loads', 'sounds', 'keeps', 'state', 'controls', 'channels', 'delay', 'same-sound'],
-        ].map((each) => result(`works.${each}`, `Gate ${index}, ${mac}`)),
+    ...(['arm64', 'x86_64'] as const).flatMap((mac) => [
+      ...bundles.flatMap((name) =>
+        ['bundle.signature', 'id.wrong'].map((each) => result(each, on(name, mac))),
+      ),
+      ...plugins.flatMap((name) =>
+        [...['works.loads', 'works.sounds', 'works.keeps'], ...COMPARED].map((each) =>
+          result(each, on(name, mac)),
+        ),
       ),
     ]),
   ]),
@@ -68,15 +79,25 @@ test('whatever isn’t the same, wasn’t run, or was taken as it is, makes it w
       assert.deepStrictEqual(fitnessOf(signed(), one(check, outcome)).for, ['x86_64'], check);
   for (const check of ['id.lost', 'signer.changed'])
     assert.deepStrictEqual(fitnessOf(signed(), one(check, 'warns')).for, []);
-  // One of its plug-ins wasn't tried.
+  for (const check of ['works.loads', 'works.sounds', 'works.keeps', 'bundle.signature'])
+    assert.deepStrictEqual(fitnessOf(signed(), one(check, 'warns')).for, ['x86_64'], check);
+  // One of its plug-ins wasn't tried, though another was twice.
+  const [name = '', other = ''] = plugins;
   const less = report((all) =>
-    all.filter(({ check, about }) => !(check === 'works.state' && about === 'Gate 0, Intel')),
+    all.map((each) =>
+      each.check === 'works.state' && each.about === on(name, 'x86_64')
+        ? { ...each, about: on(other, 'x86_64') }
+        : each,
+    ),
   );
   assert.deepStrictEqual(fitnessOf(signed(), less).for, ['arm64']);
-  assert.match(
-    fitnessOf(signed(), less).why.join(),
-    /works\.state was not run for all of it on Intel/,
-  );
+  assert.match(fitnessOf(signed(), less).why.join(), /^works\.state, .*, Intel: it was not run$/);
+  // Of a new one there is nothing to hold it against, and that it is new was found, too.
+  const added = report((all) => [
+    ...all.filter(({ check, about }) => !(isCompared(check) && about?.startsWith(name))),
+    ...(['arm64', 'x86_64'] as const).map((mac) => result('works.new', on(name, mac), 'notes')),
+  ]);
+  assert.deepStrictEqual(fitnessOf(signed(), added).for, ['arm64', 'x86_64']);
   const none = (made: Made, of: Report | null, why: RegExp) => {
     const fit = fitnessOf(made, of);
     assert.deepStrictEqual([fit.from, fit.for], [null, []]);
@@ -134,7 +155,7 @@ test('a run on a Mac ends in a report that an approval can go by', async () => {
   assert.match(await letItself(folder, 'acme/fixture', reports), /nobody has tried it on a Mac/);
   const { reports: all, failed } = await run({ host: quick });
   const [found] = all;
-  assert.deepStrictEqual([failed, found?.levels, found?.before], [[], [1, 4, 5], 1]);
+  assert.deepStrictEqual([failed, found?.levels, found?.before?.revision], [[], [1, 4, 5], 1]);
   const told = (check: string) =>
     found?.checks.filter((each) => each.check === check && each.outcome !== 'passes').length;
   assert.ok(told('works.same-sound') && told('works.loads'));

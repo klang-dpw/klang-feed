@@ -1,6 +1,7 @@
 /** Writing a klang-feed/1 feed: keys, roots, approvals, the daily roles, and publishing. */
 
 export { storedAt } from '../form.ts';
+export { hold } from '../hold.ts';
 export {
   APPROVAL_DAYS,
   type ApprovalPlan,

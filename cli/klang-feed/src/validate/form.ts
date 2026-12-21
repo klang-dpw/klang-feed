@@ -97,25 +97,42 @@ function against({ manifest }: Made, before: KlangPackage | null): Look[] {
     .map(([id, name]) =>
       wrong('id.lost', id, `${name} is gone: projects that use it will miss it`),
     );
-  const signed = ({ install }: KlangPackage) =>
-    install.flatMap((way) => (way.how === 'ready-made' ? way.signing : []));
-  const changed = signed(before).flatMap((was) =>
-    was.for.flatMap((each) => {
-      const is = signed(manifest).find(
-        (one) => one.bundle === was.bundle && one.for.includes(each),
-      );
-      const falls = is && fallsShort(was, is);
-      return falls
-        ? [
-            {
-              ...wrong('signer.changed', `${was.bundle}, ${each}`, signer(is)),
-              expected: signer(was),
-            },
-          ]
-        : [];
-    }),
-  );
-  return [...told('id.lost', lost), ...told('signer.changed', changed)];
+  return [...told('id.lost', lost), ...told('signer.changed', signedOtherwise(before, manifest))];
+}
+/**
+ * Plug-ins that somebody else signs now, or less well: by their native IDs, as a bundle may be called otherwise, in every
+ * way to install them. Where nobody signed them before, whoever does now is new too.
+ */
+function signedOtherwise(before: KlangPackage, now: KlangPackage): Look[] {
+  const signersOf = ({ contents, install }: KlangPackage) => {
+    const all = install.flatMap((way) => (way.how === 'ready-made' ? way.signing : []));
+    return contents.bundles.flatMap(({ name, format, components }) =>
+      components.flatMap(({ nativeId }) =>
+        all
+          .filter(({ bundle }) => bundle === name)
+          .map((signing) => ({ key: componentKey(format, nativeId), name, signing })),
+      ),
+    );
+  };
+  const were = Map.groupBy(signersOf(before), ({ key }) => key);
+  const found = new Map<string, Look>();
+  for (const { key, name, signing } of signersOf(now)) {
+    const had = (were.get(key) ?? []).map((one) => one.signing);
+    // One that is new has nobody to be compared with.
+    if (!had.length) continue;
+    const alike = had.filter((was) => was.for.some((each) => signing.for.includes(each)));
+    const those = alike.length ? alike : had;
+    const isSame = those.some(({ team }) => team === signing.team);
+    if (isSame && !those.some((was) => was.team === signing.team && fallsShort(was, signing)))
+      continue;
+    const about = `${name}, ${signing.for.join(' and ')}`;
+    const [was] = those as [Signing];
+    found.set(about, {
+      ...wrong('signer.changed', about, signer(signing)),
+      expected: signer(was),
+    });
+  }
+  return [...found.values()];
 }
 const signer = ({ level, team }: Signing) => `${level}${team ? `, team ${team}` : ''}`;
 

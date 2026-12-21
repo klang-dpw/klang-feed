@@ -5,7 +5,7 @@
 import { PLAIN } from '@klang-feed/feed';
 import * as z from 'zod/mini';
 import { code, text } from './pages.ts';
-import { MAC } from './validate/opened.ts';
+import { MAC } from './validate/macs.ts';
 
 const LONGEST = 600;
 const LINES = 200;

@@ -114,8 +114,20 @@ export async function measure(bundle: string): Promise<Measured> {
       told(bundle, key),
     ),
   );
-  // The code for Apple silicon says 11 at least, as there is nothing older: the older of the two is what counts.
-  const [oldest = null] = slices.flatMap((each) => each.minimumMacos ?? []).sort(byVersion);
+  // The newer of the two halves is what counts. The one for Apple silicon says 11 at least, as there is nothing older: that
+  // tells of no bound where the other half has one.
+  const halves = slices.filter((each) => each.minimumMacos !== null);
+  const oldest =
+    halves
+      .filter(
+        ({ architecture, minimumMacos }) =>
+          halves.length === 1 ||
+          architecture !== 'arm64' ||
+          byVersion(minimumMacos as string, '11.0') > 0,
+      )
+      .map(({ minimumMacos }) => minimumMacos as string)
+      .sort(byVersion)
+      .at(-1) ?? null;
   // Written as the code's is: 10.15, and not 10.15.0.
   const asList = /^\d{1,6}(\.\d{1,6}){0,2}$/.test(listed ?? '')
     ? (listed as string).replace(/^(\d+\.\d+)\.0$/, '$1')

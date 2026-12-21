@@ -7,16 +7,14 @@ import type { Architecture } from '@klang-feed/package';
 import type { Decisions } from './documents.ts';
 import { type FeedFolder, Wrong } from './folder.ts';
 import { type Made, make } from './made.ts';
-import { MAC } from './validate/opened.ts';
+import { COMPARED, MAC, runsOn } from './validate/macs.ts';
 import type { Report, Result } from './validate/report.ts';
+import { namesIn, on } from './validate/works.ts';
 
-/** What has to be found right of every plug-in, on each kind of Mac. */
-const ON_EACH = [
-  ...(['works.loads', 'works.sounds', 'works.keeps', 'works.state', 'works.controls'] as const),
-  ...(['works.channels', 'works.delay', 'works.same-sound'] as const),
-];
+/** What has to be found right of every plug-in, on each kind of Mac; and against the version before, of all but new ones. */
+const ON_EACH = ['works.loads', 'works.sounds', 'works.keeps'] as const;
 /** And of the package. */
-const OF_IT = ['bundle.missing', 'bundle.unsafe', 'id.lost', 'signer.changed'];
+const OF_IT = ['bundle.missing', 'bundle.unsafe', 'bundle.agreement', 'id.lost', 'signer.changed'];
 
 export interface Fitness {
   /** Over which revision, and on which kinds of Mac; none: a person presses Update. */
@@ -28,7 +26,7 @@ export interface Fitness {
 export function fitnessOf({ manifest, digest }: Made, report: Report | null): Fitness {
   const never = (...why: string[]): Fitness => ({ from: null, for: [], why });
   if (report?.digest !== digest) return never('nobody has tried it as it is now');
-  const from = report.before;
+  const from = report.before?.revision ?? null;
   if (from === null) return never('it is the first, so it installs over nothing');
   if (!report.levels.includes(4) || !report.levels.includes(5))
     return never('nobody has tried it on a Mac');
@@ -44,21 +42,22 @@ export function fitnessOf({ manifest, digest }: Made, report: Report | null): Fi
   for (const check of OF_IT) why.push(...notRight(check, of(check)));
   if (why.length) return never(...why);
 
-  const kinds = (['arm64', 'x86_64'] as const).filter((each) =>
-    ways.some(({ files }) => files.some((file) => file.for.includes(each))),
-  );
-  const plugins = manifest.contents.bundles.flatMap(({ components }) => components).length;
+  const kinds = runsOn(manifest);
+  const plugins = [...namesIn(manifest).values()];
   const found = kinds.map((kind) => {
-    const on = (check: string) => of(check).filter(({ about }) => about?.endsWith(MAC[kind]));
+    const its = (check: string, about: string) => {
+      const all = of(check).filter((each) => each.about === on(about, kind));
+      return all.length ? notRight(check, all) : [`${check}, ${on(about, kind)}: it was not run`];
+    };
+    const isNew = (name: string) =>
+      of('works.new').some((each) => each.about === on(name, kind) && each.outcome === 'notes');
     const against = [
-      ...ON_EACH.flatMap((check) => {
-        const all = on(check);
-        return all.length < plugins && !all.some(({ outcome }) => outcome !== 'passes')
-          ? [`${check} was not run for all of it on ${MAC[kind]}`]
-          : notRight(check, all);
-      }),
-      ...notRight('bundle.signature', on('bundle.signature')),
-      ...notRight('id.wrong', on('id.wrong')),
+      ...plugins.flatMap((name) =>
+        [...ON_EACH, ...(isNew(name) ? [] : COMPARED)].flatMap((check) => its(check, name)),
+      ),
+      ...manifest.contents.bundles.flatMap(({ name }) =>
+        ['bundle.signature', 'id.wrong'].flatMap((check) => its(check, name)),
+      ),
     ];
     return { kind, against };
   });
@@ -98,7 +97,7 @@ export async function letItself(
         : [
             {
               ...{ id, revision, from: [fit.from], for: [...fit.for] },
-              why: `Tried over ${fit.from} on ${kinds}: the same settings, controls, delay and sound`,
+              why: `Tried over ${fit.from} on ${kinds}: the same settings, controls, delay and sound, as it comes and with its controls moved`,
             },
           ]),
     ],

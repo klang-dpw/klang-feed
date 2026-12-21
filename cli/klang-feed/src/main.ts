@@ -47,7 +47,7 @@ import { publishTo, servedFrom } from './publish.ts';
 import { recover } from './recover.ts';
 import { firstRoot, newKey, nextRoot, type Signing, signRoot } from './roots.ts';
 import { brake, Reports, validate } from './validate/index.ts';
-import { isWrong, TOOL, toldOf } from './validate/report.ts';
+import { isWrong, type Report, TOOL, toldOf } from './validate/report.ts';
 import { createWeb } from './validate/web.ts';
 import { commentOf, cut, passes, verdict } from './verdict.ts';
 
@@ -74,6 +74,7 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
   klang-feed newer [<id>…] --to <file>    looks for new releases, and measures each. Loads what is in them, as “new” does
   klang-feed take <file> <id>             one of those, as the next revision of its plugin
              [--to <folder>]              title.txt and body.md, for a pull request
+  klang-feed tried <report>…              what Macs elsewhere found, for “fit” and “approve” here
   klang-feed fit <id>                     lets its newest revision install by itself, where its report shows it may
   klang-feed approve [--key <file>]       shows what would be signed, asks, and signs
              [--yes]                      without asking you
@@ -87,6 +88,7 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
   klang-feed gate --base <commit> --head <commit> --author <name> --author-id <number>   whether a proposal to an open feed may be merged
              [--open] [--try]             with its files opened, and run, as “validate” does
              [--to <file>]                what was found, for “klang-feed comment”
+             [--report <file>]            the whole report, for “klang-feed tried”
   klang-feed comment <file>…              what one or more of those say, in one comment. Ends with 1 where it may not
   klang-feed root next [--key <file>]     the next root: once a year. Shows it, and asks, as “root sign” does
              [--new <approval|online>]    with a new key, made and kept here
@@ -129,6 +131,7 @@ const parse = () =>
         head: { type: 'string' },
         author: { type: 'string' },
         'author-id': { type: 'string' },
+        report: { type: 'string' },
         try: { type: 'boolean' },
         repair: { type: 'boolean' },
       },
@@ -425,6 +428,7 @@ async function run(): Promise<number> {
       return RIGHT;
     }
     case 'gate': {
+      const kept: Report[] = [];
       const found = cut(
         await gate(
           folder,
@@ -440,10 +444,13 @@ async function run(): Promise<number> {
             ...{ web: values.unchecked ? null : createWeb(), now: new Date() },
             ...{ token: process.env.GITHUB_TOKEN, open: values.open },
             host: values.try ? await testHost() : undefined,
+            keep: (report) => void kept.push(report),
           },
         ),
       );
       if (values.to) await writeFile(resolve(values.to), `${JSON.stringify(found, null, 2)}\n`);
+      if (values.report && kept[0])
+        await writeFile(resolve(values.report), `${JSON.stringify(kept[0], null, 2)}\n`);
       else process.stdout.write(commentOf([found]));
       return passes([found]) ? RIGHT : WRONG;
     }
@@ -494,6 +501,14 @@ async function run(): Promise<number> {
       );
       return wrong.size ? WRONG : unsure.size || failed.length ? UNSURE : RIGHT;
     }
+    case 'tried':
+      if (!rest.length) needs(undefined, 'which report “klang-feed gate --report” wrote');
+      for (const line of await reports.take(
+        folder,
+        rest.map((path) => resolve(path)),
+      ))
+        say(line);
+      return RIGHT;
     case 'fit':
       say(await letItself(folder, needs(rest[0], 'which plugin: <publisher>/<plugin>'), reports));
       return RIGHT;

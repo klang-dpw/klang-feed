@@ -7,19 +7,22 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Place } from '@klang-feed/feed';
-import type { Architecture, KlangPackage, PackageFile } from '@klang-feed/package';
+import { hold } from '@klang-feed/feed/write';
+import type { KlangPackage, PackageFile } from '@klang-feed/package';
 import * as z from 'zod/mini';
 import { bring } from '../bring.ts';
 import { type FeedFolder, place as put, type Revision, Wrong } from '../folder.ts';
 import type { TestHost } from '../host.ts';
 import { digestsOf, type Made, make } from '../made.ts';
+import { beforeOf } from '../offer.ts';
 import { CHECKS, levelOnMac } from './checks.ts';
 import { contents } from './contents.ts';
 import { files } from './files.ts';
 import { form, owners, unshaped } from './form.ts';
 import { createGitHub } from './github.ts';
 import { links, project } from './links.ts';
-import { type Bringing, MAC } from './opened.ts';
+import { isCompared, isOverTheSame, joined, MAC, runsOn, triedOn } from './macs.ts';
+import type { Bringing } from './opened.ts';
 import {
   accepting,
   before,
@@ -42,7 +45,7 @@ const said = z.nullable(z.string());
 const remembered = z.looseObject({
   format: z.literal('klang-report/1'),
   ...{ package: z.string(), revision: z.number(), digest: z.string(), at: z.string() },
-  before: z._default(z.nullable(z.number()), null),
+  before: z._default(z.nullable(z.object({ revision: z.number(), digest: z.string() })), null),
   ...{ levels: z.array(z.number()), held: z.boolean() },
   checks: z.array(
     z.looseObject({
@@ -67,17 +70,35 @@ export class Reports {
     this.path = path;
   }
   async of(id: string, revision: number): Promise<Report | null> {
-    try {
-      const text = await readFile(join(this.path, id, `${revision}.json`), 'utf8');
-      const read = remembered.safeParse(JSON.parse(text));
-      // One that is damaged, or for another package, is no memory: everything is looked at again.
-      if (!read.success || read.data.package !== id || read.data.revision !== revision) return null;
-      return read.data as unknown as Report;
-    } catch (error) {
-      if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === 'ENOENT')
-        return null;
-      throw error;
+    const read = await reportIn(join(this.path, id, `${revision}.json`));
+    // One that is damaged, or for another package, is no memory: everything is looked at again.
+    return read?.package === id && read.revision === revision ? read : null;
+  }
+  /**
+   * Takes over what Macs elsewhere found: level 5, of what this folder has as they had it. What was in the files, an approval
+   * looks at itself. Answers with a line for each.
+   */
+  async take(folder: FeedFolder, paths: readonly string[]): Promise<string[]> {
+    const said: string[] = [];
+    for (const path of paths) {
+      const read = await reportIn(path);
+      if (!read) throw new Wrong(`${path} is no report.`);
+      const { package: id, revision } = read;
+      const its = (await folder.revisions()).find(
+        (one) => one.id === id && one.revision === revision,
+      );
+      if (!its || (await make(folder, its)).digest !== read.digest)
+        throw new Wrong(`${path} is of a ${id} ${revision} that this feed hasn’t.`);
+      const checks = read.checks.filter(({ check }) => levelOnMac(check) === 5);
+      const levels = read.levels.includes(5) ? [5] : [];
+      // Beside what is known of it already, or alone until it is validated here.
+      const own = await this.of(id, revision);
+      const mine = own?.digest === read.digest ? own : { ...read, levels, checks };
+      const macs = triedOn(checks).map((each) => MAC[each]);
+      await this.keep(joined(mine, { ...read, levels, checks }));
+      said.push(`${id} ${revision}: tried on ${macs.join(' and ') || 'no Mac'}`);
     }
+    return said;
   }
   /** The last of the revisions before: what is remembered of an address still counts. */
   async beforeOf(id: string, revision: number): Promise<Report | null> {
@@ -88,11 +109,31 @@ export class Reports {
       .sort((a, b) => b - a)[0];
     return last ? this.of(id, last) : null;
   }
-  keep = (report: Report): Promise<void> =>
-    put(
-      join(this.path, report.package, `${report.revision}.json`),
-      `${JSON.stringify(report, null, 2)}\n`,
+  /** With what another Mac wrote down meanwhile, which may take this one's minutes to say. */
+  async keep(report: Report): Promise<void> {
+    const at = join(this.path, report.package, `${report.revision}.json`);
+    const release = await hold(
+      join(this.path, report.package, '.lock'),
+      AbortSignal.timeout(60_000),
     );
+    try {
+      const whole = joined(report, await this.of(report.package, report.revision));
+      await put(at, `${JSON.stringify(whole, null, 2)}\n`);
+    } finally {
+      await release();
+    }
+  }
+}
+
+async function reportIn(path: string): Promise<Report | null> {
+  try {
+    const read = remembered.safeParse(JSON.parse(await readFile(path, 'utf8')));
+    return read.success ? (read.data as unknown as Report) : null;
+  } catch (error) {
+    if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === 'ENOENT')
+      return null;
+    throw error;
+  }
 }
 
 const keyOf = ({ check, about }: Pick<Result, 'check' | 'about'>) => `${check} ${about}`;
@@ -102,6 +143,8 @@ interface Subject extends Revision {
   /** Null: it can't be read, so nothing else about it can be asked. */
   readonly made: Made | null;
   readonly last: Report | null;
+  /** The one kept of it, as it is. */
+  readonly own: Report | null;
   /** This very revision was looked at before, not only one before it. */
   readonly known: boolean;
   readonly looks: Look[];
@@ -174,7 +217,7 @@ export async function validate(o: {
 }): Promise<Validated> {
   const { folder, now, web, reports: kept } = o;
   const [{ accepted, paused }, { licences }] = [await folder.decisions(), await folder.settings()];
-  const revisions = await folder.revisions();
+  const [revisions, approvals] = [await folder.revisions(), await folder.approvals()];
   const all = await Promise.all(
     (await subjectsOf(folder, o.offered, o.only)).map(async (each): Promise<Subject> => {
       const looks: Look[] = [];
@@ -188,13 +231,9 @@ export async function validate(o: {
         known && !o.anew
           ? own
           : aged(own ?? (await kept?.beforeOf(each.id, each.revision)) ?? null);
-      const earlier = revisions.filter(
-        ({ id, revision }) => id === each.id && revision < each.revision,
-      );
-      const out = o.offered.get(each.id);
-      const was = earlier.find(({ revision }) => revision === out) ?? earlier.at(-1);
+      const was = beforeOf(each, { revisions, approvals, offered: o.offered });
       const before = was ? await make(folder, was).catch(() => null) : null;
-      return { ...each, made, before, known, last, looks, failed: new Map() };
+      return { ...each, made, before, own, known, last, looks, failed: new Map() };
     }),
   );
   // Two revisions of one package may well be alike.
@@ -246,53 +285,54 @@ export async function validate(o: {
 
   // One after the other: a plugin can take gigabytes, and what was opened is gone before the next is.
   const { open, host } = o;
-  const runs = host ? await host.runs() : [];
+  const mac = host && (await host.mac());
   if (open || host)
     for (const each of subjects) {
-      const { made, before, known, last } = each;
+      const { made, before } = each;
       if (!made) continue;
       await onThisMac(folder, web, async (bringing) => {
         const of = async (one: Made) => ({ manifest: one.manifest, ...(await bringing(one)) });
         await run(each, 4, async () => contents(await of(made)));
-        if (!host) return;
+        if (!host || !mac) return;
         await run(each, 5, async () => {
           if (each.failed.has(4) || each.looks.some(isRefused))
             throw new NotNow('nothing of it was run, as its files are not what it says');
-          const looks = await works(await of(made), before && (await of(before)), { host, runs });
-          return [...looks, ...untried(made.manifest, runs, known ? last : null)];
+          const looks = await works(await of(made), before && (await of(before)), { host, mac });
+          return [...looks, ...untried(made.manifest, looks)];
         });
       });
     }
 
   const ran = subjects.map((each) => {
-    const { id, revision, made, known, last, looks, failed } = each;
-    const against = each.before?.revision ?? null;
+    const { id, revision, made, known, own, last, looks, failed } = each;
+    const against = each.before && { revision: each.before.revision, digest: each.before.digest };
     const offered = o.offered.get(id) === revision;
-    const seen = looks.map((look) =>
-      settled(look, before(last, look.check, look.about), now, offered),
+    const seen = looks.map((look) => settled(look, memoryOf(look, each, against), now, offered));
+    const rest = (made ? notDue(made.manifest, last, looks) : []).filter(
+      ({ outcome }) => !o.anew || outcome !== 'passes',
     );
-    // What a Mac found is of this very package and its files, by their digests: it stands until one looks again, and
-    // what one kind of Mac found says nothing of the other.
-    const did = (level: 4 | 5) => Boolean(level === 4 ? open || host : host) && !failed.has(level);
-    const stands = (level: 4 | 5) =>
-      known &&
-      (last?.levels.includes(level) ?? false) &&
-      // Held against another version than people have now, it says nothing of an update.
-      (level === 4 || last?.before === against);
-    const rest = (made ? notDue(made.manifest, last, looks) : []).filter((one) => {
-      const level = levelOnMac(one.check);
-      if (level === null) return !o.anew || one.outcome !== 'passes';
-      return stands(level) && (!did(level) || (level === 5 && !isOf(runs, one)));
-    });
+    // A level counts as run where there was something to look at, and somebody did.
+    const had = {
+      4: Boolean((open || host) && made?.manifest.install.some(({ how }) => how === 'ready-made')),
+      5: triedOn(looks).length > 0,
+    };
     const levels = [
       ...(!made ? [1] : web ? LEVELS.filter((level) => !failed.has(level)) : [1]),
-      ...([4, 5] as const).filter((level) => made && (did(level) || stands(level))),
+      ...([4, 5] as const).filter((level) => had[level] && !failed.has(level)),
     ].sort();
-    const report: Report = {
+    const mine: Report = {
       ...{ format: 'klang-report/1', package: id, revision, digest: made?.digest ?? NONE },
       before: against,
-      ...{ at: timeOf(now), tool: TOOL, held: false, levels },
-      checks: accepting(id, [...seen, ...rest], accepted, now).toSorted((a, b) =>
+      ...{ at: timeOf(now), tool: TOOL, held: false, levels, checks: [...seen, ...rest] },
+    };
+    // What Macs found before, or another kind of Mac did, stands: but where everything is asked anew, and that failed now.
+    const other = known
+      ? own && { ...own, levels: own.levels.filter((level) => !(o.anew && failed.has(level))) }
+      : null;
+    const whole = joined(mine, other);
+    const report: Report = {
+      ...whole,
+      checks: accepting(id, whole.checks, accepted, now).toSorted((a, b) =>
         keyOf(a).localeCompare(keyOf(b)),
       ),
     };
@@ -337,36 +377,27 @@ async function onThisMac(
     await rm(work, { recursive: true, force: true });
   }
 }
-/** What level 4 found that keeps everybody from running it. */
-const isRefused = ({ check, saw, mayPass }: Look) =>
-  saw === 'wrong' && !mayPass && levelOnMac(check) === 4 && CHECKS[check] === 'stops';
-/** Whether a result is about a kind of code that this Mac ran. */
-const isOf = (runs: readonly Architecture[], { about }: Pick<Result, 'about'>) =>
-  runs.some((each) => about?.endsWith(MAC[each]));
-/** The kinds of Mac a package is for, and that nobody has tried it on. */
-function untried(
-  manifest: KlangPackage,
-  runs: readonly Architecture[],
-  last: Report | null,
-): Look[] {
-  const tried = [...runs, ...triedOn(last)];
-  return runsOn(manifest).map((each): Look => {
+/**
+ * What a look is held against. What a Mac says now is its whole answer: one that can't compare has not found it the same,
+ * whatever another version before gave.
+ */
+function memoryOf(look: Look, { known, last }: Subject, against: Report['before']): Result | null {
+  const was = before(last, look.check, look.about);
+  if (levelOnMac(look.check) === null) return was;
+  const isOfThis =
+    known && last && (!isCompared(look.check) || isOverTheSame(last, { before: against }));
+  return isOfThis && look.saw !== 'nothing' ? was : null;
+}
+/** What level 4 found that keeps everybody from running it, a signature that nobody could confirm among it. */
+const isRefused = ({ check, saw }: Look) =>
+  saw === 'wrong' && levelOnMac(check) === 4 && CHECKS[check] === 'stops';
+/** The kinds of Mac a package is for, and whether this is one it was tried on. */
+const untried = (manifest: KlangPackage, looks: readonly Look[]): Look[] =>
+  runsOn(manifest).map((each): Look => {
     const [check, about] = ['works.untried', MAC[each]] as const;
-    if (tried.includes(each)) return { check, about, saw: 'right' };
+    if (triedOn(looks).includes(each)) return { check, about, saw: 'right' };
     return { check, about, saw: 'wrong', found: 'nobody has tried it on one' };
   });
-}
-const MACS = ['arm64', 'x86_64'] as const;
-/** The kinds of Mac that a package has files for. */
-export function runsOn({ install }: KlangPackage): Architecture[] {
-  const files = install.flatMap((way) => (way.how === 'ready-made' ? way.files : []));
-  return MACS.filter((each) => files.some((file) => file.for.includes(each)));
-}
-/** Those a report says it was tried on, however that went. */
-export const triedOn = (report: Report | null): Architecture[] =>
-  MACS.filter((each) =>
-    report?.checks.some((one) => one.check === 'works.loads' && isOf([each], one)),
-  );
 /** GitHub, when nobody is asked. */
 const NOBODY = {
   project: async () => {
@@ -394,6 +425,8 @@ const aged = (was: Report | null): Report | null =>
     checks: was.checks.map((each) => ({ ...each, at: timeOf(new Date(0)) })),
   };
 
+const isOfForm = (check: string) =>
+  check.startsWith('form.') || check === 'id.lost' || check === 'signer.changed';
 /** What was not looked at now because it was not time yet, and is still the package's. */
 function notDue(manifest: KlangPackage, last: Report | null, looks: readonly Look[]): Result[] {
   // One look at a link, or a file, says all there is to say of it: one that is gone is not also hollow.
@@ -404,10 +437,10 @@ function notDue(manifest: KlangPackage, last: Report | null, looks: readonly Loo
   return (last?.checks ?? []).filter(
     (each) =>
       !seen.has(thing(each)) &&
-      !each.check.startsWith('form.') &&
+      // What the package says is asked every time, and what Macs found is another's to keep (macs.ts).
+      !isOfForm(each.check) &&
+      levelOnMac(each.check) === null &&
       (each.about === null ||
-        // Of the very same package: whoever calls knows.
-        levelOnMac(each.check) !== null ||
         (each.check === 'tag.moved'
           ? each.about.endsWith(` ${manifest.release?.tag}`)
           : whole.includes(JSON.stringify(each.about)))),
