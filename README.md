@@ -61,5 +61,6 @@ gh attestation verify klang-feed-1.0.0-macos.tar.gz --repo <this repository> \
   --signer-workflow <this repository>/.github/workflows/release.yml --source-ref refs/tags/v1.0.0
 ```
 
-**Status: draft.** This repository is being written before it is published; nothing here is released, and the
-specifications may still change without a new version until they are.
+**Status: young.** Before version 1.0.0 the specifications may still change without a new version of their own.
+
+**Licence.** Not chosen yet. Until it is, everybody may read this and check it, and nobody has leave to pass it on.

@@ -1,10 +1,10 @@
 {
   "name": "@klang-feed/verify",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "What may be taken from an archive, the bundle digest, the receipt, and checking a Mac",
   "exports": { ".": { "source": "./src/index.ts", "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
   "files": ["dist"],
-  "dependencies": { "@klang-feed/feed": "0.0.1", "@klang-feed/package": "0.0.1", "zod": "4.6.7" }
+  "dependencies": { "@klang-feed/feed": "0.1.0", "@klang-feed/package": "0.1.0", "zod": "4.6.7" }
 }
