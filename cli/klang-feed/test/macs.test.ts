@@ -315,6 +315,25 @@ test('what Macs elsewhere found is taken over: that it works, of what this feed 
     `${ID} 1: tried on Intel`,
   ]);
   await assert.rejects(reports.take(folder, [strange]), /this feed hasn’t/);
+  // Tried again, on one of them: the newer word counts, in whichever order they are given, and the other Mac's stays.
+  const again = (at: string, outcome: Result['outcome']) => {
+    const said = of('x86_64');
+    const checks = said.checks.map((one) =>
+      one.check === 'works.loads' ? { ...one, outcome, at } : one,
+    );
+    writeFileSync(strange, JSON.stringify({ ...said, at, checks }));
+    return reports.take(folder, [strange]);
+  };
+  const loads = async () =>
+    (await reports.of(ID, 1))?.checks
+      .filter(({ check }) => check === 'works.loads')
+      .map(({ about, outcome }) => `${about?.split(', ')[1]} ${outcome}`)
+      .sort();
+  await again('2027-01-11T08:00:00Z', 'stops');
+  assert.deepStrictEqual(await loads(), ['Apple silicon passes', 'Intel stops']);
+  await again('2027-01-12T08:00:00Z', 'passes');
+  await again('2027-01-11T08:00:00Z', 'stops');
+  assert.deepStrictEqual(await loads(), ['Apple silicon passes', 'Intel passes']);
   const { report: after } = await run(studio, 1, null, { open: true });
   assert.deepStrictEqual(after.levels, [1, 4, 5]);
   assert.strictEqual(after.checks.filter(({ check }) => check === 'works.loads').length, 2);

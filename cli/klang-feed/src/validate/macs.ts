@@ -32,6 +32,21 @@ export const triedOn = (checks: readonly Pick<Result, 'check' | 'about'>[]): Arc
 export const isOverTheSame = (one: Pick<Report, 'before'>, other: Pick<Report, 'before'>) =>
   one.before?.digest === other.before?.digest;
 
+/** When it was last tried on a kind of Mac; none: never. */
+const lastOn = (mac: Architecture, { checks }: Report): string =>
+  checks
+    .filter((one) => one.check === 'works.loads' && isOn(mac, one))
+    .reduce((last, { at }) => (at > last ? at : last), '');
+/** A report without what a kind of Mac said of the package before it tried it again for the other one. */
+export function withoutOlder(report: Report, other: Report): Report {
+  if (other.digest !== report.digest || !isOverTheSame(report, other)) return report;
+  const again = MACS.filter((mac) => lastOn(mac, other) > lastOn(mac, report));
+  const isOlder = (one: Result) =>
+    levelOnMac(one.check) === 5 &&
+    one.check !== 'works.untried' &&
+    again.some((mac) => isOn(mac, one));
+  return { ...report, checks: report.checks.filter((one) => !isOlder(one)) };
+}
 /** A report with what another one of the same package knows besides: what no Mac looked at for the first. */
 export function joined(report: Report, other: Report | null): Report {
   if (!other || other.digest !== report.digest) return report;

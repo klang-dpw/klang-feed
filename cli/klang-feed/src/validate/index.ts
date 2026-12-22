@@ -21,7 +21,7 @@ import { files } from './files.ts';
 import { form, owners, unshaped } from './form.ts';
 import { createGitHub } from './github.ts';
 import { links, project } from './links.ts';
-import { isCompared, isOverTheSame, joined, MAC, runsOn, triedOn } from './macs.ts';
+import { isCompared, isOverTheSame, joined, MAC, runsOn, triedOn, withoutOlder } from './macs.ts';
 import type { Bringing } from './opened.ts';
 import {
   accepting,
@@ -96,7 +96,8 @@ export class Reports {
       const own = await this.of(id, revision);
       const mine = own?.digest === read.digest ? own : { ...read, levels, checks };
       const macs = triedOn(checks).map((each) => MAC[each]);
-      await this.keep(joined(mine, { ...read, levels, checks }));
+      const theirs = { ...read, levels, checks };
+      await this.keep(joined(withoutOlder(mine, theirs), theirs));
       said.push(`${id} ${revision}: tried on ${macs.join(' and ') || 'no Mac'}`);
     }
     return said;
