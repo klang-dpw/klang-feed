@@ -9,7 +9,7 @@ import { shorter } from '../words.ts';
 import { CHECKS, type Check, type Outcome } from './checks.ts';
 import { isCompared } from './macs.ts';
 
-export const TOOL = { name: 'klang-feed', version: '0.0.0' };
+export const TOOL = { name: 'klang-feed', version: '0.0.1' };
 
 /** What a level saw, before it is held against what was seen before. */
 export interface Look {
