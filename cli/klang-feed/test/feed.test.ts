@@ -15,7 +15,7 @@ import {
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { promisify } from 'node:util';
-import { type Ask, FeedProblem, fetchPicture } from '@klang-feed/feed';
+import { type Ask, FeedProblem, fetchMedia } from '@klang-feed/feed';
 import {
   type Body,
   bodyOf,
@@ -109,11 +109,11 @@ describe('a studio’s feed', () => {
     assert.ok(media);
     const into = join(studio.top, 'picture');
     const never = new AbortController().signal;
-    await fetchPicture(studio.place.source, { id: 'acme/gate', media }, into, never);
+    await fetchMedia(studio.place.source, { id: 'acme/gate', media }, into, never);
     assert.strictEqual(readFileSync(into).length, media.bytes);
     const other = { ...media, bytes: media.bytes + 1 };
     await assert.rejects(
-      fetchPicture(studio.place.source, { id: 'acme/gate', media: other }, `${into}-2`, never),
+      fetchMedia(studio.place.source, { id: 'acme/gate', media: other }, `${into}-2`, never),
       /not the one its signer names/,
     );
   });

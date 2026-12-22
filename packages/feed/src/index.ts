@@ -18,7 +18,7 @@ export {
   openFeed,
   type View,
 } from './feed.ts';
-export { type Expected, fetchInto, fetchPicture } from './fetch.ts';
+export { type Expected, fetchInto, fetchMedia } from './fetch.ts';
 export { feedId, filePath, ID, mediaPath, packagePath, storedAt } from './form.ts';
 export type * from './interfaces.ts';
 export { FeedProblem, KINDS, type Kind } from './problem.ts';

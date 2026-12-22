@@ -56,11 +56,11 @@ export const checkPackage = (path: string): Promise<OpenedPackage> =>
   });
 
 /**
- * One of the plugin's files out of an open package, onto the disk. `into` never holds other bytes than the manifest
+ * A file out of an open package, one of the plugin's or a sound, onto the disk. `into` never holds other bytes than the manifest
  * names: they are compared before it has its name.
  */
 export async function takeOut(
-  file: OpenedPackage['carried'][number],
+  file: Pick<OpenedPackage['sounds'][number], 'parts'>,
   into: string,
   signal?: AbortSignal,
 ): Promise<void> {

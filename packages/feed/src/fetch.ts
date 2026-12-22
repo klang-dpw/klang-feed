@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { rename, rm } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
-import type { KlangPackage } from '@klang-feed/package';
+import { ENDINGS, type KlangPackage } from '@klang-feed/package';
 import { mediaPath, storedAt } from './form.ts';
 import type { FeedSource } from './interfaces.ts';
 import { FeedProblem } from './problem.ts';
@@ -48,14 +48,14 @@ export async function fetchInto(
  * A picture or sound a package names, without another read of the feed: whoever read its manifest out of the feed, or
  * out of a package, knows its digest, which is all there is to check.
  */
-export async function fetchPicture(
+export async function fetchMedia(
   source: FeedSource,
   { id, media }: { readonly id: string; readonly media: KlangPackage['media'][number] },
   into: string,
   signal: AbortSignal,
 ): Promise<void> {
   const { sha256, bytes } = media;
-  const path = mediaPath(id, sha256, media.type.split('/')[1] as string);
+  const path = mediaPath(id, sha256, ENDINGS[media.type]);
   const stream = await source.stream(storedAt(path, sha256), { most: bytes, signal });
   if (stream === 'missing') throw new FeedProblem('missing', `It has no ${path}.`);
   await fetchInto(stream, into, { bytes, sha256 }, signal);
