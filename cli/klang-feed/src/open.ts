@@ -126,9 +126,10 @@ export async function wrongInOpen(folder: FeedFolder): Promise<string[]> {
       const made = await make(folder, of).catch((error: unknown) => void words(error));
       if (made)
         wrong.push(
-          ...(await wrongWith(folder, made, who ?? null)).map(
-            (why) => `${id} ${of.revision}: ${why}`,
-          ),
+          ...[
+            ...(await wrongWith(folder, made, who ?? null)),
+            ...(of.revision > last ? await unexplained(folder, made) : []),
+          ].map((why) => `${id} ${of.revision}: ${why}`),
         );
     }
     const is = await shown(folder, newest).catch((error: unknown) => void words(error));
@@ -176,6 +177,18 @@ async function wrongInList(folder: FeedFolder): Promise<string[]> {
     `${LIST} is not as it was made, and no proposal changes it. Get it back: git restore ${LIST}. Whoever keeps the feed makes it anew with “klang-feed pages”`,
   ];
 }
+/**
+ * Sounds that nobody could make again who doubts what they hear. Asked of what is proposed alone: a feed that was brought
+ * back from what it published has lost how its older ones were made, as that is not published.
+ */
+async function unexplained(folder: FeedFolder, made: Made): Promise<string[]> {
+  const recipes = new Set((await folder.recipes(made)).map(({ sha256 }) => sha256));
+  return examplesOf(made.manifest).flatMap(({ example }) =>
+    recipes.has(example.sha256)
+      ? []
+      : [`examples.json doesn’t say how “${example.title}” was made`],
+  );
+}
 async function wrongWith(folder: FeedFolder, made: Made, who: Publisher | null): Promise<string[]> {
   const { manifest } = made;
   const pictures = [...made.media].flatMap(([path, bytes]) =>
@@ -208,11 +221,6 @@ async function wrongWith(folder: FeedFolder, made: Made, who: Publisher | null):
       wrong.push(
         `${path.split('/').at(-1)} is more than 16-bit sound. Make it with “klang-feed example”, which leaves tags out`,
       );
-  // Whoever doubts what they hear can make it again.
-  const recipes = new Set((await folder.recipes(made)).map(({ sha256 }) => sha256));
-  for (const { example } of examplesOf(manifest))
-    if (!recipes.has(example.sha256))
-      wrong.push(`examples.json doesn’t say how “${example.title}” was made`);
   const { install, licence, product } = manifest;
   if (install.length && !picturesOf(manifest).length) wrong.push('it has no picture of its window');
   if (!licence.texts.length) wrong.push('it links to no text of its licence');

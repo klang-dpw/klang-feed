@@ -24,6 +24,7 @@ export const CHECKS = {
   'bundle.measured': 'stops',
   'bundle.agreement': 'stops',
   'bundle.more': 'notes',
+  'sound.level': 'warns',
   'id.wrong': 'stops',
   'works.kind': 'warns',
   'works.named': 'notes',
@@ -50,7 +51,11 @@ export type Check = keyof typeof CHECKS;
  * for as long as that is the same.
  */
 export const levelOnMac = (check: string): 4 | 5 | null =>
-  check.startsWith('bundle.') ? 4 : check.startsWith('works.') || check === 'id.wrong' ? 5 : null;
+  /^(?:bundle|sound)\./.test(check)
+    ? 4
+    : check.startsWith('works.') || check === 'id.wrong'
+      ? 5
+      : null;
 /** What a person may take as it is: a warning, and a licence only where GitHub can't tell which it is. */
 export const canAccept = (check: string): boolean =>
   check === 'rights.licence' ||

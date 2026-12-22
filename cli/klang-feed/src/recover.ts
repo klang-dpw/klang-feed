@@ -18,6 +18,7 @@ import {
   standsFor,
   storedAt,
 } from '@klang-feed/feed/write';
+import { examplesOf } from '@klang-feed/package';
 import { outOfPackage } from './add.ts';
 import type { Decisions } from './documents.ts';
 import { type Approval, type FeedFolder, Wrong } from './folder.ts';
@@ -74,7 +75,7 @@ export async function recover(
   const work = await workFolder('recover');
   try {
     const packages = await packagesOf(folder, policyOf(last), {
-      ...{ files, work },
+      ...{ files, work, notes },
       async take({ path, length, sha256 }) {
         const got = await source.stream(storedAt(path, sha256), { most: length, signal });
         if (got === 'missing') throw new Wrong(`What is published lacks ${path}.`);
@@ -257,6 +258,7 @@ async function packagesOf(
   o: {
     readonly files: readonly PluginFile[];
     readonly work: string;
+    readonly notes: string[];
     readonly take: (file: PluginFile) => Promise<string>;
   },
 ): Promise<string[]> {
@@ -281,6 +283,10 @@ async function packagesOf(
         right: async (of) => void (await make(folder, of)),
       });
       found.push(`${id} ${revision}`);
+      if (examplesOf(manifest).length)
+        o.notes.push(
+          `How the sound examples of ${id} ${revision} were made is nowhere but in the copy that was lost: its examples.json. The sounds are back, and the next release needs them made anew.`,
+        );
     }
   return found;
 }

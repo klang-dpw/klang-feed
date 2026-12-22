@@ -718,12 +718,13 @@ describe('sound examples', () => {
       const value = await writeManifest(of(...ONE.media, before, example(wet)));
       const sounds = [dry, wet].map(inMemory);
       writeFileSync(path, await together(pack(value, { pictures: [PICTURE], sounds }, SUMS)));
-      for (const each of [PICTURE, dry, wet]) {
-        assert.strictEqual(await takeMedia(path, digestOf(each), into), true);
-        assert.deepStrictEqual(new Uint8Array(readFileSync(into)), new Uint8Array(each));
-      }
-      assert.strictEqual(await takeMedia(path, digestOf(other), join(top, 'none')), false);
-      assert.deepStrictEqual(readdirSync(top).sort(), ['a.klang-package', 'out']);
+      const asked = [PICTURE, dry, wet].map((each, index) => [`${into}${index}`, each] as const);
+      const wanted = new Map<string, string>(asked.map(([to, each]) => [to, digestOf(each)]));
+      const taken = await takeMedia(path, wanted.set(join(top, 'none'), digestOf(other)));
+      assert.deepStrictEqual([...taken], [`${into}0`, `${into}1`, `${into}2`]);
+      for (const [to, each] of asked)
+        assert.deepStrictEqual(new Uint8Array(readFileSync(to)), new Uint8Array(each));
+      assert.deepStrictEqual(readdirSync(top).sort(), ['a.klang-package', 'out0', 'out1', 'out2']);
     } finally {
       rmSync(top, { recursive: true });
     }

@@ -446,6 +446,21 @@ describe('taking away', () => {
     };
     const since = `${day(8).slice(0, 19)}Z`;
     assert.deepStrictEqual(await gone(url, since), [{ url, since }]);
+    // However many there are, and however long, a withdrawal goes out with them.
+    const long = `https://example.org/${'a'.repeat(1900)}`;
+    const report = (await reports.of('acme/gate', 1)) ?? assert.fail();
+    const [look] = report.checks;
+    const checks = Array.from({ length: 900 }, (_, index) => ({
+      ...look,
+      about: `${long}${index}`,
+    }));
+    writeFileSync(
+      join(reports.path, 'acme/gate/1.json'),
+      JSON.stringify({ ...report, checks: [...checks, look] }),
+    );
+    await studio.publish({ reports });
+    rmSync(join(reports.path, 'acme/gate/1.json'));
+    await gone(url, since);
     await studio.publish({ reports });
     const { feed } = await studio.mac();
     const shown = () => feed.read(async (view) => (await view.offered()).map(({ gone }) => gone));

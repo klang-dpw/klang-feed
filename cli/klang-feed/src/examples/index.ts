@@ -212,12 +212,19 @@ function placed(
   const heard = new Set(all.flatMap((each) => (each.role === 'example' ? [each.before] : [])));
   const kept = all.filter((each) => each.role !== 'before' || heard.has(each.sha256));
   const digests = new Set(kept.map((each) => each.sha256));
+  const files = media.filter(({ bytes }) => {
+    const digest = digestOf(bytes);
+    return digests.has(digest) && digest !== sha256 && digest !== made.sha256;
+  });
   const name = nameOf(made.title);
-  const files: MediaFile[] = [
-    ...media.filter(({ bytes }) => ![sha256, made.sha256].includes(digestOf(bytes))),
-    { name: `${name}-before.flac`, bytes: o.sides.before },
-    { name: `${name}.flac`, bytes: o.sides.example },
-  ].filter(({ bytes }) => digests.has(digestOf(bytes)));
+  for (const [as, bytes] of [
+    [`${name}-before`, o.sides.before],
+    [name, o.sides.example],
+  ] as const) {
+    // Two titles may well come to one name, and a disk may not tell large letters from small.
+    const taken = files.some((each) => each.name.toLowerCase() === `${as}.flac`);
+    files.push({ name: `${as}${taken ? `-${digestOf(bytes).slice(0, 12)}` : ''}.flac`, bytes });
+  }
   return {
     folder,
     manifest: { ...manifest, media: kept },

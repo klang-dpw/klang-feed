@@ -39,7 +39,9 @@ import type { Web } from './validate/web.ts';
 import { leaveFolder, workFolder } from './work.ts';
 
 /** The most pages a status calls gone (klang-feed/1 §3.3). */
+/** How many dead pages a status names, and how much of its 1 MB they take: a pause or a withdrawal always has room. */
 const MOST_GONE = 2000;
+const GONE_BYTES = 256 * 1024;
 const streamOf = (bytes: Uint8Array<ArrayBuffer>) => async () => new Blob([bytes]).stream();
 
 /** What is out, as far as it still says: a place that is damaged may say less than was ever said there. */
@@ -125,12 +127,19 @@ export async function statusOf(
   };
 }
 /** Those that were gone first, where there are more than a status holds, by their address. */
-const longest = (gone: ReadonlyMap<string, string>): NonNullable<Status['gone']> =>
-  [...gone]
+function longest(gone: ReadonlyMap<string, string>): NonNullable<Status['gone']> {
+  const all = [...gone]
     .map(([url, since]) => ({ url, since }))
     .sort((a, b) => (a.since < b.since ? -1 : 1))
-    .slice(0, MOST_GONE)
-    .sort((a, b) => (a.url < b.url ? -1 : 1));
+    .slice(0, MOST_GONE);
+  let [most, room] = [0, GONE_BYTES];
+  for (const each of all) {
+    room -= Buffer.byteLength(JSON.stringify(each)) + 1;
+    if (room < 0) break;
+    most += 1;
+  }
+  return all.slice(0, most).sort((a, b) => (a.url < b.url ? -1 : 1));
+}
 
 export async function publishTo(
   folder: FeedFolder,

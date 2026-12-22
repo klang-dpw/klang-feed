@@ -13,7 +13,7 @@ cli/klang-feed ───┼─→ packages/verify ─→ packages/feed ─→ pa
 | Owner | What it alone knows |
 | --- | --- |
 | `package/manifest`, `package/file` | What a package may say, and how it lies in its ZIP |
-| `package/media`, `/flac`, `/webp` | Which pictures and sounds a package may have, and that a file is one and nothing else |
+| `package/media`, `/flac`, `/webp` | Which pictures and sounds a package may have, and what a file's own head says it is |
 | `package/links` | Which pages a package sends people to |
 | `package/placing` | What a way places on one Mac, and where |
 | `feed/tuf` | TUF. The only file that knows `tuf-js` and its models |

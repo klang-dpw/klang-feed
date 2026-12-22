@@ -37,6 +37,7 @@ import {
   timeOf,
 } from './report.ts';
 import { rights } from './rights.ts';
+import { sounds } from './sounds.ts';
 import { NotNow, reason, type Web } from './web.ts';
 import { works } from './works.ts';
 
@@ -292,7 +293,10 @@ export async function validate(o: {
       if (!made) continue;
       await onThisMac(folder, web, async (bringing) => {
         const of = async (one: Made) => ({ manifest: one.manifest, ...(await bringing(one)) });
-        await run(each, 4, async () => contents(await of(made)));
+        await run(each, 4, async () => {
+          const from = await of(made);
+          return [...(await contents(from)), ...(await sounds(made, from.work))];
+        });
         if (!host || !mac) return;
         await run(each, 5, async () => {
           if (each.failed.has(4) || each.looks.some(isRefused))

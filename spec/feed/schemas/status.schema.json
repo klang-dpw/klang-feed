@@ -129,7 +129,7 @@
           "url": {
             "type": "string",
             "pattern": "^https://",
-            "maxLength": 400
+            "maxLength": 2048
           },
           "since": {
             "type": "string",

@@ -76,21 +76,30 @@ export async function takeOut(
 }
 
 /**
- * A picture or a sound of the package file at `path`, onto the disk, by its digest. False: it has none that is so. Like
- * `takeOut`, `into` never holds other bytes.
+ * Pictures and sounds of the package file at `path`, onto the disk: `wanted` says where each goes, with its digest. Answers
+ * with the places that have theirs now. All in one reading, as a file is looked through whole each time. Like `takeOut`,
+ * no place ever holds other bytes.
  */
-export const takeMedia = (path: string, sha256: string, into: string): Promise<boolean> =>
+export const takeMedia = (
+  path: string,
+  wanted: ReadonlyMap<string, string>,
+): Promise<ReadonlySet<string>> =>
   withPackage(path, async ({ pictures, sounds }) => {
-    const picture = pictures.get(sha256);
-    const found = picture
-      ? {
-          async *parts() {
-            yield picture;
-          },
-        }
-      : sounds.find((each) => each.sha256 === sha256);
-    if (found) await takeOut(found, into);
-    return found !== undefined;
+    const taken = new Set<string>();
+    for (const [into, sha256] of wanted) {
+      const picture = pictures.get(sha256);
+      const found = picture
+        ? {
+            async *parts() {
+              yield picture;
+            },
+          }
+        : sounds.find((each) => each.sha256 === sha256);
+      if (!found) continue;
+      await takeOut(found, into);
+      taken.add(into);
+    }
+    return taken;
   });
 
 /** Makes a package file, and answers with its digest. One that can't be made leaves none, and no half of one. */

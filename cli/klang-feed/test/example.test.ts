@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -10,6 +18,8 @@ import { again, controls, example } from '../src/examples/index.ts';
 import { loudness } from '../src/examples/loudness.ts';
 import { flacOf, readSound, type Sound } from '../src/examples/sound.ts';
 import { make } from '../src/made.ts';
+import { recover } from '../src/recover.ts';
+import { sounds } from '../src/validate/sounds.ts';
 import { fixturePackage, fixtureZip, host, makeFixture, root } from './fixture.ts';
 import { Studio } from './studio.ts';
 
@@ -147,8 +157,21 @@ test('an example goes into the plugin’s draft with how it was made, and is mad
     Math.abs((wet as number) - (was as number)) < 0.1 && Math.abs((was as number) + 18) < 0.1,
   );
 
+  // One whose title comes to the same name takes nothing of the first away.
+  const aside = join(studio.top, 'aside');
+  cpSync(drafted.folder, aside, { recursive: true });
+  const other = { ...asked, title: 'Two tones?', set: ['Gain=1.5'] };
+  const both = await example(studio.folder, other, tools);
+  assert.strictEqual(examplesOf(both.manifest).length, 2);
+  assert.strictEqual(
+    readdirSync(join(both.folder, 'media')).length,
+    new Set(both.manifest.media.map(({ sha256 }) => sha256)).size,
+  );
+  rmSync(both.folder, { recursive: true });
+  cpSync(aside, drafted.folder, { recursive: true });
+
   // Another of the same title takes its place, with what it was heard against.
-  const later = await example(studio.folder, { ...asked, set: ['Gain=1'], asItIs: true }, tools);
+  const later = await example(studio.folder, { ...asked, set: ['Gain=0.5'], asItIs: true }, tools);
   assert.deepStrictEqual(
     later.manifest.media.map(({ role }) => role),
     ['interface', 'before', 'example'],
@@ -157,7 +180,30 @@ test('an example goes into the plugin’s draft with how it was made, and is mad
   const of = (await studio.folder.revisions()).at(-1) ?? assert.fail();
   assert.strictEqual((await studio.folder.recipes(of)).length, 1);
   assert.strictEqual((await make(studio.folder, of)).media.size, 3);
+  // Whoever says that both are equally loud is held to it.
+  const made = await make(studio.folder, of);
+  const saying = (matched: boolean) => ({
+    ...made.manifest,
+    media: made.manifest.media.map((each) =>
+      each.role === 'example' ? { ...each, matched } : each,
+    ),
+  });
+  const heardOf = async (matched: boolean) => {
+    const [look] = await sounds({ ...made, manifest: saying(matched) }, studio.top);
+    return look?.found ?? look?.saw;
+  };
+  assert.strictEqual(await heardOf(false), 'right');
+  assert.match((await heardOf(true)) ?? '', /equally loud, and it is 1\.\d dB quieter/);
   await assert.rejects(again(studio.folder, { id, sounds: [zip] }, tools), /made of tones.flac/);
   const anew = await again(studio.folder, { id, sounds: [sound] }, tools);
   assert.deepStrictEqual(anew.manifest.media, later.manifest.media);
+
+  // How they were made is nowhere but in the folder: whoever lost it is told, and held up by nothing.
+  await studio.approve();
+  await studio.publish();
+  for (const lost of ['publishers', 'drafts'])
+    rmSync(join(studio.folder.path, lost), { recursive: true });
+  const { notes } = await recover(studio.folder, studio.place.source);
+  assert.match(notes.join(), /sound examples of acme\/slow/);
+  assert.strictEqual((await studio.folder.recipes(of)).length, 0);
 });
