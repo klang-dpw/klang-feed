@@ -7,6 +7,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -685,7 +686,12 @@ describe('what a signature says yes to', () => {
     await studio.approve();
     studio.keys.approval = pemSigner(makeKey('p256'));
     const { root: signer, approval } = studio.keys;
-    await nextRoot(studio.folder, { approval: approval.public, signer, at: studio.at, confirm });
+    await nextRoot(studio.folder, {
+      approval: approval.public,
+      signers: [signer],
+      at: studio.at,
+      confirm,
+    });
     const { changes } = await prepare(studio.folder, { at: studio.at, source: null });
     assert.deepStrictEqual(
       changes.changed.map(({ revision }) => revision),
@@ -1097,7 +1103,12 @@ describe('what is out', () => {
     writeFileSync(DECISIONS(studio), before);
     studio.keys.online = pemSigner(makeKey('ed25519'));
     const { root: signer, online } = studio.keys;
-    await nextRoot(studio.folder, { online: online.public, signer, at: studio.at, confirm });
+    await nextRoot(studio.folder, {
+      online: online.public,
+      signers: [signer],
+      at: studio.at,
+      confirm,
+    });
     await studio.approve();
     // The next one goes out all the same.
     await decide(studio.folder, 'pause', ['acme/echo', '1'], { why: 'Harm', from: 'feed' });
@@ -1135,7 +1146,12 @@ describe('what is out', () => {
       const stolen = studio.keys.online;
       studio.keys.online = pemSigner(makeKey('ed25519'));
       const { root: signer, online } = studio.keys;
-      await nextRoot(studio.folder, { online: online.public, signer, at: studio.at, confirm });
+      await nextRoot(studio.folder, {
+        online: online.public,
+        signers: [signer],
+        at: studio.at,
+        confirm,
+      });
       return stolen;
     };
     const out = (studio: Studio, name: string) => join(studio.out, 'metadata', name);
@@ -1385,7 +1401,12 @@ describe('what is out', () => {
     await studio.folder.decide(() => before);
     studio.keys.online = pemSigner(makeKey('ed25519'));
     const { root: signer, online } = studio.keys;
-    await nextRoot(studio.folder, { online: online.public, signer, at: studio.at, confirm });
+    await nextRoot(studio.folder, {
+      online: online.public,
+      signers: [signer],
+      at: studio.at,
+      confirm,
+    });
     await studio.approve();
     const { doubted, carried } = await studio.publish({ history });
     assert.deepStrictEqual([doubted.map(({ reason }) => reason), carried], [['Harm'], []]);
@@ -1414,7 +1435,12 @@ describe('what is out', () => {
     const stolen = studio.keys.approval;
     const fresh = pemSigner(makeKey('p256'));
     const { root: signer } = studio.keys;
-    await nextRoot(studio.folder, { approval: fresh.public, signer, at: studio.at, confirm });
+    await nextRoot(studio.folder, {
+      approval: fresh.public,
+      signers: [signer],
+      at: studio.at,
+      confirm,
+    });
     studio.keys = { ...studio.keys, approval: fresh };
     await studio.approve();
     await studio.publish();
@@ -1504,7 +1530,7 @@ describe('the root', () => {
     const online = studio.keys.online.public;
     const signer = studio.keys.root;
     assert.deepStrictEqual(
-      await nextRoot(studio.folder, { online, signer, at: studio.at, confirm }),
+      await nextRoot(studio.folder, { online, signers: [signer], at: studio.at, confirm }),
       {
         ...{ number: 2, done: true },
       },
@@ -1519,7 +1545,7 @@ describe('the root', () => {
     await studio.begin();
     const [first, second] = [studio.keys.root, pemSigner(makeKey('p256'))];
     const root = { keys: [first.public, second.public], threshold: 2 };
-    const next = await nextRoot(studio.folder, { root, signer: first, at: studio.at, confirm });
+    const next = await nextRoot(studio.folder, { root, signers: [first], at: studio.at, confirm });
     assert.deepStrictEqual(next, { number: 2, done: false });
     assert.strictEqual((await studio.folder.roots()).length, 1);
     // Somebody put another in its place, with a name under it: the second sees what it says, and it counts for nobody.
@@ -1550,7 +1576,7 @@ describe('the root', () => {
       ...[1, 2].map(() => pemSigner(makeKey('p256'))),
     ] as [Signer, Signer, Signer];
     const root = { keys: [first.public, second.public], threshold: 2 };
-    await nextRoot(studio.folder, { root, signer: first, at: studio.at, confirm });
+    await nextRoot(studio.folder, { root, signers: [first], at: studio.at, confirm });
     const path = join(studio.folder.path, 'feed/root/next.json');
     const right = readFileSync(path);
     type Root = Body & {
@@ -1632,6 +1658,63 @@ test('a feed begins with keys that lie elsewhere, and its root’s keys are repl
       (await run(...command)).said,
       /has begun: get its roots back|feed’s folder already/,
     );
+});
+
+test('the only root key was copied by somebody: a new one takes its place, and the old one counts no more', async () => {
+  using studio = new Studio();
+  const run = commandOf(studio);
+  assert.strictEqual((await run('init', '--name', 'Acme', '--no-passphrase')).code, 0);
+  const [feed = ''] = readdirSync(join(studio.top, 'keys'));
+  // Off the Mac, as it is kept: on a stick, of which another was lost.
+  const stick = join(studio.top, 'stick.pem');
+  renameSync(join(studio.top, 'keys', feed, 'root.pem'), stick);
+  const made = ['root', 'next', '--new', 'root', '--no-passphrase', '--yes', '--key', stick];
+  const { code, said } = await run(...made);
+  assert.strictEqual(code, 0, said);
+  assert.match(said, /! the root’s keys: [\s\S]*Root 2 counts now/);
+  assert.doesNotMatch(said, /Then approve/);
+  assert.match((await run(...made)).said, /none of the root’s/);
+  const own = join(studio.top, 'keys', feed, 'root.pem');
+  assert.match(
+    (await run('root', 'next', '--yes', '--no-passphrase', '--new', 'online', '--key', own)).said,
+    /Root 3 counts now/,
+  );
+});
+
+test('a passphrase is never none by a slip, and one mistyped is asked for again', async () => {
+  using studio = new Studio();
+  /** Somebody at the keyboard: what is asked, and what they type. */
+  const typing = async (args: string, answers: readonly (readonly [string, string])[]) => {
+    const main = join(import.meta.dirname, '../src/main.ts');
+    const script = [
+      'set timeout 20',
+      `spawn {${process.execPath}} --conditions=source {${main}} --feed {${studio.folder.path}} ${args}`,
+      ...answers.map(([asked, typed]) => `expect -re {${asked}}; send {${typed}}; send "\\r"`),
+      'expect eof; exit [lindex [wait] 3]',
+    ].join('\n');
+    const env = { ...process.env, KLANG_FEED_KEYS: join(studio.top, 'keys') };
+    return promisify(execFile)('/usr/bin/expect', ['-c', script], { env }).then(
+      ({ stdout }) => ({ code: 0, said: stdout }),
+      (error) => ({ code: error.code as number, said: `${error.stdout}${error.stderr}` }),
+    );
+  };
+  const none = await typing('init --name Acme', [['or more\\): ', '']]);
+  assert.strictEqual(none.code, 1, none.said);
+  assert.match(none.said, /whoever has the file has the key/);
+  assert.ok(!existsSync(join(studio.top, 'keys')));
+  const words = 'five words that are thrown away';
+  const begun = await typing('init --name Acme', [
+    ['or more\\): ', words],
+    ['Once more:', words],
+  ]);
+  assert.strictEqual(begun.code, 0, begun.said);
+  const [feed = ''] = readdirSync(join(studio.top, 'keys'));
+  assert.match(readFileSync(join(studio.top, 'keys', feed, 'root.pem'), 'utf8'), /ENCRYPTED/);
+  const next = await typing('root next --yes', [
+    ['Passphrase for', 'a slip'],
+    ['Again.*Passphrase for', words],
+  ]);
+  assert.match(next.said, /Root 2 counts now/);
 });
 
 test('a feed whose keys are behind a program is begun, approved and changed by its commands', async () => {

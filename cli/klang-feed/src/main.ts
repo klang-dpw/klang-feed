@@ -108,7 +108,7 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
              [--report <file>]            the whole report, for “klang-feed tried”
   klang-feed comment <file>…              what one or more of those say, in one comment. Ends with 1 where it may not
   klang-feed root next [--key <file>]     the next root: once a year. Shows it, and asks, as “root sign” does
-             [--new <approval|online>]    with a new key, made and kept here
+             [--new <root|approval|online>]  with a new key, made and kept here; a new root key in the place of the one that signs
              [--approval <public key>] [--online <public key>]   with a key of yours
              [--root <public key>]… [--threshold <n>]            the root's keys from now on, all of them
   klang-feed root show                    the feed's identity, and who signs what
@@ -237,10 +237,7 @@ async function init(): Promise<void> {
   const passphrase =
     values['no-passphrase'] || (values.root && values.approval)
       ? undefined
-      : await askNew(
-          'A passphrase for the root and approval keys (empty: none): ',
-          '--no-passphrase',
-        );
+      : await askNew('the root and approval keys');
   // Those that somebody has already, on hardware say, are used; the others are made here.
   const holders = await Promise.all(
     (values.root ?? []).map((path) => signerAt(resolve(path), 'root')),
@@ -742,8 +739,8 @@ async function run(): Promise<number> {
       if (rest[0] !== 'next') needs(undefined, '“root next”, “root sign” or “root show”');
       const { new: role } = values;
       if (role !== undefined) {
-        if (role !== 'approval' && role !== 'online')
-          throw new Wrong('--new makes a key for “approval” or “online”.');
+        if (role !== 'root' && role !== 'approval' && role !== 'online')
+          throw new Wrong('--new makes a key for “root”, “approval” or “online”.');
         if (values.root || values.approval || values.online || values.threshold)
           throw new Wrong(
             '--new makes one key and changes nothing else. Name others in a root of its own.',
@@ -757,11 +754,17 @@ async function run(): Promise<number> {
         rooted(made);
         say(`The new ${role} key is ${made.key}.`);
         if (!made.done) say(`Once the root counts, put it in the place of ${keyFile(feed, role)}.`);
+        else if (role === 'root')
+          say(
+            'It takes the place of the one that signed. Copy it where that one lay, on every disk.',
+          );
         else if (role === 'online')
           say('A machine that publishes needs it too: in KLANG_FEED_ONLINE_KEY, from its secrets.');
-        say(
-          'Then approve, and publish, today: nothing can be published until you approved, and the feed ends within a week.',
-        );
+        // What the approval signed stays good under another root key.
+        if (role !== 'root')
+          say(
+            'Then approve, and publish, today: nothing can be published until you approved, and the feed ends within a week.',
+          );
         return RIGHT;
       }
       const feed = await id();
@@ -773,7 +776,7 @@ async function run(): Promise<number> {
       const next = await nextRoot(folder, {
         root: { keys, threshold: thresholdOf(keys.length, was.threshold) },
         ...{ approval: await named(approval), online: await named(online) },
-        ...{ signer: await signerOf(feed, 'root', values.key), at: Date.now(), confirm },
+        ...{ signers: [await signerOf(feed, 'root', values.key)], at: Date.now(), confirm },
       });
       rooted(next);
       if (next.done) await found(feed, { approval, online }, next.number - 1);

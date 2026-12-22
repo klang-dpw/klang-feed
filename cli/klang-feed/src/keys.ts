@@ -68,11 +68,15 @@ export async function signerAt(path: string, role: Role): Promise<Signer> {
   if ((await stat(path)).mode & 0o077)
     throw new Wrong(`Others on this Mac can read ${path}. “chmod 600” keeps it yours alone.`);
   if (!text.includes('ENCRYPTED')) return opened(text, path);
-  const passphrase = await ask(`Passphrase for ${path}: `, { hidden: true });
-  try {
-    return pemSigner(text, passphrase);
-  } catch {
-    throw new Wrong('That passphrase doesn’t open it.');
+  // A slip of the finger costs a question more, and not all that came before it.
+  for (let tries = 1; ; tries += 1) {
+    const passphrase = await ask(`Passphrase for ${path}: `, { hidden: true });
+    try {
+      return pemSigner(text, passphrase);
+    } catch {
+      if (tries === 3) throw new Wrong('That passphrase doesn’t open it.');
+      process.stderr.write('That passphrase doesn’t open it. Again.\n');
+    }
   }
 }
 /** A key nobody locked, or in a line that it is none. What it holds is never said. */
@@ -153,10 +157,15 @@ export async function keepProgram(
   return true;
 }
 
-/** A passphrase for a new key; empty: none. Typed twice, as a slip would lock the key for ever. */
-export async function askNew(question: string, instead: string): Promise<string | undefined> {
-  const first = await ask(question, { hidden: true, instead });
-  if (!first) return undefined;
+/** A passphrase for a new key. Typed twice, as a slip would lock the key for ever; and never none by a slip either. */
+export async function askNew(what: string): Promise<string> {
+  const first = await ask(`A passphrase for ${what} (12 characters or more): `, {
+    ...{ hidden: true, instead: '--no-passphrase' },
+  });
+  if (!first)
+    throw new Wrong(
+      'Without a passphrase whoever has the file has the key. Nothing was made: begin again, or say so with --no-passphrase.',
+    );
   // Whoever has the file can try as many as their machines can: only its length holds them up.
   if (first.length < 12) throw new Wrong('A passphrase takes 12 characters or more. Begin again.');
   if ((await ask('Once more: ', { hidden: true })) !== first)

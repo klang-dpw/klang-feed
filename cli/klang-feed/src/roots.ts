@@ -21,7 +21,7 @@ import {
 } from '@klang-feed/feed/write';
 import { rootChanges } from './changes.ts';
 import { type FeedFolder, place, Wrong } from './folder.ts';
-import { askNew, keepKey, keyFile, replaceKey } from './keys.ts';
+import { askNew, keepKey, keyFile, type Role, replaceKey } from './keys.ts';
 
 const NEXT = 'feed/root/next.json';
 
@@ -43,7 +43,8 @@ export async function nextRoot(
     readonly root?: { keys: readonly PublicKey[]; threshold: number } | undefined;
     readonly approval?: PublicKey | undefined;
     readonly online?: PublicKey | undefined;
-    readonly signer: Signer;
+    /** Who holds a key of the root before, or of this one, and is here. */
+    readonly signers: readonly Signer[];
     readonly at: number;
     readonly confirm: Confirm;
   },
@@ -58,7 +59,7 @@ export async function nextRoot(
     online: o.online ?? was.keepers.online,
   };
   const body = composeRoot({ name: o.name ?? was.name, keepers, before, at: o.at });
-  return finish(folder, before, await signed(body, [o.signer]), o.confirm);
+  return finish(folder, before, await signed(body, o.signers), o.confirm);
 }
 /**
  * A new key for a role, and the next root that names it. The key takes the place of the old one once that root counts,
@@ -68,7 +69,8 @@ export async function newKey(
   folder: FeedFolder,
   o: {
     readonly feed: string;
-    readonly role: 'approval' | 'online';
+    /** A new root key takes the place of the one that signs; those of other holders stay. */
+    readonly role: Role;
     readonly signer: Signer;
     readonly at: number;
     /** Nobody is asked for a passphrase. */
@@ -80,15 +82,22 @@ export async function newKey(
   const online = role === 'online';
   const pem = makeKey(online ? 'ed25519' : 'p256');
   // The online one signs with nobody there, so a passphrase would lie beside it.
-  const passphrase =
-    online || o.open
-      ? undefined
-      : await askNew('A passphrase for the new key (empty: none): ', '--no-passphrase');
+  const passphrase = online || o.open ? undefined : await askNew('the new key');
   const [into, waits] = [keyFile(feed, role), keyFile(feed, role).replace(/\.pem$/, '.next.pem')];
   await keepKey(waits, passphrase === undefined ? pem : lockKey(pem, passphrase));
   let next: Signing;
   try {
-    next = await nextRoot(folder, { [role]: pemSigner(pem).public, signer, at, confirm });
+    const own = pemSigner(pem);
+    const { root } = readRoot((await folder.roots()).at(-1) as Uint8Array).keepers;
+    const others = root.keys.filter((key) => key.id !== signer.public.id);
+    if (role === 'root' && others.length === root.keys.length)
+      throw new Wrong('The key that signs is none of the root’s.');
+    next = await nextRoot(folder, {
+      ...(role === 'root'
+        ? { root: { ...root, keys: [...others, own.public] }, signers: [signer, own] }
+        : { [role]: own.public, signers: [signer] }),
+      ...{ at, confirm },
+    });
   } catch (error) {
     await rm(waits, { force: true });
     throw error;

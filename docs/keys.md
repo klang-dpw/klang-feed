@@ -35,7 +35,7 @@ YubiKey) when the key is made: it can't be changed after. Later approvals sign o
 ## A key is lost, stolen or replaced
 
 ```sh
-klang-feed root next --new approval      # or --new online: makes the key, and a root that names it. Takes the root key
+klang-feed root next --new approval      # or --new online, --new root: makes the key, and a root that names it. Takes the root key
 klang-feed approve                       # signs everything again with the new key
 klang-feed publish --to …
 ```
@@ -61,6 +61,9 @@ again with the old key, `publish --repair` passes over it.
 
 **The only root key, once lost, can't be replaced.** The feed goes on until its root ends, a year at most, and then
 everybody has to add a new feed. Keep a second copy, or have more than one ([below](#several-people)).
+
+**Where a copy of the root key was stolen**, `root next --new root --key <another copy>` puts a new one in its place, and
+that takes no new approval. Whatever lay beside the copy is replaced too.
 
 ## Several people
 

@@ -492,7 +492,7 @@ test('an approval that nobody could make again, or that its root doesn’t go wi
     const signer = keys.root;
     const root = () =>
       nextRoot(studio.folder, {
-        ...{ online: online.public, signer, at: studio.at, confirm: async () => true },
+        ...{ online: online.public, signers: [signer], at: studio.at, confirm: async () => true },
       });
     const alone = await of('keeper', root);
     assert.deepStrictEqual(alone.stops, []);
