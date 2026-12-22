@@ -22,7 +22,10 @@ $(PROGRAMS): test/fixture/fixture.c test/fixture/Info.plist Makefile
 	cp test/fixture/Info.plist $(dir $@)../Info.plist
 	clang -std=c11 -O1 -Wall -Wextra -Werror $(DEFINES) $(addprefix -arch ,$(ARCHS)) -bundle -isystem vendor/clap/include $< -o $@.$$$$ \
 	  && mv $@.$$$$ $@
-all: $(OUT)/klang-test-host $(PROGRAMS)
+$(OUT)/test-memory: test/memory.cpp src/vst3-memory.h $(VST3) Makefile
+	@mkdir -p $(OUT)
+	clang++ $(filter-out -fobjc-arc,$(FLAGS)) test/memory.cpp $(VST3) -o $@.$$$$ -framework CoreFoundation && mv $@.$$$$ $@; rm -rf $@.$$$$*
+all: $(OUT)/klang-test-host $(OUT)/test-memory $(PROGRAMS)
 
 clean:
 	rm -rf $(OUT)

@@ -35,6 +35,13 @@ test('Audio Units of macOS itself, where they lie', async () => {
   assert.deepStrictEqual([low?.name, low?.maker, low?.kind], ['AULowpass', 'Apple', 'effect']);
 });
 
+test('a VST3 reads its settings to their end, and is told that all is well', () => {
+  assert.strictEqual(
+    execFileSync(join(root, 'build/test-memory'), { encoding: 'utf8' }),
+    'right\n',
+  );
+});
+
 const rounded = (state: Played['state']) => ({
   ...state,
   ...(state.moved && {

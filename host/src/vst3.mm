@@ -1,9 +1,9 @@
 // VST3, by Steinberg's published interfaces alone.
 #include "host.h"
+#include "vst3-memory.h"
 #import <Foundation/Foundation.h>
 #include <map>
 #include <mutex>
-#include "pluginterfaces/base/ibstream.h"
 #include "pluginterfaces/base/ipluginbase.h"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivstcomponent.h"
@@ -36,30 +36,6 @@ std::string textOf(const Vst::TChar* text) {
   return [[NSString alloc] initWithCharacters:(const unichar*)text length:length].UTF8String ?: "";
 }
 
-// An object of the host's own, that lives as long as somebody holds it.
-template <class Interface>
-class Ours : public Interface {
- public:
-  virtual ~Ours() = default;
-  tresult PLUGIN_API queryInterface(const TUID iid, void** into) override {
-    if (FUnknownPrivate::iidEqual(iid, Interface::iid) || FUnknownPrivate::iidEqual(iid, FUnknown::iid)) {
-      *into = static_cast<Interface*>(this);
-      addRef();
-      return kResultOk;
-    }
-    *into = nullptr;
-    return kNoInterface;
-  }
-  uint32 PLUGIN_API addRef() override { return ++held_; }
-  uint32 PLUGIN_API release() override {
-    const uint32 left = --held_;
-    if (!left) delete this;
-    return left;
-  }
-
- private:
-  std::atomic<uint32> held_{1};
-};
 
 class Attributes : public Ours<Vst::IAttributeList> {
  public:
@@ -139,36 +115,6 @@ class Handler : public Ours<Vst::IComponentHandler> {
     return kResultOk;
   }
   std::atomic<bool> asked = false;  // to be started anew
-};
-class Memory : public Ours<IBStream> {
- public:
-  std::vector<uint8_t> bytes;
-  tresult PLUGIN_API read(void* into, int32 count, int32* got) override {
-    const int32 left = std::max<int32>(0, std::min<int32>(count, int32(bytes.size() - at_)));
-    memcpy(into, bytes.data() + at_, size_t(left));
-    at_ += size_t(left);
-    if (got) *got = left;
-    return left || !count ? kResultOk : kResultFalse;
-  }
-  tresult PLUGIN_API write(void* from, int32 count, int32* put) override {
-    if (count < 0) return kInvalidArgument;
-    if (at_ + size_t(count) > bytes.size()) bytes.resize(at_ + size_t(count));
-    memcpy(bytes.data() + at_, from, size_t(count));
-    at_ += size_t(count);
-    if (put) *put = count;
-    return kResultOk;
-  }
-  tresult PLUGIN_API seek(int64 to, int32 from, int64* at) override {
-    const int64 base = from == kIBSeekSet ? 0 : from == kIBSeekCur ? int64(at_) : int64(bytes.size());
-    if (base + to < 0 || base + to > int64(bytes.size())) return kInvalidArgument;
-    at_ = size_t(base + to);
-    if (at) *at = int64(at_);
-    return kResultOk;
-  }
-  tresult PLUGIN_API tell(int64* at) override { return *at = int64(at_), kResultOk; }
-
- private:
-  size_t at_ = 0;
 };
 class Queue : public Ours<Vst::IParamValueQueue> {
  public:
