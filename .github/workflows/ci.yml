@@ -10,7 +10,7 @@ jobs:
   check:
     # Archives, bundles and signatures are read with macOS's own tools. One runner of each processor: the test host
     # loads code for the one it runs on.
-    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-15-intel] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-26, macos-15-intel] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
