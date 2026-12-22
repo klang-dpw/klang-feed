@@ -11,7 +11,11 @@ import { type Played, TestHost } from '../src/host.ts';
 import { works } from '../src/validate/works.ts';
 
 const root = join(import.meta.dirname, '../../../host');
-const host = new TestHost(join(root, 'build/klang-test-host'), 7000);
+const program = join(root, 'build/klang-test-host');
+/** One that loses its settings is given seconds to find them again, and a busy Mac takes several times as long. */
+const host = new TestHost(program, 60_000);
+/** For the one that never answers. */
+const brief = new TestHost(program, 7000);
 const top = mkdtempSync(join(tmpdir(), 'klang-level-5-'));
 after(() => rmSync(top, { recursive: true, force: true }));
 let [first, next] = ['', ''];
@@ -54,7 +58,9 @@ const found = async (now: string, ids: readonly string[], was?: string) => {
   const mac = await host.mac();
   // Each in a package of its own, all at once: what they take is mostly waiting.
   const each = ids.map((id) =>
-    works(subject(now, [id]), was ? subject(was, [id]) : null, { host, mac }),
+    works(subject(now, [id]), was ? subject(was, [id]) : null, {
+      ...{ host: id === 'hangs' ? brief : host, mac },
+    }),
   );
   const looks = (await Promise.all(each)).flat();
   return looks
