@@ -5,7 +5,15 @@
  */
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isOnlyPicture, type KlangPackage, webpParts } from '@klang-feed/package';
+import {
+  examplesOf,
+  FLAC_HEAD,
+  isOnlyPicture,
+  isOnlySound,
+  type KlangPackage,
+  picturesOf,
+  webpParts,
+} from '@klang-feed/package';
 import type { Publisher } from './documents.ts';
 import { digestOf, type FeedFolder, place, type Revision, Wrong, written } from './folder.ts';
 import { gitIn } from './git.ts';
@@ -14,8 +22,9 @@ import { areAlike, comesCloseTo } from './names.ts';
 import { approvedOf, policyOf } from './offer.ts';
 import { listPage, pluginPage, type Shown } from './pages.ts';
 
-/** Of one revision's pictures together: they are kept for ever, and everyone who clones the feed gets them. */
+/** Of one revision's pictures together, and of its sounds: they are kept for ever, and everyone who clones the feed gets them. */
 const MOST_PICTURES = 2_000_000;
+const MOST_SOUNDS = 3_000_000;
 const LIST = 'publishers/README.md';
 const pageOf = (id: string) => `publishers/${id}/README.md`;
 const words = (error: unknown) => {
@@ -35,7 +44,7 @@ async function shown(folder: FeedFolder, { id, revision, folder: at }: Revision)
     withdrawn: withdrawn.find(({ sha256 }) => its.includes(sha256))?.say ?? null,
     ...{
       manifest: made.manifest,
-      pictures: await folder.namesOfPictures({ id, revision, folder: at }),
+      names: await folder.namesOfMedia({ id, revision, folder: at }),
     },
     publisher: await folder.publisher(id.split('/')[0] as string),
     repository: (await folder.settings()).repository,
@@ -168,10 +177,14 @@ async function wrongInList(folder: FeedFolder): Promise<string[]> {
   ];
 }
 async function wrongWith(folder: FeedFolder, made: Made, who: Publisher | null): Promise<string[]> {
-  const { manifest, pictures } = made;
+  const { manifest } = made;
+  const pictures = [...made.media].flatMap(([path, bytes]) =>
+    path.endsWith('.webp') ? [bytes] : [],
+  );
+  const sounds = [...made.media].filter(([path]) => path.endsWith('.flac'));
   const wrong: string[] = [];
   // Nothing beside what is read: no second value for a field, no page of blanks that hides one.
-  for (const name of ['manifest.json', 'hosted.json']) {
+  for (const name of ['manifest.json', 'hosted.json', 'examples.json']) {
     const text = await readFile(join(made.folder, name), 'utf8').catch(() => null);
     if (text !== null && text !== written(JSON.parse(text)))
       wrong.push(`${name} is written otherwise than “klang-feed add” writes it`);
@@ -187,8 +200,21 @@ async function wrongWith(folder: FeedFolder, made: Made, who: Publisher | null):
       wrong.push(
         `picture ${index + 1} is more than one still picture (${webpParts(bytes)?.join(', ').trim() ?? 'no whole WebP'}). Export it without metadata and colour profile`,
       );
-  const { install, licence, product, media } = manifest;
-  if (install.length && !media.length) wrong.push('it has no picture of its window');
+  const heard = sounds.reduce((sum, [, { length }]) => sum + length, 0);
+  if (heard > MOST_SOUNDS)
+    wrong.push(`its sounds take ${heard} bytes, and may take ${MOST_SOUNDS}`);
+  for (const [path, bytes] of sounds)
+    if (!isOnlySound(bytes.subarray(0, FLAC_HEAD)))
+      wrong.push(
+        `${path.split('/').at(-1)} is more than 16-bit sound. Make it with “klang-feed example”, which leaves tags out`,
+      );
+  // Whoever doubts what they hear can make it again.
+  const recipes = new Set((await folder.recipes(made)).map(({ sha256 }) => sha256));
+  for (const { example } of examplesOf(manifest))
+    if (!recipes.has(example.sha256))
+      wrong.push(`examples.json doesn’t say how “${example.title}” was made`);
+  const { install, licence, product } = manifest;
+  if (install.length && !picturesOf(manifest).length) wrong.push('it has no picture of its window');
   if (!licence.texts.length) wrong.push('it links to no text of its licence');
   if (!product.categories.length)
     wrong.push('it names no category, and the list goes by the first');
@@ -268,11 +294,12 @@ async function lyingIn(folder: FeedFolder) {
       const revisions = await walk(at, (file) => file === 'README.md', isRevision);
       if (!revisions.length) wrong.push(`${at} holds no package. Delete it`);
       for (const revision of revisions) {
-        const its = (file: string) => file === 'manifest.json' || file === 'hosted.json';
+        const its = (file: string) =>
+          ['manifest.json', 'hosted.json', 'examples.json'].includes(file);
         for (const media of await walk(`${at}/${revision}`, its, (one) => one === 'media'))
           await walk(
             `${at}/${revision}/${media}`,
-            (file) => /^[A-Za-z0-9][\w-]*\.webp$/.test(file),
+            (file) => /^[A-Za-z0-9][\w-]*\.(?:webp|flac)$/.test(file),
             null,
           );
       }

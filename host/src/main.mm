@@ -8,41 +8,19 @@
 //   klang-test-host after <bundle> <native ID> <folder>
 //                                                the version after the one that left them: whether it opens those
 //                                                settings, and how far its sound is from that, as it comes and with them
-#include "host.h"
-#import <Foundation/Foundation.h>
+//   klang-test-host controls <bundle> <native ID>
+//                                                its controls, in its own words
+//   klang-test-host record <bundle> <native ID> <folder> [<control>=<words>…]
+//                                                plays the folder's in.f32 through it as a DAW would (record.mm)
+#include "playing.h"
+#include "record.h"
 #include <cmath>
-#include <functional>
-#include <thread>
 #include <unistd.h>
 
 namespace {
-constexpr double kRate = 48000;
-constexpr int kFrames = 512;
 constexpr size_t kLength = size_t(kRate * 3.25), kLoudest = size_t(kRate * 0.5), kLoudestEnd = size_t(kRate * 2.7);
 constexpr size_t kMostMoved = 1000;
 constexpr unsigned kLongest = 600;
-using Sound = std::vector<std::vector<float>>;
-
-// A plug-in's window, timers and messages live on the main thread's run loop: it gets a moment of it.
-void breathe(Instance& of, double seconds = 0.02) {
-  for (double left = seconds; left > 0; left -= 0.02) {
-    of.idle();
-    CFRunLoopRunInMode(kCFRunLoopDefaultMode, std::min(left, 0.02), false);
-  }
-  of.idle();
-}
-// Sound is made on a thread of its own, as in a DAW. A problem there is this thread's.
-void onItsOwnThread(const std::function<void()>& work) {
-  std::exception_ptr fault;
-  std::thread([&] {
-    try {
-      work();
-    } catch (...) {
-      fault = std::current_exception();
-    }
-  }).join();
-  if (fault) std::rethrow_exception(fault);
-}
 
 /** Silence, a tone, a sweep, noise, silence: the same every time. */
 Sound material(int channels) {
@@ -79,18 +57,6 @@ struct Level {
   }
   double rms() const { return count ? sqrt(sum / double(count)) : 0; }
 };
-/** One block's worth of sound on its way through. */
-struct Block {
-  explicit Block(Instance& of)
-      : of(of), in((size_t)of.inputs, std::vector<float>(kFrames)), out((size_t)of.outputs, std::vector<float>(kFrames)) {}
-  Instance& of;
-  Sound in, out;
-  void play(const Sound& sound, size_t at) {
-    for (size_t channel = 0; channel < in.size(); channel++)
-      std::copy_n(sound[channel].begin() + long(at), kFrames, in[channel].begin());
-    of.process(in, out, kFrames);
-  }
-};
 /** The whole of it through the plug-in. An instrument gets a note besides. */
 Sound played(Instance& instance, const Sound& in) {
   Sound all((size_t)instance.outputs, std::vector<float>(kLength));
@@ -108,12 +74,6 @@ Sound played(Instance& instance, const Sound& in) {
 }
 // Within what JSON can say: a sound without end is 400.
 NSNumber* decibels(double level) { return @(level > 0 ? std::clamp(20 * log10(level), -400.0, 400.0) : -400.0); }
-NSString* text(const std::string& of) {
-  NSString* made = [NSString stringWithUTF8String:of.c_str()];
-  return made ? made : @"?";
-}
-NSNumber* number(double value) { return std::isfinite(value) ? @(value) : @0; }
-
 NSArray* described(Bundle& bundle) {
   NSMutableArray* all = [NSMutableArray array];
   for (const auto& each : bundle.components()) {
@@ -392,9 +352,11 @@ int main(int count, const char** words) {
   @autoreleasepool {
     const std::string command = count > 2 ? words[1] : "";
     if (!(command == "describe" && count == 3) && !(command == "play" && (count == 4 || count == 5)) &&
-        !(command == "after" && count == 5)) {
+        !(command == "after" && count == 5) && !(command == "controls" && count == 4) &&
+        !(command == "record" && count >= 5)) {
       fputs("klang-test-host describe <bundle>\nklang-test-host play <bundle> <native ID> [<folder>]\n"
-            "klang-test-host after <bundle> <native ID> <folder>\n",
+            "klang-test-host after <bundle> <native ID> <folder>\nklang-test-host controls <bundle> <native ID>\n"
+            "klang-test-host record <bundle> <native ID> <folder> [<control>=<value>...]\n",
             stderr);
       return 2;
     }
@@ -416,6 +378,9 @@ int main(int count, const char** words) {
       said[@"format"] = text(bundle->format());
       if (command == "describe") said[@"components"] = described(*bundle);
       else if (command == "after") [said addEntriesFromDictionary:after(*bundle, words[3], words[4])];
+      else if (command == "controls") said[@"controls"] = controlsOf(*bundle, words[3]);
+      else if (command == "record")
+        [said addEntriesFromDictionary:recorded(*bundle, words[3], words[4], {words + 5, words + count})];
       else [said addEntriesFromDictionary:tried(*bundle, words[3], count == 5 ? words[4] : "")];
     } catch (const std::exception& problem) {
       said[@"problem"] = text(problem.what());

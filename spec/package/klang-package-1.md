@@ -18,7 +18,7 @@ can refuse anything a writer wouldn't have put there.
 
 ```
 manifest.json                       always the first entry
-media/<sha256>.<ending>             pictures, later sounds: each named by its digest
+media/<sha256>.<ending>             pictures and sounds, each named by its digest
 plugin/<sha256>.<zip|dmg|pkg>       optional: a ready-made file of the plugin, carried along
 signature.json                      optional: the maker's signature over manifest.json
 ```
@@ -29,7 +29,7 @@ signature.json                      optional: the maker's signature over manifes
 - No folder entries, no links, no other names.
 - **Every entry other than `manifest.json` and `signature.json` is named in the manifest** by its digest and size: a
   `media/` entry by an item of `media`, a `plugin/` entry by a file of a way to install (§3.6). Its ending is the
-  item's: `webp` for the type `image/webp`, whatever its role; the file's `archive` for a plugin file; of a media type
+  item's: `webp` for the type `image/webp` and `flac` for `audio/flac`, whatever its role; the file's `archive` for a plugin file; of a media type
   a reader doesn't know, any.
   A digest appears once in each folder. A `permission`'s `source` (§3.7.1) is never carried in version 1.
 - Every item of `media` is in the file. A plugin file is in it only when the way that names it has a `permission`
@@ -83,6 +83,7 @@ A reader refuses before reading further, with the kind §6 gives:
 | The manifest | 65,536 bytes |
 | `signature.json` | 65,536 bytes |
 | Pictures together | 64 MiB (a writer: 32 MiB) |
+| Sounds together | 64 MiB (a writer: 32 MiB) |
 | A picture's side | 8,192 points |
 | Nesting in JSON | level 32 ([conventions](../README.md#conventions)) |
 
@@ -94,7 +95,10 @@ native ID, a word), whose lengths readers hold too. A writer's limits (§5) may 
 A reader reads entries in parts, and checks each part as it goes: the CRC-32 and the size against the directory, and
 the SHA-256 against the name. **Nothing read from an entry is used before its whole digest is confirmed.** A picture is
 a WebP whose header gives exactly the `width` and `height` the manifest states (the `RIFF` length plus 8 is the
-entry's size; `VP8X`, `VP8L` or `VP8 ` chunk as WebP defines), else `digest`. A media item of a type the reader doesn't
+entry's size; `VP8X`, `VP8L` or `VP8 ` chunk as WebP defines), else `digest`. A sound is a FLAC whose first 42 bytes
+(`fLaC`; a first metadata block of type 0 and 34 bytes, `STREAMINFO`, whether or not others follow) give exactly the
+`rate`, `channels` and `frames` the manifest states, else `digest`; a length of 0, FLAC's word for unknown, is
+refused alike. A reader needn't hold a sound to check it. A media item of a type the reader doesn't
 know is still checked against its digest, and never used.
 
 ## 2 · The manifest
@@ -172,7 +176,7 @@ given as *at most n*; where *at least 1* isn't said, a list may be empty.
 | `product` | §3.2 | What the plugin is |
 | `links` | `{ website, manual, source }`, each address \| null | Where to read more. Nothing is fetched from them to show the page |
 | `licence` | §3.3 | Its terms |
-| `media` | list of §3.4, at most 12 | Pictures in the file |
+| `media` | list of §3.4, at most 12 | Pictures and sounds in the file |
 | `release` | §3.5 \| null | Which release of the plugin; null for a package that only describes |
 | `contents` | §3.6 | What ends up on the Mac, however it is installed |
 | `install` | list of §3.7 or §3.8, at most 8 | The ways to install, the preferred first; empty for a package that only describes |
@@ -201,12 +205,41 @@ person should know before installing, list of plain(320), at most 8.
 | Field | Type |
 | --- | --- |
 | `sha256` | digest of the entry |
-| `bytes` | integer, at least 1 (a writer: at most 4 MiB) |
-| `type` | `image/webp` |
-| `role` | `interface` (the plugin's window) or `artwork` |
+| `bytes` | integer, at least 1 (a writer: §5) |
+| `type` | `image/webp` or `audio/flac` |
+| `role` | of a picture `interface` (the plugin's window) or `artwork`, of a sound `before` or `example` |
+| `credit` | plain(180): who made it, and for a `before` its terms |
+
+A picture has besides:
+
+| Field | Type |
+| --- | --- |
 | `width`, `height` | integer 1 to 8,192 |
 | `alt` | plain(320): what the picture shows, for a person who can't see it |
-| `credit` | plain(180): who made it |
+
+**A sound example** lets a person hear what the plugin does: the item with the role `example`, and the item it is heard
+against, with the role `before`. A player switches between them in the middle, so they are the same music from the same moment on.
+Every sound has:
+
+| Field | Type |
+| --- | --- |
+| `rate` | integer 8,000 to 384,000, in hertz (a writer: 48,000) |
+| `channels` | integer 1 to 8 (a writer: 1 or 2) |
+| `frames` | integer 1 to 68,719,476,735: its length, in samples of one channel (a writer: at most 720,000) |
+
+An `example` has besides:
+
+| Field | Type |
+| --- | --- |
+| `title` | plain(80) |
+| `alt` | plain(320): what to listen for |
+| `plugin` | plain(180): which of `contents.plugins` |
+| `version` | plain(40): of the plugin it was recorded with, which a later package may still carry |
+| `settings` | plain(320) \| null: where the plugin's controls were; null: as it comes |
+| `matched` | boolean: both sides were made equally loud. `false` where the change in level is the plugin's work |
+| `before` | digest \| null: the `sha256` of the item it is heard against; null for a plugin that makes its sound itself |
+
+Several examples may name one `before`.
 
 ### 3.5 · `release`
 
@@ -312,6 +345,8 @@ A reader refuses a manifest (`manifest`) where any of these fails:
    bundle it gives; `team` is set exactly when `level` is `notarized` or `developer-id`; `notarized` is `sealed`;
    `none` isn't.
 6. Every `contents.data.to` is an own folder of the package (§3.6).
+7. An example's `plugin` names one of `contents.plugins`; and it has the `rate`, `channels` and `frames` of the item
+   its `before` names.
 
 **Compared as the disk does**: a Mac's disk takes names for one that differ only in case, in how an accent is written,
 or as `ß` and `SS` do. Two names are one where these are equal: the name in NFD, in lowercase, then in uppercase, in
@@ -331,8 +366,9 @@ package still shows its page. The steps, in this order, over the parsed manifest
 | 4 | In every way: a processor in a file's or signing entry's `for` it doesn't know | That processor; a file or signing entry left with none is dropped | No |
 | 5 | A way with a word it can't use (below) | The way | `way:<word>`, once, with the first such word |
 | 6 | A format in `gives` it doesn't know | That format; a way that then gives nothing is left out. Where step 2 left the package with no bundle, every way is left out | No |
-| 7 | A media item whose `type`, or else whose `role`, it doesn't know | The item. Its entry is still checked by digest and size, and never used | `media:<type>` or `media:<role>` |
-| 8 | A `provenance.origin` it doesn't know | Reads as `unknown` | No |
+| 7 | A media item whose `type`, or else whose `role`, it doesn't know. A role is one of its type's: a sound that is `interface` has a role the reader doesn't know | The item. Its entry is still checked by digest and size, and never used | `media:<type>` or `media:<role>` |
+| 8 | After step 7, an `example` whose `before` is a string that no item left with the role `before` has as its `sha256` | The item, as in step 7 | `media:example` |
+| 9 | A `provenance.origin` it doesn't know | Reads as `unknown` | No |
 
 **The words of a way**, in the order they are looked for: `how`; each word of `requires` (version 1 defines none);
 for
@@ -364,11 +400,12 @@ What version 1 is written with. Raising one is not a new version: a reader's own
 | | |
 | --- | --- |
 | Pictures | 4 MiB each, 32 MiB together |
+| Sounds | 2 MiB each, 32 MiB together; 48,000 Hz, 1 or 2 channels, 15 seconds; 4 examples |
 | A bundle | 4,000,000,000 bytes |
 | A file of a way | 2,000,000,000 bytes |
 | Text and list lengths | as §3 gives them |
 
-A writer also refuses: a plugin with no `kind`; a field of version 1 it would drop when reading; a file's `url` that no
+A writer also refuses: a `before` that no example names, which a reader takes; a plugin with no `kind`; a field of version 1 it would drop when reading; a file's `url` that no
 reader need fetch from (§3.9), unless it is told to write for readers that do. It carries a plugin
 file only where the way naming it has a `permission`.
 
@@ -391,14 +428,14 @@ A reader that refuses says which kind of problem it met first, **checking in thi
 | 11 | `<n>` is 1 | `newer` |
 | 12 | It is written canonically | `manifest` |
 | 13 | After leaving out (§4): the reader's schema, the forms of §3.6 and §3.9, sets, the rules of §3.10 | `manifest` |
-| 14 | The entries for pictures the reader keeps are together within the ceiling | `too-large` |
+| 14 | The entries for pictures the reader keeps are together within the ceiling, and those for sounds within theirs | `too-large` |
 | 15 | Then each other entry in turn: | |
 | | `signature.json` is within its ceiling, and its CRC-32 fits | `too-large`, `digest` |
 | | Any other name has the form of §1.1, with a digest not seen before in its folder | `unnamed` |
 | | `plugin/`: a file of a way names that digest and size, with that ending | `unnamed` |
 | | `plugin/`: a way naming it so has a `permission` | `permission` |
 | | `media/`: an item names that digest and size, with the right ending | `unnamed` |
-| | Its CRC-32 and digest; a picture's stated width and height | `digest` |
+| | Its CRC-32 and digest; a picture's stated width and height, a sound's `rate`, `channels` and `frames` | `digest` |
 | 16 | Every media item the reader keeps has its entry | `missing` |
 | 17 | The maker's signature, where the reader checks it (§7) | `signature` |
 

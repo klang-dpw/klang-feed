@@ -234,62 +234,223 @@
       "maxItems": 12,
       "type": "array",
       "items": {
-        "type": "object",
-        "properties": {
-          "sha256": {
-            "type": "string",
-            "pattern": "^[a-f0-9]{64}$"
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4194304
+              },
+              "type": {
+                "type": "string",
+                "const": "image/webp"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "interface",
+                  "artwork"
+                ]
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8192
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8192
+              },
+              "alt": {
+                "type": "string",
+                "maxLength": 320,
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              },
+              "credit": {
+                "type": "string",
+                "maxLength": 180,
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              }
+            },
+            "required": [
+              "sha256",
+              "bytes",
+              "type",
+              "role",
+              "width",
+              "height",
+              "alt",
+              "credit"
+            ],
+            "additionalProperties": false
           },
-          "bytes": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 4194304
+          {
+            "type": "object",
+            "properties": {
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2097152
+              },
+              "type": {
+                "type": "string",
+                "const": "audio/flac"
+              },
+              "rate": {
+                "type": "integer",
+                "minimum": 48000,
+                "maximum": 48000
+              },
+              "channels": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2
+              },
+              "frames": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 720000
+              },
+              "credit": {
+                "type": "string",
+                "maxLength": 180,
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              },
+              "role": {
+                "type": "string",
+                "const": "before"
+              }
+            },
+            "required": [
+              "sha256",
+              "bytes",
+              "type",
+              "rate",
+              "channels",
+              "frames",
+              "credit",
+              "role"
+            ],
+            "additionalProperties": false
           },
-          "type": {
-            "type": "string",
-            "enum": [
-              "image/webp"
-            ]
-          },
-          "role": {
-            "type": "string",
-            "enum": [
-              "interface",
-              "artwork"
-            ]
-          },
-          "width": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 8192
-          },
-          "height": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 8192
-          },
-          "alt": {
-            "type": "string",
-            "maxLength": 320,
-            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
-          },
-          "credit": {
-            "type": "string",
-            "maxLength": 180,
-            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+          {
+            "type": "object",
+            "properties": {
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2097152
+              },
+              "type": {
+                "type": "string",
+                "const": "audio/flac"
+              },
+              "rate": {
+                "type": "integer",
+                "minimum": 48000,
+                "maximum": 48000
+              },
+              "channels": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2
+              },
+              "frames": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 720000
+              },
+              "credit": {
+                "type": "string",
+                "maxLength": 180,
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              },
+              "role": {
+                "type": "string",
+                "const": "example"
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              },
+              "alt": {
+                "type": "string",
+                "maxLength": 320,
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              },
+              "plugin": {
+                "type": "string",
+                "maxLength": 180,
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              },
+              "version": {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              },
+              "settings": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 320,
+                    "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "matched": {
+                "type": "boolean"
+              },
+              "before": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "sha256",
+              "bytes",
+              "type",
+              "rate",
+              "channels",
+              "frames",
+              "credit",
+              "role",
+              "title",
+              "alt",
+              "plugin",
+              "version",
+              "settings",
+              "matched",
+              "before"
+            ],
+            "additionalProperties": false
           }
-        },
-        "required": [
-          "sha256",
-          "bytes",
-          "type",
-          "role",
-          "width",
-          "height",
-          "alt",
-          "credit"
-        ],
-        "additionalProperties": false
+        ]
       }
     },
     "release": {

@@ -5,13 +5,13 @@
  * that ran in the second may have written anything into its answer. So that is about one plugin, which the third knows
  * from elsewhere, and says no more than a release may change, from where the last one came.
  */
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { ID, PLAIN } from '@klang-feed/feed';
 import { type KlangPackage, readManifest, writeManifest } from '@klang-feed/package';
 import * as z from 'zod/mini';
 import { add } from './add.ts';
-import { digestOf, type FeedFolder, type Revision, Wrong } from './folder.ts';
+import { digestOf, type FeedFolder, type Revision, Wrong, writeMedia } from './folder.ts';
 import type { TestHost } from './host.ts';
 import { type Made, make } from './made.ts';
 import { draft } from './new.ts';
@@ -214,9 +214,10 @@ export async function take(folder: FeedFolder, said: unknown, which: string, now
   const work = await workFolder('take');
   try {
     await writeFile(join(work, 'manifest.json'), JSON.stringify(manifest));
-    await mkdir(join(work, 'media'));
-    for (const name of (await folder.namesOfPictures(last)).values())
-      await writeFile(join(work, 'media', name), await readFile(join(last.folder, 'media', name)));
+    await writeMedia(work, {
+      media: await folder.media(last),
+      recipes: await folder.recipes(last),
+    });
     const { revision } = await add(folder, work);
     const { product, release } = manifest;
     return {

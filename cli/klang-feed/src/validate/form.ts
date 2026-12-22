@@ -1,5 +1,5 @@
 /** Level 1: what can be wrong with a package, and between packages, without asking anyone. */
-import { componentKey, type KlangPackage, onDisk } from '@klang-feed/package';
+import { componentKey, type KlangPackage, onDisk, picturesOf } from '@klang-feed/package';
 import { fallsShort } from '@klang-feed/verify';
 import type { Made } from '../made.ts';
 import type { Look } from './report.ts';
@@ -147,7 +147,7 @@ export function form(
   const doubled = shared
     .filter(({ what }) => !TEXTS.test(what))
     .map(({ what, of }) => wrong('form.duplicate', what, `also in ${of}`));
-  const pictures = manifest.media.flatMap(({ sha256, width, height, bytes }) => {
+  const pictures = picturesOf(manifest).flatMap(({ sha256, width, height, bytes }) => {
     const about = `media ${sha256.slice(0, 12)}`;
     if (width < WIDE || height < HIGH)
       return [wrong('form.picture', about, `${width} by ${height} is too small to read`)];

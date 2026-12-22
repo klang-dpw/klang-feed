@@ -34,6 +34,7 @@ import { decide } from '../src/decide.ts';
 import { doubtsOf, servedWrongly } from '../src/doubt.ts';
 import { facts } from '../src/facts.ts';
 import { look } from '../src/look.ts';
+import { make } from '../src/made.ts';
 import { folderPlace, publishTo, statusOf } from '../src/publish.ts';
 import { recover } from '../src/recover.ts';
 import { nextRoot, signRoot } from '../src/roots.ts';
@@ -417,6 +418,45 @@ describe('taking away', () => {
     assert.deepStrictEqual((await status()).paused, []);
     await found('file.gone', true);
     assert.deepStrictEqual((await status()).paused, []);
+  });
+
+  test('a page that has not answered for a week is said to be gone, for as long as somebody looks', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await studio.approve();
+    const [approval = assert.fail()] = await studio.folder.approvals();
+    const [of = assert.fail()] = await studio.folder.revisions();
+    const { manifest } = await make(studio.folder, of);
+    const url = manifest.links.website ?? assert.fail();
+    const reports = new Reports(join(studio.top, 'reports'));
+    const day = (count: number) => new Date(studio.at - count * 86_400_000).toISOString();
+    const gone = async (about: string, since: string, more: object = {}, held = false) => {
+      await reports.keep({
+        ...{ format: 'klang-report/1', package: 'acme/gate', revision: 1, digest: 'a'.repeat(64) },
+        ...{ at: day(0), tool: { name: 'x', version: '1' }, levels: [1, 2, 3, 6], held },
+        checks: [
+          {
+            ...{ check: 'link.gone', about, outcome: 'warns', expected: null, found: '404', since },
+            ...{ at: day(0), tries: 9, mark: null, compared: null, accepted: null, ...more },
+          },
+        ],
+      } as unknown as Parameters<typeof reports.keep>[0]);
+      return (await statusOf(studio.folder, approval, reports, [], new Date(studio.at))).gone;
+    };
+    const since = `${day(8).slice(0, 19)}Z`;
+    assert.deepStrictEqual(await gone(url, since), [{ url, since }]);
+    await studio.publish({ reports });
+    const { feed } = await studio.mac();
+    const shown = () => feed.read(async (view) => (await view.offered()).map(({ gone }) => gone));
+    assert.deepStrictEqual(await shown(), [[url]]);
+    const accepted = { by: 'Ann', why: 'It moves', until: '2099-01-01' };
+    assert.strictEqual(await gone(url, day(6)), undefined);
+    assert.strictEqual(await gone(url, since, { accepted }), undefined);
+    assert.strictEqual(await gone(url, since, { at: day(4) }), undefined);
+    assert.strictEqual(await gone(url, since, {}, true), undefined);
+    await studio.publish({ reports });
+    assert.deepStrictEqual(await shown(), [[]]);
   });
 
   test('a withdrawal takes the package, its manifest and its files', async () => {

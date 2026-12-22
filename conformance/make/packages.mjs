@@ -7,6 +7,7 @@ import {
   bundle,
   canonical,
   describing,
+  flac,
   installing,
   pack,
   readyMade,
@@ -813,18 +814,18 @@ later(
   );
   const s = withPicture();
   const sound = Buffer.from('a sound');
-  s.media.push({ sha256: sha256(sound), bytes: sound.length, type: 'audio/flac', role: 'example' });
+  s.media.push({ sha256: sha256(sound), bytes: sound.length, type: 'audio/mp4', role: 'example' });
   good(
     'later-type.klang-package',
     'A media item of an unknown type, under its own ending',
-    pack(s, [pictureEntry, { name: `media/${sha256(sound)}.flac`, bytes: sound }]),
-    ['media:audio/flac'],
+    pack(s, [pictureEntry, { name: `media/${sha256(sound)}.m4a`, bytes: sound }]),
+    ['media:audio/mp4'],
   );
   good(
     'later-type-absent.klang-package',
     "A media item of an unknown type that isn't in the file",
     pack(s, [pictureEntry]),
-    ['media:audio/flac'],
+    ['media:audio/mp4'],
   );
 }
 {
@@ -853,6 +854,125 @@ later(
     'A file carried for a way source, which has none',
     pack(n, [{ name: `plugin/${sha256(archive)}.zip`, bytes: archive }]),
     'unnamed',
+  );
+}
+
+{
+  const [dry, wet, other] = [1, 2, 3].map((fill) => flac({ fill }));
+  const form = { type: 'audio/flac', rate: 48_000, channels: 2, frames: 96_000 };
+  const its = (bytes) => ({ ...form, sha256: sha256(bytes), bytes: bytes.length });
+  const before = { ...its(dry), role: 'before', credit: 'A player (CC0)' };
+  const example = (bytes, over = {}) => ({
+    ...its(bytes),
+    role: 'example',
+    title: 'Drums',
+    alt: 'The room goes away between the hits',
+    plugin: 'Example Gate',
+    version: '1.2.0',
+    settings: 'Threshold -24 dB',
+    matched: true,
+    credit: 'Example Audio',
+    before: sha256(dry),
+    ...over,
+  });
+  const entry = (bytes, ending = 'flac') => ({ name: `media/${sha256(bytes)}.${ending}`, bytes });
+  const heard = (media, files) => {
+    const m = withPicture();
+    m.media.push(...media);
+    return pack(m, [pictureEntry, ...files]);
+  };
+  good(
+    'example.klang-package',
+    'A sound example, and what it is heard against',
+    heard([before, example(wet)], [entry(dry), entry(wet)]),
+  );
+  good(
+    'example-alone.klang-package',
+    'An example with nothing before it, as of an instrument',
+    heard([example(wet, { before: null, settings: null })], [entry(wet)]),
+  );
+  good(
+    'examples-share.klang-package',
+    'Two examples heard against one sound',
+    heard([before, example(wet), example(other)], [entry(dry), entry(wet), entry(other)]),
+  );
+  good(
+    'before-alone.klang-package',
+    'A sound to be heard against that no example names: a reader takes it',
+    heard([before], [entry(dry)]),
+  );
+  good(
+    'example-lost.klang-package',
+    'An example whose other side is in a role this version has not: both left out',
+    heard([{ ...before, role: 'stem' }, example(wet)], [entry(dry), entry(wet)]),
+    ['media:stem', 'media:example'],
+  );
+  good(
+    'example-against-picture.klang-package',
+    'An example heard against a picture: left out',
+    heard([example(wet, { before: sha256(picture) })], [entry(wet)]),
+    ['media:example'],
+  );
+  good(
+    'role-of-another-type.klang-package',
+    "A sound in a picture's role: a word this type has not",
+    heard([{ ...before, role: 'interface' }], [entry(dry)]),
+    ['media:interface'],
+  );
+  const wrong = (file, says, media, refused, files = [entry(dry), entry(wet)]) =>
+    bad(file, says, heard(media, files), refused);
+  wrong(
+    'example-other-length.klang-package',
+    'Two sides that say they differ in length',
+    [{ ...before, frames: 95_999 }, example(wet)],
+    'manifest',
+  );
+  wrong(
+    'example-no-plugin.klang-package',
+    'An example of a plugin the package has not',
+    [before, example(wet, { plugin: 'Another' })],
+    'manifest',
+  );
+  wrong(
+    'sound-other-frames.klang-package',
+    'Both sides say another length than their headers',
+    [{ ...before, frames: 48_000 }, example(wet, { frames: 48_000 })],
+    'digest',
+  );
+  wrong(
+    'sound-ending.klang-package',
+    'A FLAC under another ending',
+    [before, example(wet)],
+    'unnamed',
+    [entry(dry), entry(wet, 'webp')],
+  );
+  wrong(
+    'sound-missing.klang-package',
+    'A side is not in the file',
+    [before, example(wet)],
+    'missing',
+    [entry(wet)],
+  );
+  wrong(
+    'sound-is-picture.klang-package',
+    'A WebP that says it is a FLAC',
+    [{ ...before, ...its(webp(4, 4)) }],
+    'digest',
+    [entry(webp(4, 4))],
+  );
+  const endless = flac({ frames: 0 });
+  wrong(
+    'sound-endless.klang-package',
+    "A FLAC that doesn't know its length",
+    [{ ...before, ...its(endless) }],
+    'digest',
+    [entry(endless)],
+  );
+  const seven = flac({ rate: 96_000, channels: 6, more: true });
+  good(
+    'sound-later-form.klang-package',
+    'A rate and channels only a later writer may use, with other parts in the file',
+    heard([{ ...before, ...its(seven), rate: 96_000, channels: 6 }], [entry(seven)]),
   );
 }
 

@@ -4,15 +4,21 @@
  *
  * This opens the files, and loads each plug-in once, to ask it for its native IDs: it is for plugins one would run.
  */
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative } from 'node:path';
 import { ID } from '@klang-feed/feed';
 import {
   type Architecture,
+  type Before,
   byVersion,
+  type Example,
+  examplesOf,
   isMakersFile,
+  isPicture,
+  isRecording,
   type KlangPackage,
+  type Media,
   type ReadyMade,
   readManifest,
   webpSize,
@@ -28,7 +34,18 @@ import {
   run,
   signingOf,
 } from '@klang-feed/verify';
-import { digestOf, type FeedFolder, manifestAt, Wrong } from './folder.ts';
+import type { Recipe } from './documents.ts';
+import {
+  digestOf,
+  type FeedFolder,
+  type MediaFile,
+  manifestAt,
+  mediaAt,
+  recipesAt,
+  Wrong,
+  writeMedia,
+  written,
+} from './folder.ts';
 import type { TestHost } from './host.ts';
 import { TO_WRITE } from './made.ts';
 import { comesCloseTo } from './names.ts';
@@ -96,14 +113,16 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
     const revision = await nextOf(folder, o.id);
     if (!o.files.length) {
       if (!before) throw new Wrong('Give the plugin’s own file: --file <zip, dmg or pkg>.');
-      const pictures = o.pictures.length ? await webps(o.pictures, work) : before.pictures;
-      const media = o.pictures.length
-        ? pictures.map(({ bytes }) => mediaOf(bytes, credit))
-        : before.manifest.media;
+      const its = o.pictures.length
+        ? [
+            ...(await webps(o.pictures, work)).map((file) => pictured(file, credit)),
+            ...before.its.filter(({ says }) => isRecording(says)),
+          ]
+        : before.its;
       const { manifest } = await readManifest(
-        await writeManifest({ ...before.manifest, revision, media }),
+        await writeManifest({ ...before.manifest, revision, media: its.map(({ says }) => says) }),
       );
-      await put(into, manifest, pictures);
+      await put(into, manifest, filesOf(its), before.recipes);
       return {
         folder: into,
         manifest,
@@ -128,16 +147,21 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
     const own = o.files.some(({ url }) => url === null);
     if (own && !way?.permission)
       notes.push('It says that the file is yours to pass on: if it isn’t, change “permission”.');
-    const pictures = before && !o.pictures.length ? before.pictures : await webps(o.pictures, work);
+    // What it was heard with is still what it does, until somebody records it anew. The page says which version that was.
+    const heard = stillHeard(before?.its ?? [], plugins);
+    const its = [
+      ...(before && !o.pictures.length
+        ? before.its.filter(({ says }) => isPicture(says))
+        : (await webps(o.pictures, work)).map((file) => pictured(file, credit))),
+      ...heard,
+    ];
+    if (heard.length) notes.push('Its sound examples are of the version before: listen again.');
 
     const from = releaseOf(o.files.find(({ url }) => url)?.url ?? null);
     const manifest: KlangPackage = {
       ...(before?.manifest ?? wordsFor(o.id, plugins, from)),
       ...{ format: 'klang-package/1', id: o.id, revision },
-      media:
-        before && !o.pictures.length
-          ? before.manifest.media
-          : pictures.map(({ bytes }) => mediaOf(bytes, credit)),
+      media: its.map(({ says }) => says),
       release: {
         ...{ version, tag: from?.tag ?? null },
         publishedAt:
@@ -165,11 +189,55 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
     };
     // Held against the format now, and written as it is read.
     const { manifest: right } = await readManifest(await writeManifest(manifest));
-    await put(into, right, pictures);
+    await put(
+      into,
+      right,
+      filesOf(its),
+      (before?.recipes ?? []).filter((one) => heard.some(({ says }) => says.sha256 === one.sha256)),
+    );
     return { folder: into, manifest: right, notes };
   } finally {
     await leaveFolder(work);
   }
+}
+
+/** A draft with all that lies in it, for whoever adds to it. */
+export interface Drafted {
+  readonly folder: string;
+  readonly manifest: KlangPackage;
+  readonly media: readonly MediaFile[];
+  readonly recipes: readonly Recipe[];
+}
+const draftAt = (folder: FeedFolder, id: string) => join(folder.path, 'drafts', id);
+/** Whether somebody works on a draft of it that the feed hasn't yet. */
+const isOpen = async (folder: FeedFolder, id: string) =>
+  !!(await stat(draftAt(folder, id)).catch(() => null)) &&
+  !(await isAdded(folder, id, draftAt(folder, id)));
+/** A plugin as somebody has it in work, or else as the feed's folder last had it. */
+export async function newestOf(folder: FeedFolder, id: string): Promise<KlangPackage> {
+  if (await isOpen(folder, id))
+    return (await readManifest(await writeManifest(await manifestAt(draftAt(folder, id)))))
+      .manifest;
+  const last = (await folder.revisions()).filter((each) => each.id === id).at(-1);
+  if (!last) throw new Wrong(`The feed has no ${id}.`);
+  return (await readManifest(await writeManifest(await folder.manifest(last)))).manifest;
+}
+/** The draft of a plugin the feed has: the one somebody works on, or else a new one of the last revision. */
+export async function openDraft(folder: FeedFolder, id: string, host: TestHost): Promise<Drafted> {
+  const at = draftAt(folder, id);
+  if (!(await isOpen(folder, id)))
+    await draft(folder, { ...{ id, files: [], pictures: [], host }, now: new Date() });
+  const { manifest } = await readManifest(await writeManifest(await manifestAt(at)));
+  return { folder: at, manifest, media: await mediaAt(at), recipes: await recipesAt(at) };
+}
+/** Keeps what was made of it in its place. */
+export async function keepDraft(
+  { folder }: Drafted,
+  { manifest, media, recipes }: Omit<Drafted, 'folder'>,
+): Promise<Draft> {
+  const { manifest: right } = await readManifest(await writeManifest(manifest));
+  await put(folder, right, media, recipes);
+  return { folder, manifest: right, notes: [] };
 }
 
 /** Whether a draft is what the feed's folder has as that revision, and no more: nothing is lost with it then. */
@@ -201,22 +269,31 @@ async function isAdded(folder: FeedFolder, id: string, draft: string): Promise<b
     return false;
   }
 }
-interface Picture {
-  readonly name: string;
-  readonly bytes: Uint8Array<ArrayBuffer>;
+/** A picture or sound, with what the manifest says of it. */
+interface Its {
+  readonly file: MediaFile;
+  readonly says: Media;
+}
+const filesOf = (its: readonly Its[]) => its.map(({ file }) => file);
+/** The sounds whose plugin is in the new release still, each example with what it is heard against. */
+function stillHeard(its: readonly Its[], plugins: readonly Plugin[]): Its[] {
+  const kept = examplesOf({ media: its.map(({ says }) => says) }).filter(({ example }) =>
+    plugins.some(({ name }) => name === example.plugin),
+  );
+  const heard = new Set(kept.flatMap(({ example, before }) => [example, before]));
+  return its.filter(({ says }) => heard.has(says as Example | Before));
 }
 async function lastOf(folder: FeedFolder, id: string) {
   const last = (await folder.revisions()).filter((each) => each.id === id).at(-1);
   if (!last) return null;
   const text = await writeManifest(await folder.manifest(last));
-  const [bytes, names] = [
-    await folder.pictures(last),
-    [...(await folder.namesOfPictures(last)).values()],
-  ];
-  const pictures = bytes.map(
-    (each, index): Picture => ({ name: names[index] as string, bytes: each }),
-  );
-  return { manifest: (await readManifest(text)).manifest, pictures };
+  const { manifest } = await readManifest(text);
+  const files = new Map((await folder.media(last)).map((file) => [digestOf(file.bytes), file]));
+  const its = manifest.media.flatMap((says): Its[] => {
+    const file = files.get(says.sha256);
+    return file ? [{ file, says }] : [];
+  });
+  return { manifest, its, recipes: await folder.recipes(last) };
 }
 
 /** Each file, and the plug-ins in it. */
@@ -387,7 +464,7 @@ const wordsFor = (id: string, [plugin]: readonly Plugin[], from: ReturnType<type
 });
 
 /** Pictures as WebP. macOS writes none itself, so others than WebP take Google's `cwebp`. */
-async function webps(paths: readonly string[], work: string): Promise<Picture[]> {
+async function webps(paths: readonly string[], work: string): Promise<MediaFile[]> {
   const names = paths.map((path, index) => {
     const name = basename(path, extname(path))
       .replace(/[^A-Za-z0-9]+/g, '-')
@@ -413,26 +490,28 @@ async function webps(paths: readonly string[], work: string): Promise<Picture[]>
     }),
   );
 }
-function mediaOf(bytes: Uint8Array, credit?: string): KlangPackage['media'][number] {
+function pictured(file: MediaFile, credit?: string): Its {
+  const { bytes } = file;
   const size = webpSize(bytes);
   if (!size) throw new Wrong('A picture is no WebP that can be read.');
-  return {
-    sha256: createHash('sha256').update(bytes).digest('hex'),
+  const says: Media = {
+    sha256: digestOf(bytes),
     ...{ bytes: bytes.length, type: 'image/webp', role: 'interface', ...size },
     alt: write('what the picture shows, for who can’t see it'),
     credit: credit ?? write('who took the picture'),
   };
+  return { file, says };
 }
 async function put(
   into: string,
   manifest: KlangPackage,
-  pictures: readonly Picture[],
+  media: readonly MediaFile[],
+  recipes: readonly Recipe[],
 ): Promise<void> {
   const part = join(dirname(into), `.${randomUUID()}`);
-  await mkdir(join(part, 'media'), { recursive: true });
   try {
-    await writeFile(join(part, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-    for (const { name, bytes } of pictures) await writeFile(join(part, 'media', name), bytes);
+    await writeMedia(part, { media, recipes });
+    await writeFile(join(part, 'manifest.json'), written(manifest));
     // One that was there is in the feed, whole.
     await rm(into, { recursive: true, force: true });
     await rename(part, into);

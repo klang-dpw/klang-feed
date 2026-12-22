@@ -24,6 +24,23 @@ export function webp(width, height, fill = 0) {
   const chunk = Buffer.concat([Buffer.from('VP8L'), u32(body.length), body]);
   return Buffer.concat([Buffer.from('RIFF'), u32(4 + chunk.length), Buffer.from('WEBP'), chunk]);
 }
+/** A FLAC's head (STREAMINFO alone) with filler after it: all a reader looks at is the head. */
+export function flac({
+  rate = 48_000,
+  channels = 2,
+  frames = 96_000,
+  fill = 0,
+  more = false,
+} = {}) {
+  const b = Buffer.alloc(80, fill);
+  b.write('fLaC', 0, 'latin1');
+  b.writeUInt32BE(((more ? 0 : 0x80000000) | 34) >>> 0, 4);
+  b.writeBigUInt64BE(
+    (BigInt(rate) << 44n) | (BigInt(channels - 1) << 41n) | (15n << 36n) | BigInt(frames),
+    18,
+  );
+  return b;
+}
 function u16(n) {
   const b = Buffer.alloc(2);
   b.writeUInt16LE(n);

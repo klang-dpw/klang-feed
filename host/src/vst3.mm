@@ -2,6 +2,7 @@
 #include "host.h"
 #import <Foundation/Foundation.h>
 #include <map>
+#include <mutex>
 #include "pluginterfaces/base/ibstream.h"
 #include "pluginterfaces/base/ipluginbase.h"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
@@ -133,7 +134,11 @@ class Handler : public Ours<Vst::IComponentHandler> {
   tresult PLUGIN_API beginEdit(Vst::ParamID) override { return kResultOk; }
   tresult PLUGIN_API performEdit(Vst::ParamID, Vst::ParamValue) override { return kResultOk; }
   tresult PLUGIN_API endEdit(Vst::ParamID) override { return kResultOk; }
-  tresult PLUGIN_API restartComponent(int32) override { return kResultOk; }
+  tresult PLUGIN_API restartComponent(int32 flags) override {
+    if (flags & (Vst::kReloadComponent | Vst::kIoChanged | Vst::kLatencyChanged)) asked = true;
+    return kResultOk;
+  }
+  std::atomic<bool> asked = false;  // to be started anew
 };
 class Memory : public Ours<IBStream> {
  public:
@@ -241,10 +246,12 @@ class Vst3 : public Instance {
   std::vector<Parameter> parameters() override {
     std::vector<Parameter> all;
     ids_.clear();
+    units_.clear();
     for (int32 i = 0; controller_ && i < controller_->getParameterCount(); i++) {
       Vst::ParameterInfo info = {};
       if (controller_->getParameterInfo(i, info) != kResultOk) continue;
       ids_.push_back(info.id);
+      units_.push_back(textOf(info.units));
       all.push_back({std::to_string(info.id), textOf(info.title), 0, 1, info.defaultNormalizedValue,
                      moves(info)});
     }
@@ -254,10 +261,14 @@ class Vst3 : public Instance {
   // plug-in itself moved while it played.
   void idle() override {
     if (!controller_) return;
-    for (const auto& all : {set_, told_}) {
-      for (const auto& each : all->all) controller_->setParamNormalized(each->getParameterId(), each->last());
-      all->all.clear();
+    std::vector<IPtr<Queue>> all;
+    all.swap(set_->all);
+    {
+      std::lock_guard lock(telling_);
+      all.insert(all.end(), heard_.begin(), heard_.end());
+      heard_.clear();
     }
+    for (const auto& each : all) controller_->setParamNormalized(each->getParameterId(), each->last());
   }
   double get(size_t index) override {
     idle();
@@ -266,6 +277,29 @@ class Vst3 : public Instance {
   void set(size_t index, double value) override {
     set_->all.push_back(owned(new Queue(ids_.at(index), value)));
     changes_->all.push_back(owned(new Queue(ids_.at(index), value)));
+  }
+  std::string says(size_t index, double value) override {
+    Vst::String128 words = {};
+    if (controller_->getParamStringByValue(ids_.at(index), value, words) != kResultOk) return std::to_string(value);
+    const std::string said = textOf(words), unit = units_.at(index);
+    // Some say the unit themselves.
+    const bool twice = unit.empty() || (said.size() >= unit.size() && !said.compare(said.size() - unit.size(), unit.size(), unit));
+    return twice ? said : said + " " + unit;
+  }
+  bool valueOf(size_t index, const std::string& words, double& value) override {
+    NSString* all = [NSString stringWithUTF8String:words.c_str()];
+    if (!all || all.length > 127) return false;
+    Vst::String128 given = {};
+    [all getCharacters:(unichar*)given range:NSMakeRange(0, all.length)];
+    return controller_->getParamValueByString(ids_.at(index), given, value) == kResultOk;
+  }
+  bool restart() override {
+    if (!handler_->asked.exchange(false)) return false;
+    processor_->setProcessing(false);
+    component_->setActive(false);
+    if (component_->setActive(true) != kResultOk) throw Problem("It did not wake again.");
+    processor_->setProcessing(true);
+    return true;
   }
   void note(bool on) override {
     Vst::Event event = {};
@@ -300,6 +334,11 @@ class Vst3 : public Instance {
     changes_->all.clear();
     events_->all.clear();
     played_->all.clear();
+    if (!told_->all.empty()) {
+      std::lock_guard lock(telling_);
+      heard_.insert(heard_.end(), told_->all.begin(), told_->all.end());
+      told_->all.clear();
+    }
     at_ += frames;
   }
   std::vector<uint8_t> save() override {
@@ -337,7 +376,10 @@ class Vst3 : public Instance {
   // For the sound, for its controls, and from the sound.
   IPtr<Changes> changes_ = owned(new Changes), set_ = owned(new Changes), told_ = owned(new Changes);
   IPtr<Events> events_ = owned(new Events), played_ = owned(new Events);
+  std::vector<IPtr<Queue>> heard_;  // what it told while it played, for the main thread
+  std::mutex telling_;
   std::vector<Vst::ParamID> ids_;
+  std::vector<std::string> units_;
   std::vector<Vst::AudioBusBuffers> from_buses_, to_buses_;
   std::vector<std::vector<float*>> in_, out_;
   std::vector<float> silence_, spare_;

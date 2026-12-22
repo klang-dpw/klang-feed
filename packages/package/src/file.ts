@@ -1,7 +1,7 @@
 /**
  * A `.klang-package` read and written (spec/package/klang-package-1.md §1). Over parts of a file and never a disk:
- * whoever calls has one. Pictures are held, as they are small. A carried plugin goes through in parts, and is checked as
- * it goes.
+ * whoever calls has one. Pictures are held, as they are small. Sounds and a carried plugin go through in parts, and are
+ * checked as they go.
  */
 import {
   directory,
@@ -12,37 +12,45 @@ import {
   type Source,
   type Sums,
 } from './archive.ts';
+import { FLAC_HEAD, flacSound } from './flac.ts';
+import { MAX_MANIFEST_BYTES, type NamedFile, type ReadManifest, readManifest } from './manifest.ts';
 import {
-  type KlangPackage,
-  MAX_MANIFEST_BYTES,
-  type NamedFile,
-  type ReadManifest,
-  readManifest,
-} from './manifest.ts';
+  ENDINGS,
+  endingOf,
+  isRecording,
+  type Picture,
+  picturesOf,
+  type Recording,
+} from './media.ts';
 import { PackageProblem } from './problem.ts';
 import { webpSize } from './webp.ts';
 
 const MANIFEST = 'manifest.json';
 const SIGNATURE = 'signature.json';
 const MAX_SIGNATURE_BYTES = 64 * 1024;
-/** All pictures together: what a package is written with, and the most a reader ever holds. */
-const PICTURES_WRITTEN = 32 * 1024 * 1024;
-const PICTURES_READ = 2 * PICTURES_WRITTEN;
+/** All pictures together, and all sounds: what a package is written with, and the most a reader ever takes. */
+const WRITTEN = 32 * 1024 * 1024;
+const READ = 2 * WRITTEN;
 const PART = 1024 * 1024;
 
-/** A file of the plugin, in the package. */
-interface Carried {
+/** A file in the package that nobody holds whole. */
+interface Inside {
   readonly sha256: string;
   readonly bytes: number;
-  readonly archive: string;
   /** Its bytes in order. Throws at the end if they were not the ones the manifest names: use nothing before that. */
   parts(): AsyncGenerator<Uint8Array<ArrayBuffer>>;
+}
+/** A file of the plugin, in the package. */
+interface Carried extends Inside {
+  readonly archive: string;
 }
 export interface OpenedPackage extends ReadManifest {
   /** The manifest as it lies in the file, which a signature is over. */
   readonly bytes: Uint8Array<ArrayBuffer>;
   /** By their digest, each checked. */
   readonly pictures: ReadonlyMap<string, Uint8Array<ArrayBuffer>>;
+  /** Each checked as well, and still in the file. */
+  readonly sounds: readonly Inside[];
   readonly carried: readonly Carried[];
   /** As it lies in the file. Whose it is, the Mac's own tools say. */
   readonly signature: Uint8Array<ArrayBuffer> | null;
@@ -54,16 +62,21 @@ const changed = (name: string) =>
 const unnamed = (name: string) =>
   new PackageProblem('unnamed', `Its manifest says nothing of ${name}.`);
 
-type Media = KlangPackage['media'][number];
+const notAsSaid = (what: string) => new PackageProblem('digest', `${what} its manifest describes.`);
 /** A picture is what its manifest says, also before anything draws it. */
-function isPicture(bytes: Uint8Array, { width, height }: Media) {
+function pictureFits(bytes: Uint8Array, { width, height }: Picture) {
   const size = webpSize(bytes);
-  if (size?.width !== width || size.height !== height)
-    throw new PackageProblem('digest', 'A picture is not the WebP its manifest describes.');
+  if (size?.width !== width || size.height !== height) throw notAsSaid('A picture is not the WebP');
 }
-function fits(pictures: readonly { size: number }[], most: number) {
-  if (pictures.reduce((sum, { size }) => sum + size, 0) > most)
-    throw new PackageProblem('too-large', `Its pictures are larger than ${inMegabytes(most)}.`);
+/** So is a sound, before anything plays it. */
+function soundFits(head: Uint8Array, { rate, channels, frames }: Recording) {
+  const sound = flacSound(head);
+  if (sound?.rate !== rate || sound.channels !== channels || sound.frames !== frames)
+    throw notAsSaid('A sound is not the FLAC');
+}
+function fits(what: string, all: readonly { size: number }[], most: number) {
+  if (all.reduce((sum, { size }) => sum + size, 0) > most)
+    throw new PackageProblem('too-large', `Its ${what} are larger than ${inMegabytes(most)}.`);
 }
 function signatureFits(size: number) {
   if (size > MAX_SIGNATURE_BYTES)
@@ -100,12 +113,13 @@ export async function openPackage(file: Source, sums: Sums): Promise<OpenedPacka
   const text = await whole(file, first, sums);
   const read = await readManifest(text);
   const media = new Map(read.manifest.media.map((each) => [each.sha256, each]));
-  fits(
-    rest.filter(({ name }) => media.has(name.slice('media/'.length, -'.webp'.length))),
-    PICTURES_READ,
-  );
+  const ofType = (type: string) =>
+    rest.filter(({ name }) => media.get(/^media\/([^.]*)/.exec(name)?.[1] ?? '')?.type === type);
+  fits('pictures', ofType('image/webp'), READ);
+  fits('sounds', ofType('audio/flac'), READ);
   const pictures = new Map<string, Uint8Array<ArrayBuffer>>();
   const seen = new Set<string>();
+  const sounds: Inside[] = [];
   const carried: Carried[] = [];
   let signature: Uint8Array<ArrayBuffer> | null = null;
   for (const entry of rest) {
@@ -136,22 +150,28 @@ export async function openPackage(file: Source, sums: Sums): Promise<OpenedPacka
     }
     const named = names(read.named.media);
     if (!named.length) throw unnamed(entry.name);
-    // Its type says its ending, also where this reader doesn't know what the picture is for.
-    if (ending !== 'webp' && named.some(({ type }) => type === 'image/webp'))
-      throw unnamed(entry.name);
-    const picture = media.get(sha256);
-    if (!picture) {
-      // Of a kind this reader doesn't know: checked, and never held.
-      for await (const _ of parts(file, entry, sums, sha256));
+    // Its type says its ending, also where this reader doesn't know what it is for.
+    if (named.some(({ type }) => (endingOf(type) ?? ending) !== ending)) throw unnamed(entry.name);
+    const known = media.get(sha256);
+    if (known && !isRecording(known)) {
+      const bytes = await whole(file, entry, sums, sha256);
+      pictureFits(bytes, known);
+      pictures.set(sha256, bytes);
       continue;
     }
-    const bytes = await whole(file, entry, sums, sha256);
-    isPicture(bytes, picture);
-    pictures.set(sha256, bytes);
+    // A sound, or of a kind this reader doesn't know: checked, and never held.
+    let head: Uint8Array | null = null;
+    for await (const part of parts(file, entry, sums, sha256)) head ??= part.slice(0, FLAC_HEAD);
+    if (!known) continue;
+    soundFits(head ?? new Uint8Array(), known);
+    sounds.push({ sha256, bytes: entry.size, parts: () => parts(file, entry, sums, sha256) });
   }
-  if (pictures.size !== media.size)
-    throw new PackageProblem('missing', 'A picture its manifest names is not in this package.');
-  return { ...read, bytes: text, pictures, carried, signature };
+  if (pictures.size + sounds.length !== media.size)
+    throw new PackageProblem(
+      'missing',
+      'A picture or sound its manifest names is not in this package.',
+    );
+  return { ...read, bytes: text, pictures, sounds, carried, signature };
 }
 
 async function* parts(file: Source, entry: Placed, sums: Sums, sha256?: string) {
@@ -187,6 +207,7 @@ export const inMemory = (bytes: Uint8Array<ArrayBuffer>): Source => ({
 /** What goes into a package beside its manifest. Nothing is taken that the manifest doesn't name. */
 export interface Contents {
   readonly pictures: readonly Uint8Array<ArrayBuffer>[];
+  readonly sounds?: readonly Source[];
   /** The plugin's own files, to carry along. */
   readonly files?: readonly Source[];
   readonly signature?: Uint8Array<ArrayBuffer>;
@@ -215,15 +236,26 @@ export async function* pack(
   const put = (name: string, entry: Omit<Packed, 'name'>) => inside.set(name, { ...entry, name });
   for (const bytes of contents.pictures) {
     const picture = await measured(inMemory(bytes));
-    const named = read.manifest.media.find((each) => each.sha256 === picture.sha256);
+    const named = picturesOf(read.manifest).find((each) => each.sha256 === picture.sha256);
     if (named?.bytes !== picture.size)
       throw new PackageProblem('unnamed', 'A picture is not one its manifest names.');
-    isPicture(bytes, named);
-    put(`media/${picture.sha256}.webp`, picture);
+    pictureFits(bytes, named);
+    put(`media/${picture.sha256}.${ENDINGS[named.type]}`, picture);
   }
+  fits('pictures', [...inside.values()], WRITTEN);
+  const pictures = inside.size;
+  for (const source of contents.sounds ?? []) {
+    const sound = await measured(source);
+    const named = read.manifest.media.filter(isRecording);
+    const its = named.find((each) => each.sha256 === sound.sha256);
+    if (its?.bytes !== sound.size)
+      throw new PackageProblem('unnamed', 'A sound is not one its manifest names.');
+    soundFits(await source.read(0, Math.min(FLAC_HEAD, source.size)), its);
+    put(`media/${sound.sha256}.${ENDINGS[its.type]}`, sound);
+  }
+  fits('sounds', [...inside.values()].slice(pictures), WRITTEN);
   if (inside.size !== read.manifest.media.length)
-    throw new PackageProblem('missing', 'A picture its manifest names was not given.');
-  fits([...inside.values()], PICTURES_WRITTEN);
+    throw new PackageProblem('missing', 'A picture or sound its manifest names was not given.');
   for (const source of contents.files ?? []) {
     const file = await measured(source);
     const ways = read.named.files.filter(

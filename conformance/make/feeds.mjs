@@ -588,6 +588,27 @@ vector(
     c.step(s, 'install', { refused: 'withdrawn' }, install(comp2));
   },
 );
+vector(
+  'pages-gone',
+  'Pages that don’t answer are said of the packages that name them, a licence too; one that nobody names changes nothing',
+  (c) => {
+    c.feed();
+    c.w.approve({ packages: BASIC });
+    const { links, licence } = gate1.manifestObject;
+    const gone = [links.website, licence.texts[0]];
+    const since = iso(T0);
+    c.w.status({
+      now: { gone: [...gone, 'https://example.org/nobody'].map((url) => ({ url, since })) },
+    });
+    c.w.publish();
+    const s = c.serve();
+    const offered = [comp2.id, eq3.id, gate1.id].sort();
+    // All three name the same pages.
+    const each = Object.fromEntries(offered.map((id) => [id, gone]));
+    c.step(s, 'offered', { offered, status: 'current', gone: each });
+    c.step(s, 'install', { ok: true, sha256: sha256(gate1.bytes) }, install(gate1));
+  },
+);
 vector('withdrawn-file', "A withdrawal that names the plugin's file, not its package", (c) => {
   c.feed();
   c.w.approve({ packages: BASIC });

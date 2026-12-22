@@ -23,11 +23,17 @@ export function open({ trust, root, floor = null, built = null }) {
           if (info) await view.fetchToLookInto(path, join(work, 'file'));
           return info ? { found: true, sha256: info.sha256 } : { found: false };
         }
-        if (action === 'offered')
+        if (action === 'offered') {
+          const offered = await view.offered();
+          const gone = offered.flatMap(({ manifest, gone }) =>
+            gone.length ? [[manifest.id, gone]] : [],
+          );
           return {
-            offered: (await view.offered()).map((each) => each.manifest.id),
+            offered: offered.map((each) => each.manifest.id),
             status: view.status ? 'current' : 'unknown',
+            ...(gone.length ? { gone: Object.fromEntries(gone) } : {}),
           };
+        }
         const allowed = await view.allow(
           { processor: 'arm64', installed: null, by: byItself ? 'itself' : 'person', ...ask },
           work,

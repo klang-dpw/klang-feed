@@ -3,6 +3,9 @@ import { createHash } from 'node:crypto';
 import { filePath, mediaPath, packagePath } from '@klang-feed/feed';
 import type { PluginFile } from '@klang-feed/feed/write';
 import {
+  ENDINGS,
+  inMemory,
+  isRecording,
   type KlangPackage,
   type PackageFile,
   pack,
@@ -23,13 +26,18 @@ export interface Made extends Revision {
   /** Of its manifest: the package's identity. */
   readonly digest: string;
   readonly bytes: Uint8Array<ArrayBuffer>;
-  readonly pictures: readonly Uint8Array<ArrayBuffer>[];
-  /** What the feed signs of it: the package, its pictures, and the files the feed serves. */
+  /** Its pictures and sounds, by where the feed serves each. */
+  readonly media: ReadonlyMap<string, Uint8Array<ArrayBuffer>>;
+  /** What the feed signs of it: the package, its media, and the files the feed serves. */
   readonly files: readonly PluginFile[];
   /** Where publishing takes each file the feed serves, by its path in the feed; null: the folder's `files/`. */
   readonly served: ReadonlyMap<string, { readonly from: string | null } & Kept>;
 }
-type Kept = Pick<PackageFile, 'sha256' | 'bytes'> & { readonly archive: string };
+type Kept = Pick<PackageFile, 'sha256' | 'bytes'> & {
+  readonly archive: string;
+  /** Its maker's address, where it has one. */
+  readonly url?: string | null;
+};
 
 /** Every file a feed may serve of a package: what somebody may pass on, and the source that goes with it. */
 export function servable({ install }: KlangPackage): Kept[] {
@@ -52,14 +60,24 @@ export async function make(folder: FeedFolder, of: Revision): Promise<Made> {
       throw new Wrong(
         `its manifest says ${TO_WRITE} still, in ${unwritten.map(([what]) => what).join(', ')}`,
       );
-    for (const [picture, name] of await folder.namesOfPictures(of))
-      if (!manifest.media.some((each) => each.sha256 === picture))
+    const media = new Map<string, Uint8Array<ArrayBuffer>>();
+    const pictures: Uint8Array<ArrayBuffer>[] = [];
+    const sounds: Uint8Array<ArrayBuffer>[] = [];
+    for (const { name, bytes } of await folder.media(of)) {
+      const its = manifest.media.find((each) => each.sha256 === sha256(bytes));
+      if (!its)
         throw new Wrong(
-          `media/${name} is no picture that its manifest names. Delete it, or make a draft with --picture`,
+          `media/${name} is nothing that its manifest names. Delete it, or make a draft with --picture or “klang-feed example”`,
         );
-    const pictures = await folder.pictures(of);
+      media.set(mediaPath(of.id, its.sha256, ENDINGS[its.type]), bytes);
+      (isRecording(its) ? sounds : pictures).push(bytes);
+    }
+    for (const { sha256: example } of await folder.recipes(of))
+      if (!manifest.media.some((each) => each.role === 'example' && each.sha256 === example))
+        throw new Wrong(`examples.json says how ${example} was made, which its manifest hasn’t`);
     const parts: Uint8Array[] = [];
-    for await (const part of pack(text, { pictures }, SUMS)) parts.push(part);
+    for await (const part of pack(text, { pictures, sounds: sounds.map(inMemory) }, SUMS))
+      parts.push(part);
     const bytes = new Uint8Array(Buffer.concat(parts));
 
     const may = servable(manifest);
@@ -86,19 +104,16 @@ export async function make(folder: FeedFolder, of: Revision): Promise<Made> {
         custom: { klang: { id: of.id, revision: of.revision, manifest: digest } },
       },
       ...manifest.media.map((each) => ({
-        path: mediaPath(of.id, each.sha256, 'webp'),
+        path: mediaPath(of.id, each.sha256, ENDINGS[each.type]),
         ...{ length: each.bytes, sha256: each.sha256 },
       })),
       ...[...served].map(([path, file]) => ({ path, length: file.bytes, sha256: file.sha256 })),
     ];
-    return { ...of, manifest, digest, bytes, pictures, files, served };
+    return { ...of, manifest, digest, bytes, media, files, served };
   } catch (error) {
     throw new Wrong(`${what}: ${words(error)}`, { cause: error });
   }
 }
-/** What each picture is served as, with its bytes. */
-export const picturesOf = ({ id, pictures }: Made): Map<string, Uint8Array<ArrayBuffer>> =>
-  new Map(pictures.map((bytes) => [mediaPath(id, sha256(bytes), 'webp'), bytes]));
 /** Every digest a withdrawal could name of it. */
 export const digestsOf = ({ digest, bytes, manifest }: Made): string[] => [
   ...[digest, sha256(bytes)],

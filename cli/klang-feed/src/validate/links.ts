@@ -1,5 +1,5 @@
 /** Level 2: the addresses a person is sent to, and the project behind them. */
-import type { KlangPackage } from '@klang-feed/package';
+import { type KlangPackage, pagesOf } from '@klang-feed/package';
 import { type GitHub, repositoryOf } from './github.ts';
 import { before, isDue, type Look, type Report } from './report.ts';
 import { NotNow, Refused, reason, type Web } from './web.ts';
@@ -78,11 +78,9 @@ export async function links(
   { manifest }: Of,
   o: { web: Web; github: GitHub; last: Report | null; now: Date },
 ): Promise<Look[]> {
-  const { website, manual, source } = manifest.links;
-  const urls = new Set(
-    [website, manual, source, ...manifest.licence.texts].filter((each) => each !== null),
+  const due = pagesOf(manifest).filter((url) =>
+    isDue(before(o.last, 'link.gone', url), DAILY, o.now),
   );
-  const due = [...urls].filter((url) => isDue(before(o.last, 'link.gone', url), DAILY, o.now));
   return (await Promise.all(due.map((url) => link(url, o.web)))).flat();
 }
 

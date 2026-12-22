@@ -23,7 +23,7 @@ import { again, notWithdrawnIn } from './approve.ts';
 import { bring } from './bring.ts';
 import { BY_VALIDATION, type Decisions } from './documents.ts';
 import { type Approval, type FeedFolder, Wrong } from './folder.ts';
-import { digestsOf, type Made, make, picturesOf } from './made.ts';
+import { digestsOf, type Made, make } from './made.ts';
 import { policyOf, signedSoFar } from './offer.ts';
 import {
   isByValidation,
@@ -34,10 +34,12 @@ import {
   unknownIn,
 } from './pauses.ts';
 import type { Reports } from './validate/index.ts';
-import { pausesOf, staysPaused } from './validate/report.ts';
+import { pagesGone, pausesOf, staysPaused } from './validate/report.ts';
 import type { Web } from './validate/web.ts';
 import { leaveFolder, workFolder } from './work.ts';
 
+/** The most pages a status calls gone (klang-feed/1 §3.3). */
+const MOST_GONE = 2000;
 const streamOf = (bytes: Uint8Array<ArrayBuffer>) => async () => new Blob([bytes]).stream();
 
 /** What is out, as far as it still says: a place that is damaged may say less than was ever said there. */
@@ -83,16 +85,21 @@ export async function statusOf(
   approval: Approval,
   reports: Reports | null,
   was: Status['paused'] = [],
+  /** Of this moment: a page is said to be gone once it has been for a week. */
+  at: Date = new Date(),
 ): Promise<Omit<Status, 'format' | 'at'>> {
   const { paused, withdrawn, unfit, resumed } = await folder.decisions();
   const { packages, withdrawn: approved } = policyOf(approval);
   const known = new Set(approved.map(({ sha256 }) => sha256));
   const found: Status['paused'] = [];
+  const gone = new Map<string, string>();
   for (const [id, { offered: revision }] of Object.entries(packages)) {
     const report = (await reports?.of(id, revision)) ?? null;
     const before = was.filter(
       (each) => each.id === id && each.revision === revision && isByValidation(each),
     );
+    for (const { url, since } of pagesGone(report, at))
+      if (since < (gone.get(url) ?? '~')) gone.set(url, since);
     const now = pausesOf(report).map(({ place: way, why }) => ({
       ...{ id, revision, way, reason: `${BY_VALIDATION}${why}` },
       // By the report that said so first: one from before it doesn't end it.
@@ -114,8 +121,16 @@ export async function statusOf(
       .filter(({ sha256 }) => !known.has(sha256))
       .map(({ sha256, say, at }) => ({ sha256, reason: say, since: at })),
     unfit,
+    ...(gone.size ? { gone: longest(gone) } : {}),
   };
 }
+/** Those that were gone first, where there are more than a status holds, by their address. */
+const longest = (gone: ReadonlyMap<string, string>): NonNullable<Status['gone']> =>
+  [...gone]
+    .map(([url, since]) => ({ url, since }))
+    .sort((a, b) => (a.since < b.since ? -1 : 1))
+    .slice(0, MOST_GONE)
+    .sort((a, b) => (a.url < b.url ? -1 : 1));
 
 export async function publishTo(
   folder: FeedFolder,
@@ -177,7 +192,8 @@ export async function publishTo(
   // Also what a key said that was replaced: it may be ours and not merged yet, or a thief's, which only a person can tell.
   // Until one did it stays, as it only takes away; and nothing waits for them, least of all the next pause.
   const carried = out?.status ? pausedIn(out.status) : [];
-  const status = await statusOf(folder, approval, o.reports, out?.status?.paused);
+  const today = o.at === undefined ? undefined : new Date(o.at);
+  const status = await statusOf(folder, approval, o.reports, out?.status?.paused, today);
   const same =
     !o.repair &&
     !!out?.whole &&
@@ -201,6 +217,7 @@ export async function publishTo(
       status: {
         paused: [...status.paused, ...carried],
         ...withLeft(status, out && !out.whole ? out.status : null, approval),
+        ...(status.gone ? { gone: status.gone } : {}),
       },
       anew: o.repair ?? false,
       ...(out?.whole?.isOurs === false ? { had: await hadIn(folder, roles) } : {}),
@@ -299,10 +316,9 @@ async function remade(folder: FeedFolder, approval: Approval, opened: Open): Pro
 function filesOf(made: Made, opened: Open) {
   const [first] = made.files;
   if (!first) return [];
-  const pictures = picturesOf(made);
   return made.files.map(({ path, sha256 }) => {
     const served = made.served.get(path);
-    const bytes = pictures.get(path) ?? (path === first.path ? made.bytes : null);
+    const bytes = made.media.get(path) ?? (path === first.path ? made.bytes : null);
     const open = served ? () => opened(served) : streamOf(bytes ?? new Uint8Array());
     return [path, { sha256, open }] as const;
   });

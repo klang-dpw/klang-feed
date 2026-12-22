@@ -11,7 +11,7 @@ import {
   pemSigner,
   readRoot,
 } from '@klang-feed/feed/write';
-import { PackageProblem, plain } from '@klang-feed/package';
+import { examplesOf, PackageProblem, plain } from '@klang-feed/package';
 import { ContentsProblem } from '@klang-feed/verify';
 import { add } from './add.ts';
 import { prepare, sign } from './approve.ts';
@@ -21,6 +21,7 @@ import { check, noPauses } from './check.ts';
 import { isMerged, sourceOf } from './commit.ts';
 import { decide } from './decide.ts';
 import { doubtsOf } from './doubt.ts';
+import { again, controls, example } from './examples/index.ts';
 import { letItself } from './fit.ts';
 import { FeedFolder, Wrong } from './folder.ts';
 import { gate } from './gate.ts';
@@ -61,6 +62,15 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
   klang-feed new <publisher>/<plugin>     a draft of a package, measured from the plugin's own files
              --file <plugin file>… [--url <its maker's address for it>]… [--picture <file>]…
              without --file: the last one again, to mend its words
+  klang-feed example <id>                 a sound example in the plugin's draft: runs the plugin, as you
+             --sound <file> [--from <seconds>] --seconds <seconds>   the music, which anyone may pass on
+             --title <title> --listen <what to listen for> --credit <who made the music, and its licence>
+             [--set <control>=<words>]…   in the plugin's own, as "Threshold=-24 dB"; #<id> for a control
+                                          whose name another has, and := before a plain number
+             [--settings <words>]         where its controls are, in yours
+             [--plugin <name>] [--as-it-is]      without making both sides equally loud
+             [--controls]                 only says what its controls are, and what they say
+             [--again --sound <file>…]    makes those it has again, with the release the draft is of
   klang-feed add <package or folder>…     a package, or a new revision of one, into the feed
              [--file <plugin file>]…      the plugin's own files, for the feed to serve
   klang-feed check                        whether everything in the feed is well made; works offline
@@ -157,12 +167,27 @@ const parse = () =>
         'not-withdrawn': { type: 'string', multiple: true },
       },
       ...{ root: { type: 'string', multiple: true }, threshold: { type: 'string' } },
+      ...{ sound: { type: 'string', multiple: true }, seconds: { type: 'string' } },
+      ...{ title: { type: 'string' }, listen: { type: 'string' }, credit: { type: 'string' } },
+      ...{ set: { type: 'string', multiple: true }, settings: { type: 'string' } },
+      ...{ plugin: { type: 'string' }, 'as-it-is': { type: 'boolean' } },
+      ...{ controls: { type: 'boolean' }, again: { type: 'boolean' } },
       ...{ help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' } },
     },
   } as const);
 /** How many words come after a command; one that isn't here takes as many as there are. */
 const WORDS: Readonly<Record<string, number>> = {
-  ...{ init: 0, new: 1, check: 0, approve: 0, publish: 0, status: 0, recover: 0, root: 1 },
+  ...{
+    init: 0,
+    new: 1,
+    example: 1,
+    check: 0,
+    approve: 0,
+    publish: 0,
+    status: 0,
+    recover: 0,
+    root: 1,
+  },
   ...{ gate: 0, fit: 1, take: 2 },
   ...{ pause: 2, resume: 2, withdraw: 2 },
 };
@@ -432,6 +457,47 @@ async function run(): Promise<number> {
       else say('Go through its manifest.json. Then:');
       const own = files.filter((_, index) => !urls[index]).map((path) => ` --file ${path}`);
       say(`  klang-feed add ${made.folder}${own.join('')}`);
+      return RIGHT;
+    }
+    case 'example': {
+      const id = needs(rest[0], 'which plugin: <publisher>/<plugin>');
+      const tools = { host: await testHost(), web: createWeb() };
+      if (values.controls) {
+        for (const one of await controls(folder, { id, plugin: values.plugin }, tools))
+          say(
+            `#${one.id} ${one.name}: ${one.choices?.join(' | ') ?? `${one.least} … ${one.most}`} (${one.now})`,
+          );
+        return RIGHT;
+      }
+      const sounds = (values.sound ?? []).map((path) => resolve(path));
+      const seconds = (said: string | undefined) => {
+        const count = Number(said);
+        if (said === undefined || !(count >= 0)) throw new Wrong('Say how long: --seconds 7');
+        return count;
+      };
+      const made = values.again
+        ? await again(folder, { id, sounds }, tools)
+        : await example(
+            folder,
+            {
+              ...{
+                id,
+                sound: needs(sounds[0], 'the music: --sound <file>'),
+                plugin: values.plugin,
+              },
+              ...{ from: seconds(values.from ?? '0'), seconds: seconds(values.seconds) },
+              title: needs(values.title, 'what it is called: --title'),
+              alt: needs(values.listen, 'what to listen for: --listen'),
+              credit: needs(values.credit, 'whose the music is, and its licence: --credit'),
+              ...{ set: values.set ?? [], settings: values.settings },
+              asItIs: values['as-it-is'] ?? false,
+            },
+            tools,
+          );
+      for (const { example: one } of examplesOf(made.manifest))
+        say(`${one.title}: ${one.settings ?? 'as it comes'}`);
+      say(`Listen to them in ${join(made.folder, 'media')}. Then:`);
+      say(`  klang-feed add ${made.folder}`);
       return RIGHT;
     }
     case 'add': {

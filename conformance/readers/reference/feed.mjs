@@ -478,6 +478,8 @@ export function open({ trust, root, floor = null, built = 0 }) {
           // To look at, a feed needs no fresh status (§3.1): the answer says that the newest isn't known.
           const known = r.status.said ? 'current' : 'unknown';
           const ids = [];
+          const isGone = (url) => r.status.said?.gone?.some((each) => each.url === url);
+          const gone = {};
           for (const { digest, manifest } of await catalogParts(r)) {
             const p = Object.hasOwn(policy.packages, manifest.id ?? '')
               ? policy.packages[manifest.id]
@@ -496,8 +498,15 @@ export function open({ trust, root, floor = null, built = 0 }) {
             )
               continue;
             ids.push(manifest.id);
+            const { website, manual, source } = manifest.links;
+            const its = [website, manual, source, ...manifest.licence.texts].filter(isGone);
+            if (its.length) gone[manifest.id] = [...new Set(its)];
           }
-          return { offered: ids.sort(), status: known };
+          return {
+            offered: ids.sort(),
+            status: known,
+            ...(Object.keys(gone).length ? { gone } : {}),
+          };
         }
         if (action === 'install') {
           // The steps of §5.6, in order; the refresh was the first.

@@ -36,6 +36,8 @@ import {
   hosted,
   type Publisher,
   publisher,
+  type Recipe,
+  recipes,
   type Settings,
   settings,
   UNDECIDED,
@@ -49,6 +51,11 @@ export interface Revision {
   readonly id: string;
   readonly revision: number;
   readonly folder: string;
+}
+/** A picture or a sound of a package. Its name is for people. */
+export interface MediaFile {
+  readonly name: string;
+  readonly bytes: Uint8Array<ArrayBuffer>;
 }
 /** An approval as it was signed. */
 export interface Approval {
@@ -126,6 +133,37 @@ export async function manifestAt(folder: string): Promise<unknown> {
   const text = await orNull(textAt(path));
   if (text === null) throw new Wrong(`${folder} has no manifest.json.`);
   return parsed(path, text);
+}
+/** The pictures and sounds of a package, in its folder. */
+export async function mediaAt(of: string): Promise<MediaFile[]> {
+  const folder = join(of, 'media');
+  if ((await orNull(lstat(folder)))?.isSymbolicLink())
+    throw new Wrong(`${folder} is a link, and no folder of the feed’s.`);
+  return Promise.all(
+    (await namesIn(folder)).map(async (name) => ({
+      name,
+      bytes: await bytesAt(join(folder, name)),
+    })),
+  );
+}
+/** How a package's sound examples were made, in its folder. */
+export async function recipesAt(folder: string): Promise<Recipe[]> {
+  const path = join(folder, 'examples.json');
+  const text = await orNull(textAt(path));
+  return text === null ? [] : held(recipes, parsed(path, text), path).examples;
+}
+/** Writes both into a package's folder. */
+export async function writeMedia(
+  folder: string,
+  o: { readonly media: readonly MediaFile[]; readonly recipes: readonly Recipe[] },
+): Promise<void> {
+  await mkdir(join(folder, 'media'), { recursive: true });
+  for (const { name, bytes } of o.media) await writeFile(join(folder, 'media', name), bytes);
+  if (o.recipes.length)
+    await writeFile(
+      join(folder, 'examples.json'),
+      written({ format: 'klang-examples/1', examples: o.recipes }),
+    );
 }
 
 export class FeedFolder {
@@ -349,19 +387,11 @@ export class FeedFolder {
     join(this.path, 'publishers', id, String(revision));
 
   manifest = (of: Revision): Promise<unknown> => manifestAt(of.folder);
-  /** Its pictures. Their names are for people. */
-  async pictures(of: Revision): Promise<Uint8Array<ArrayBuffer>[]> {
-    const folder = join(of.folder, 'media');
-    if ((await orNull(lstat(folder)))?.isSymbolicLink())
-      throw new Wrong(`${folder} is a link, and no folder of the feed’s.`);
-    return Promise.all((await namesIn(folder)).map((name) => bytesAt(join(folder, name))));
-  }
-  /** What each picture's file is called, by its digest. */
-  async namesOfPictures(of: Revision): Promise<Map<string, string>> {
-    const [names, all] = await Promise.all([namesIn(join(of.folder, 'media')), this.pictures(of)]);
-    const digests = all.map(digestOf);
-    return new Map(digests.map((digest, index) => [digest, names[index] as string]));
-  }
+  media = (of: Revision): Promise<MediaFile[]> => mediaAt(of.folder);
+  /** What each of those files is called, by its digest. */
+  namesOfMedia = async (of: Revision): Promise<Map<string, string>> =>
+    new Map((await this.media(of)).map(({ name, bytes }) => [digestOf(bytes), name]));
+  recipes = (of: Revision): Promise<Recipe[]> => recipesAt(of.folder);
   /** The names of the publishers' folders. */
   publishers = (): Promise<string[]> => foldersIn(join(this.path, 'publishers'));
   /** Who answers for a publisher's packages; null: nobody says. */
@@ -384,17 +414,17 @@ export class FeedFolder {
     revision: number,
     o: {
       readonly manifest: unknown;
-      readonly pictures: readonly { readonly name: string; readonly bytes: Uint8Array }[];
+      readonly media: readonly MediaFile[];
+      readonly recipes: readonly Recipe[];
       readonly hosted: Hosted['files'];
       readonly right: (of: Revision) => Promise<void>;
     },
   ): Promise<Revision> {
     const into = this.folderOf(id, revision);
     const part = `${dirname(into)}/.${randomUUID()}`;
-    await mkdir(join(part, 'media'), { recursive: true });
     try {
+      await writeMedia(part, o);
       await writeFile(join(part, 'manifest.json'), written(o.manifest));
-      for (const { name, bytes } of o.pictures) await writeFile(join(part, 'media', name), bytes);
       if (o.hosted.length)
         await writeFile(
           join(part, 'hosted.json'),

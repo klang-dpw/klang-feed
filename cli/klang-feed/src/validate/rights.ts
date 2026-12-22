@@ -48,7 +48,7 @@ export async function rights(
   const nameless = media.find(({ credit }) => /^(?:unknown|n\/?a|none|-|\?)$/i.test(credit.trim()));
   const found = [
     look('rights.hosting', unfounded),
-    look('rights.credit', nameless && `a picture is credited to “${nameless.credit}”`),
+    look('rights.credit', nameless && `a picture or sound is credited to “${nameless.credit}”`),
     look(
       'rights.agreement',
       licence.mustAccept && !licence.texts.length

@@ -1,9 +1,10 @@
-/** A package into a feed's folder: from a `.klang-package` somebody made, or a folder with a manifest and pictures. */
+/** A package into a feed's folder: from a `.klang-package` somebody made, or a folder with a manifest and its media. */
 import { createReadStream } from 'node:fs';
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   checkPackage,
+  ENDINGS,
   type KlangPackage,
   readManifest,
   SUMS,
@@ -11,8 +12,16 @@ import {
   withPackage,
   writeManifest,
 } from '@klang-feed/package';
-import type { Hosted } from './documents.ts';
-import { type FeedFolder, manifestAt, type Revision, Wrong } from './folder.ts';
+import type { Hosted, Recipe } from './documents.ts';
+import {
+  type FeedFolder,
+  type MediaFile,
+  manifestAt,
+  mediaAt,
+  type Revision,
+  recipesAt,
+  Wrong,
+} from './folder.ts';
 import { make, servable } from './made.ts';
 import { approvedOf } from './offer.ts';
 import { keepPage } from './open.ts';
@@ -22,7 +31,11 @@ export interface AddOptions {
   /** Plugins' files the feed is to serve itself. */
   readonly files?: readonly string[];
 }
-type Pictures = readonly { readonly name: string; readonly bytes: Uint8Array }[];
+interface Given {
+  readonly manifest: KlangPackage;
+  readonly media: readonly MediaFile[];
+  readonly recipes: readonly Recipe[];
+}
 
 export type Added = Revision & { readonly how: 'new' | 'next' | 'replaced' };
 export async function add(folder: FeedFolder, from: string, o: AddOptions = {}): Promise<Added> {
@@ -31,7 +44,7 @@ export async function add(folder: FeedFolder, from: string, o: AddOptions = {}):
   try {
     const is = await stat(from).catch(() => null);
     if (!is) throw new Wrong(`There is nothing at ${from}.`);
-    const { manifest, pictures, carried } = is.isDirectory()
+    const { manifest, media, recipes, carried } = is.isDirectory()
       ? { ...(await outOfFolder(from)), carried: [] }
       : await outOfPackage(from, work);
     const { id, revision } = manifest;
@@ -52,13 +65,22 @@ export async function add(folder: FeedFolder, from: string, o: AddOptions = {}):
       hosted.push({ sha256: digest, from: null });
     }
     const its = (await folder.revisions()).filter((each) => each.id === id);
+    // What the feed serves of it already, it goes on serving where the package has no address for it.
+    const last = its.at(-1);
+    for (const each of last ? await folder.hosted(last) : []) {
+      const file = may.find(({ sha256, url }) => sha256 === each.sha256 && !url);
+      if (!file || hosted.some(({ sha256 }) => sha256 === each.sha256)) continue;
+      const isHad =
+        each.from ?? (await stat(folder.fileAt(file.sha256, file.archive)).catch(() => null));
+      if (isHad) hosted.push(each);
+    }
     const how = its.some((each) => each.revision === revision)
       ? 'replaced'
       : its.length
         ? 'next'
         : 'new';
     const added = await folder.addRevision(id, revision, {
-      ...{ manifest, pictures, hosted },
+      ...{ manifest, media, recipes, hosted },
       // Nothing half right stays: whoever adds it mends it where it came from.
       right: async (of) => {
         await make(folder, of);
@@ -72,31 +94,32 @@ export async function add(folder: FeedFolder, from: string, o: AddOptions = {}):
   }
 }
 
-async function outOfFolder(from: string): Promise<{ manifest: KlangPackage; pictures: Pictures }> {
+async function outOfFolder(from: string): Promise<Given> {
   const { manifest } = await readManifest(await writeManifest(await manifestAt(from)));
-  const names = await readdir(join(from, 'media')).catch(() => []);
-  const pictures = await Promise.all(
-    names
-      .filter((name) => !name.startsWith('.'))
-      .map(async (name) => ({ name, bytes: await readFile(join(from, 'media', name)) })),
-  );
-  return { manifest, pictures };
+  return { manifest, media: await mediaAt(from), recipes: await recipesAt(from) };
 }
-export async function outOfPackage(path: string, work: string) {
+export async function outOfPackage(
+  path: string,
+  work: string,
+): Promise<Given & { readonly carried: readonly string[] }> {
   // The whole of it before any of it is used.
   await checkPackage(path);
-  return withPackage(path, async ({ manifest, pictures, carried }) => {
+  return withPackage(path, async ({ manifest, pictures, sounds, carried }) => {
     const files: string[] = [];
     for (const each of carried) {
       const into = join(work, `${each.sha256}.${each.archive}`);
       await takeOut(each, into);
       files.push(into);
     }
-    const named = manifest.media.map(({ sha256, role }, index) => ({
-      name: `${index + 1}-${role}.webp`,
-      bytes: pictures.get(sha256) as Uint8Array,
+    const all = new Map(pictures);
+    for (const { sha256, parts } of sounds)
+      all.set(sha256, new Uint8Array(Buffer.concat(await Array.fromAsync(parts()))));
+    const media = manifest.media.map(({ sha256, role, type }, index) => ({
+      name: `${index + 1}-${role}.${ENDINGS[type]}`,
+      bytes: all.get(sha256) as Uint8Array<ArrayBuffer>,
     }));
-    return { manifest, pictures: named, carried: files };
+    // How its examples were made lies beside a package, and never in it.
+    return { manifest, media, recipes: [], carried: files };
   });
 }
 async function fileDigest(path: string): Promise<string> {

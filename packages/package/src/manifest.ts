@@ -10,6 +10,7 @@
  */
 import * as z from 'zod/mini';
 import { canonical } from './canonical.ts';
+import { examplesOf } from './media.ts';
 import { componentKey, isNativeId } from './native-id.ts';
 import { PackageProblem } from './problem.ts';
 import { wrongWith } from './said.ts';
@@ -19,6 +20,10 @@ const FORMAT = 'klang-package/1';
 export const MAX_MANIFEST_BYTES = 64 * 1024;
 /** The writer's. */
 const MAX_PICTURE_BYTES = 4 * 1024 * 1024;
+const MAX_SOUND_BYTES = 2 * 1024 * 1024;
+const SOUND_RATE = 48_000;
+const MAX_SOUND_SECONDS = 15;
+const MAX_EXAMPLES = 4;
 /** The reader's too: what a picture may take up once it is drawn. */
 const MAX_SIDE = 8192;
 
@@ -31,8 +36,12 @@ const EXTENSION = { AU: '.component', VST3: '.vst3', CLAP: '.clap' } as const;
 const FORMATS = Object.keys(EXTENSION) as (keyof typeof EXTENSION)[];
 /** What a way to install may ask of an installer (`requires`). Nothing yet. */
 const CAN: readonly string[] = [];
-const MEDIA = ['image/webp'] as const;
-const ROLES = ['interface', 'artwork'] as const;
+/** The types of media, with what each is there for. */
+const ROLES = {
+  'image/webp': ['interface', 'artwork'],
+  'audio/flac': ['before', 'example'],
+} as const;
+const MEDIA = Object.keys(ROLES);
 const ORIGINS = ['human', 'ai-assisted', 'unknown'] as const;
 const BASES = ['licence', 'agreement', 'own'] as const;
 const SYSTEMS = ['klang', 'cmake'] as const;
@@ -100,6 +109,45 @@ function createSchema(writing: boolean) {
   const path = z.string().check(z.maxLength(512), z.regex(PATH, 'A path below its folder'));
   /** A folder of the plugin's own, below the person's Library. */
   const place = path.check(z.regex(OWN_FOLDER));
+
+  const picture = z.object({
+    sha256: digest,
+    bytes: bytes(MAX_PICTURE_BYTES),
+    type: z.literal('image/webp'),
+    role: z.enum(ROLES['image/webp']),
+    width: whole(MAX_SIDE),
+    height: whole(MAX_SIDE),
+    alt: line,
+    credit: name,
+  });
+  const recording = {
+    sha256: digest,
+    bytes: bytes(MAX_SOUND_BYTES),
+    type: z.literal('audio/flac'),
+    rate: z
+      .number()
+      .check(z.int(), z.minimum(writing ? SOUND_RATE : 8000), z.maximum(upTo(SOUND_RATE, 384_000))),
+    channels: whole(upTo(2, 8)),
+    /** Of one channel. FLAC itself can't say more than the reader's. */
+    frames: whole(upTo(SOUND_RATE * MAX_SOUND_SECONDS, 2 ** 36 - 1)),
+    credit: name,
+  };
+  const before = z.object({ ...recording, role: z.literal('before') });
+  const example = z.object({
+    ...recording,
+    role: z.literal('example'),
+    title: plain(80),
+    /** What to listen for. */
+    alt: line,
+    /** Which plugin of the package, and the version it was recorded with. */
+    plugin: name,
+    version: plain(40),
+    /** Where its controls were, in words; null: as it comes. */
+    settings: z.nullable(line),
+    /** Whether both sides were made equally loud. */
+    matched: z.boolean(),
+    before: z.nullable(digest),
+  });
 
   const bundle = z
     .object({
@@ -206,19 +254,7 @@ function createSchema(writing: boolean) {
       /** Parts under terms of their own. Without a licence: the project says which. */
       thirdParty: list(z.object({ name: line, licence: z.nullable(name) }), 16),
     }),
-    media: list(
-      z.object({
-        sha256: digest,
-        bytes: bytes(MAX_PICTURE_BYTES),
-        type: z.enum(MEDIA),
-        role: z.enum(ROLES),
-        width: whole(MAX_SIDE),
-        height: whole(MAX_SIDE),
-        alt: line,
-        credit: name,
-      }),
-      12,
-    ),
+    media: list(z.discriminatedUnion('role', [picture, before, example]), 12),
     release: z.nullable(
       z.object({
         version: plain(40),
@@ -265,6 +301,9 @@ export type ReadyMade = Extract<KlangPackage['install'][number], { how: 'ready-m
 export const onDisk = (name: string) =>
   name.normalize('NFD').toLowerCase().toUpperCase().normalize('NFD').toLowerCase().normalize('NFC');
 
+/** In what an example and what it is heard against are the same: a person switches between them in the middle. */
+const LIKE = ['rate', 'channels', 'frames'] as const;
+
 /** What fields can't say alone. Each is a sentence about what is wrong. */
 function disagreements(of: KlangPackage): string[] {
   const { contents, install, release, licence } = of;
@@ -297,10 +336,16 @@ function disagreements(of: KlangPackage): string[] {
     if (!own.has(onDisk(to.replace(OWN_FOLDER, '').split('/')[0] ?? '')))
       wrong.push(`${to} is not named after the plugin or its maker`);
   once(
-    'picture',
+    'picture or sound',
     of.media.map(({ sha256 }) => sha256),
   );
   const plugins = new Set(contents.plugins.map(({ name }) => name));
+  for (const { example, before } of examplesOf(of)) {
+    if (!plugins.has(example.plugin))
+      wrong.push(`an example is of ${example.plugin}, which is no plugin`);
+    if (before && LIKE.some((field) => before[field] !== example[field]))
+      wrong.push(`${example.title} and what it is heard against are not alike in length and form`);
+  }
   for (const { plugin } of contents.bundles.flatMap(({ components }) => components))
     if (!plugins.has(plugin)) wrong.push(`a component belongs to ${plugin}, which is no plugin`);
 
@@ -430,10 +475,21 @@ function usable(raw: Fields): { value: Fields; left: Left[] } {
       ? [next]
       : [];
   });
-  const media = items(raw.media).filter(
-    (each) =>
-      !leave('media', unknownWord(each.type, MEDIA)) &&
-      !leave('media', unknownWord(each.role, ROLES)),
+  const known = items(raw.media).filter(
+    ({ type, role }) =>
+      !leave('media', unknownWord(type, MEDIA)) &&
+      !leave('media', unknownWord(role, ROLES[type as keyof typeof ROLES] ?? [])),
+  );
+  const heardAgainst = new Set(
+    known.filter(({ role }) => role === 'before').map(({ sha256 }) => sha256),
+  );
+  // Heard alone it would say something else than it was made to.
+  const media = known.filter(
+    ({ role, before }) =>
+      !leave(
+        'media',
+        role === 'example' && typeof before === 'string' && !heardAgainst.has(before) ? role : null,
+      ),
   );
   const value: Fields = { ...raw };
   if (Array.isArray(raw.install)) value.install = install;
@@ -451,7 +507,7 @@ function usable(raw: Fields): { value: Fields; left: Left[] } {
   return { value, left };
 }
 
-/** A file or picture the manifest names, also of a kind this reader doesn't know: nothing travels unseen. */
+/** A file, picture or sound the manifest names, also of a kind this reader doesn't know: nothing travels unseen. */
 interface Named {
   readonly sha256: string;
   readonly bytes: number;
@@ -544,6 +600,8 @@ export async function writeManifest(value: unknown): Promise<Uint8Array<ArrayBuf
   const bytes = new TextEncoder().encode(text);
   const { manifest, left } = await readManifest(bytes);
   const [odd] = left;
+  if (odd?.what === 'media' && odd.word === 'example')
+    throw refuse('an example is heard against a sound it doesn’t have');
   if (odd) throw refuse(`${odd.word} is no ${odd.what} of version 1`);
   if (manifest.contents.plugins.some(({ kind }) => kind === null))
     throw refuse('a plugin has no kind');
@@ -557,6 +615,11 @@ export async function writeManifest(value: unknown): Promise<Uint8Array<ArrayBuf
     );
   const [unknown] = unknownFields(value, manifest);
   if (unknown) throw refuse(`${unknown} is not a field of it`);
+  const examples = examplesOf(manifest);
+  if (examples.length > MAX_EXAMPLES) throw refuse(`it has more than ${MAX_EXAMPLES} examples`);
+  const heard = new Set(examples.map(({ before }) => before));
+  if (manifest.media.some((each) => each.role === 'before' && !heard.has(each)))
+    throw refuse('a sound is there to be heard against, and no example is');
   const within = manifestSchema().safeParse(value);
   if (!within.success) throw refuse(wrongWith(within.error));
   return bytes;

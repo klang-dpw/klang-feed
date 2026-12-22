@@ -30,6 +30,12 @@ class Instance {
   virtual std::vector<Parameter> parameters() = 0;
   virtual double get(size_t index) = 0;                // in the parameter's own range
   virtual void set(size_t index, double value) = 0;    // heard from the next block on; from any thread
+  /** What the plug-in calls a value of a control, with its unit. */
+  virtual std::string says(size_t index, double value) = 0;
+  /** The value it takes such words for. False where it can't tell. */
+  virtual bool valueOf(size_t index, const std::string& words, double& value) = 0;
+  /** Starts it anew where it asked for that since. Not while it plays. */
+  virtual bool restart() { return false; }
   virtual void note(bool on) = 0;                      // middle C, heard from the next block on
   virtual void idle() {}  // what waits for the main thread, on it
   virtual void process(const std::vector<std::vector<float>>& in, std::vector<std::vector<float>>& out,

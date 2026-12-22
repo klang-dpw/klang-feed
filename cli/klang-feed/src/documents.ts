@@ -176,3 +176,34 @@ export const hosted = z.strictObject({
   ),
 });
 export type Hosted = z.infer<typeof hosted>;
+
+/** `<revision>/examples.json`: how each of its sound examples was made, for whoever makes it again. */
+export const recipes = z.strictObject({
+  format: z.literal('klang-examples/1'),
+  examples: z.array(
+    z.strictObject({
+      /** The example, as its package names it. */
+      sha256: digest,
+      /** The sound that was played: the file as it was given, and which part of it. */
+      material: z.strictObject({
+        name: say,
+        sha256: digest,
+        from: z.number().check(z.minimum(0)),
+        seconds: z.number().check(z.positive()),
+      }),
+      /** What it was played through. */
+      format: z.enum(['AU', 'VST3', 'CLAP']),
+      nativeId: z.string(),
+      processor: z.enum(['arm64', 'x86_64']),
+      /** The controls that were set: each by its ID, with its value as the format has it, and what the plug-in calls that. */
+      set: z.array(
+        z.strictObject({ id: z.string(), name: z.string(), value: z.number(), says: z.string() }),
+      ),
+      /** By how much each side was made louder, in dB. */
+      gains: z.strictObject({ before: z.number(), example: z.number() }),
+      madeWith: say,
+    }),
+  ),
+});
+export type Recipes = z.infer<typeof recipes>;
+export type Recipe = Recipes['examples'][number];

@@ -268,7 +268,7 @@ async function packagesOf(
       if (mine.has(`${id} ${revision}`)) continue;
       const file = signed.get(packagePath(id, revision));
       if (!file) throw new Wrong(`Nothing signed names ${id} ${revision}.`);
-      const { manifest, pictures } = await outOfPackage(await o.take(file), o.work);
+      const { manifest, media, recipes } = await outOfPackage(await o.take(file), o.work);
       const served = servable(manifest).flatMap(({ sha256, archive }) => {
         const its = signed.get(`files/${id}/${sha256}.${archive}`);
         return its ? [{ sha256, archive, its }] : [];
@@ -276,7 +276,7 @@ async function packagesOf(
       for (const { sha256, archive, its } of served)
         await folder.addFile(await o.take(its), sha256, archive);
       await folder.addRevision(id, revision, {
-        ...{ manifest, pictures },
+        ...{ manifest, media, recipes },
         hosted: served.map(({ sha256 }) => ({ sha256, from: null })),
         right: async (of) => void (await make(folder, of)),
       });

@@ -606,17 +606,17 @@
   {
     "file": "later-type.klang-package",
     "says": "A media item of an unknown type, under its own ending",
-    "digest": "a200ec3c42579edf7a25e972f77fc9b91082c38668f701eea030134f4603078e",
+    "digest": "afcd991d2bed7948fa75f391fbf88a79c7d803fb28f3f372326f00ba929086ee",
     "left": [
-      "media:audio/flac"
+      "media:audio/mp4"
     ]
   },
   {
     "file": "later-type-absent.klang-package",
     "says": "A media item of an unknown type that isn't in the file",
-    "digest": "a200ec3c42579edf7a25e972f77fc9b91082c38668f701eea030134f4603078e",
+    "digest": "afcd991d2bed7948fa75f391fbf88a79c7d803fb28f3f372326f00ba929086ee",
     "left": [
-      "media:audio/flac"
+      "media:audio/mp4"
     ]
   },
   {
@@ -631,5 +631,95 @@
     "file": "source-carries.klang-package",
     "says": "A file carried for a way source, which has none",
     "refused": "unnamed"
+  },
+  {
+    "file": "example.klang-package",
+    "says": "A sound example, and what it is heard against",
+    "digest": "e3119d9e01d956a508d11a47d4059bd14b6d569e6a6e5354bbb085dd61fd66e8",
+    "left": []
+  },
+  {
+    "file": "example-alone.klang-package",
+    "says": "An example with nothing before it, as of an instrument",
+    "digest": "270795010afa1e46e8b4f7c0c9f8726a7442a4646f78bc2e687ded54a757e7aa",
+    "left": []
+  },
+  {
+    "file": "examples-share.klang-package",
+    "says": "Two examples heard against one sound",
+    "digest": "4eb603ed54969fc73ed04f39a1a04053c7282edde6fb4e79c7ce2ff03e3e25aa",
+    "left": []
+  },
+  {
+    "file": "before-alone.klang-package",
+    "says": "A sound to be heard against that no example names: a reader takes it",
+    "digest": "e438541773c767cdd9ec27f22ed2fb0b92f9924331df1e2ffb82e3b020199367",
+    "left": []
+  },
+  {
+    "file": "example-lost.klang-package",
+    "says": "An example whose other side is in a role this version has not: both left out",
+    "digest": "c80fbe6e82920c315031b0d53c28337e1c37c0f97841d0ff9891b38f68abb99c",
+    "left": [
+      "media:stem",
+      "media:example"
+    ]
+  },
+  {
+    "file": "example-against-picture.klang-package",
+    "says": "An example heard against a picture: left out",
+    "digest": "77b07a91bd0427db3d7eaf463c9c4bea90534359657f551bf2863c2d26dbf5ad",
+    "left": [
+      "media:example"
+    ]
+  },
+  {
+    "file": "role-of-another-type.klang-package",
+    "says": "A sound in a picture's role: a word this type has not",
+    "digest": "14103b56e38c51fa091748a0599a52e4f9a8c5824729f3d4c59ad4cac385b47c",
+    "left": [
+      "media:interface"
+    ]
+  },
+  {
+    "file": "example-other-length.klang-package",
+    "says": "Two sides that say they differ in length",
+    "refused": "manifest"
+  },
+  {
+    "file": "example-no-plugin.klang-package",
+    "says": "An example of a plugin the package has not",
+    "refused": "manifest"
+  },
+  {
+    "file": "sound-other-frames.klang-package",
+    "says": "Both sides say another length than their headers",
+    "refused": "digest"
+  },
+  {
+    "file": "sound-ending.klang-package",
+    "says": "A FLAC under another ending",
+    "refused": "unnamed"
+  },
+  {
+    "file": "sound-missing.klang-package",
+    "says": "A side is not in the file",
+    "refused": "missing"
+  },
+  {
+    "file": "sound-is-picture.klang-package",
+    "says": "A WebP that says it is a FLAC",
+    "refused": "digest"
+  },
+  {
+    "file": "sound-endless.klang-package",
+    "says": "A FLAC that doesn't know its length",
+    "refused": "digest"
+  },
+  {
+    "file": "sound-later-form.klang-package",
+    "says": "A rate and channels only a later writer may use, with other parts in the file",
+    "digest": "bbdd0b2c026d834a2b4a869d03c6ff5f0104a325b0bfd3b870588b73f25357ba",
+    "left": []
   }
 ]

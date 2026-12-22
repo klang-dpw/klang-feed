@@ -11,7 +11,7 @@ import {
   type View,
 } from '@klang-feed/feed';
 import { bodyOf, memoryTrust, publishedIn } from '@klang-feed/feed/write';
-import { withPackage } from '@klang-feed/package';
+import { ENDINGS, withPackage } from '@klang-feed/package';
 import type { FeedFolder } from './folder.ts';
 import { digestsOf, make, servable } from './made.ts';
 import { leaveFolder, workFolder } from './work.ts';
@@ -192,7 +192,7 @@ async function lookInto(
   if (!(await has(packagePath(id, revision), into))) return { digests: named, faults };
   const { manifest, named: inIt } = await withPackage(into, async (opened) => opened);
   const files = servable(manifest).map((file) => filePath(id, file.sha256, file.archive));
-  for (const path of manifest.media.map(({ sha256 }) => mediaPath(id, sha256, 'webp')))
+  for (const path of manifest.media.map(({ sha256, type }) => mediaPath(id, sha256, ENDINGS[type])))
     await has(path, `${into}-file`);
   // One that has an address of its own needn't be served.
   for (const path of files) if (await view.lookup(path)) await has(path, `${into}-file`);

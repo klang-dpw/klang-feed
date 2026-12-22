@@ -75,6 +75,30 @@ export interface After {
   /** With those of every control moved a little. */
   readonly moved?: { readonly opens: boolean; readonly apart: number; readonly delay: number };
 }
+/** Its controls in its own words; `choices` where it says no more than a few things. */
+export interface Controls {
+  readonly controls: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly least: string;
+    readonly usual: string;
+    readonly most: string;
+    readonly now: string;
+    readonly choices?: readonly string[];
+  }[];
+}
+/** What was recorded, and what its controls said that were set for it. */
+export interface Recorded {
+  readonly channels: number;
+  readonly frames: number;
+  readonly delay: number;
+  readonly set: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly value: number;
+    readonly says: string;
+  }[];
+}
 /**
  * `crashed` and `hung` are the plug-in's doing: the host itself ends, and says why it couldn't. None of it is evidence
  * against a plug-in that means harm: it runs in the process that answers, and could write the answer itself.
@@ -112,6 +136,18 @@ export class TestHost {
   }
   after(bundle: string, nativeId: string, left: string): Promise<Trial<After>> {
     return this.#ask(['after', bundle, nativeId, left]);
+  }
+  controls(bundle: string, nativeId: string): Promise<Trial<Controls>> {
+    return this.#ask(['controls', bundle, nativeId]);
+  }
+  /** Plays `in.f32` of the folder through it, and leaves both sides of an example there (host/src/record.h). */
+  record(
+    bundle: string,
+    nativeId: string,
+    folder: string,
+    set: readonly string[],
+  ): Promise<Trial<Recorded>> {
+    return this.#ask(['record', bundle, nativeId, folder, ...set]);
   }
   #ask<T>(words: readonly string[]): Promise<Trial<T>> {
     return new Promise((resolve, reject) => {

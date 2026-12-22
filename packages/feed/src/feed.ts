@@ -11,6 +11,7 @@ import {
   type KlangPackage,
   type OpenedPackage,
   PackageProblem,
+  pagesOf,
   type ReadManifest,
   type ReadyMade,
   readManifest,
@@ -97,6 +98,8 @@ export interface Offered {
   }[];
   readonly paused: Status['paused'];
   readonly unfit: Status['unfit'];
+  /** Pages it names that don't answer any more. */
+  readonly gone: readonly string[];
   readonly named: Named;
 }
 
@@ -344,6 +347,7 @@ async function refreshed(
       if (new Set(all.flat().map(({ manifest }) => manifest.id)).size !== all.flat().length)
         throw new FeedProblem('malformed', 'Its catalog holds a package twice.');
       const offered: Offered[] = [];
+      const gone = new Set(status.said?.gone?.map(({ url }) => url));
       for (const { digest, manifest } of all.flat()) {
         const entry = await entryOf(manifest.id);
         // They agree with each other, or the package is left out (§3.1).
@@ -360,6 +364,7 @@ async function refreshed(
           byItself: entry.byItself.filter(({ revision }) => revision === manifest.revision),
           paused: status.said?.paused.filter(its) ?? [],
           unfit: status.said?.unfit.filter(its) ?? [],
+          gone: pagesOf(said.manifest).filter((url) => gone.has(url)),
           named: namedBy(digest, info, said),
         });
       }

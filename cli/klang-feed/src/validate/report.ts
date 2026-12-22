@@ -219,10 +219,28 @@ export const staysPaused = (report: Report | null, since: string): boolean =>
   report.at <= since ||
   report.checks.some(({ check, outcome }) => PAUSES[check] && outcome === 'not-run');
 
-/** The levels that run without a Mac. A package is published only once all of them have. */
-export const LEVELS = [1, 2, 3, 6] as const;
 /** A report says how things stand, and not for long. */
 const COUNTS = 3 * 24 * HOUR;
+/** A page that somebody moved in a hurry is back within days. */
+const GONE_FOR = 7 * 24 * HOUR;
+/** Pages that a person shouldn't be sent to any more, as the last days' looks had it. */
+export function pagesGone(report: Report | null, now: Date): { url: string; since: string }[] {
+  if (!report || report.held) return [];
+  return report.checks.flatMap(({ check, about, outcome, since, at, accepted }) =>
+    check === 'link.gone' &&
+    outcome === 'warns' &&
+    !accepted &&
+    about &&
+    since &&
+    now.getTime() - Date.parse(since) >= GONE_FOR &&
+    now.getTime() - Date.parse(at) <= COUNTS
+      ? [{ url: about, since }]
+      : [],
+  );
+}
+
+/** The levels that run without a Mac. A package is published only once all of them have. */
+export const LEVELS = [1, 2, 3, 6] as const;
 /** Why a package that is new, or changed, can't be published yet. Nothing: it can. `onMac`: levels it takes besides. */
 export function keepsBack(
   report: Report | null,

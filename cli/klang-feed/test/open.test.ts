@@ -265,7 +265,7 @@ describe('a feed that others send packages to', () => {
     writeFileSync(join(media, 'other.webp'), 'x');
     await assert.rejects(
       make(studio.folder, { id: 'acme/gate', revision: 1, folder: join(media, '..') }),
-      /media\/other.webp is no picture that its manifest names/,
+      /media\/other.webp is nothing that its manifest names/,
     );
     await assert.rejects(writePages(studio.folder, ['acme/gat']), /has no acme\/gat/);
   });
@@ -325,7 +325,7 @@ test('a page shows what a maker wrote as text, and never as a link or a picture 
   const shown = {
     manifest,
     withdrawn: null,
-    pictures: new Map(),
+    names: new Map(),
     publisher: null,
     repository: 'https://github.com/a/b',
   };

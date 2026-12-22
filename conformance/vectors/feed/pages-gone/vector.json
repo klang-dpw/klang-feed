@@ -1,0 +1,45 @@
+{
+  "says": "Pages that don’t answer are said of the packages that name them, a licence too; one that nobody names changes nothing",
+  "floor": null,
+  "steps": [
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "offered",
+      "expect": {
+        "offered": [
+          "example-audio/example-comp",
+          "example-audio/example-eq",
+          "example-audio/example-gate"
+        ],
+        "status": "current",
+        "gone": {
+          "example-audio/example-comp": [
+            "https://example.org/gate",
+            "https://example.org/gate/LICENSE"
+          ],
+          "example-audio/example-eq": [
+            "https://example.org/gate",
+            "https://example.org/gate/LICENSE"
+          ],
+          "example-audio/example-gate": [
+            "https://example.org/gate",
+            "https://example.org/gate/LICENSE"
+          ]
+        }
+      }
+    },
+    {
+      "serve": "s1",
+      "at": "2030-01-01T00:00:00Z",
+      "action": "install",
+      "id": "example-audio/example-gate",
+      "revision": 1,
+      "place": "maker",
+      "expect": {
+        "ok": true,
+        "sha256": "9e292c05b98b1f62ee68d9653cd6047b2fa98455d52a1361bf402357911f0c42"
+      }
+    }
+  ]
+}

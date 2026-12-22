@@ -7,19 +7,21 @@ import { basename } from 'node:path';
 import {
   bundlePlace,
   byVersion,
+  examplesOf,
   type KlangPackage,
   type PackageBundle,
   type PackageFile,
+  picturesOf,
   type ReadyMade,
 } from '@klang-feed/package';
 import type { Publisher } from './documents.ts';
 
-/** A revision, with its pictures by digest: the name of each in its `media` folder. */
+/** A revision, with the name of each file in its `media` folder, by its digest. */
 export interface Shown {
   /** Why nobody may have it any more; null: they may. */
   readonly withdrawn: string | null;
   readonly manifest: KlangPackage;
-  readonly pictures: ReadonlyMap<string, string>;
+  readonly names: ReadonlyMap<string, string>;
   /** Who answers for it, where the feed says so. */
   readonly publisher: Publisher | null;
   /** Where the feed is kept, and people can say something. */
@@ -147,7 +149,7 @@ function servedBy(manifest: KlangPackage): string {
 }
 
 export function pluginPage(shown: Shown): string {
-  const { manifest, pictures, publisher, repository, withdrawn } = shown;
+  const { manifest, names, publisher, repository, withdrawn } = shown;
   const { product, licence, links, release, contents, revision, id, updates, provenance } =
     manifest;
   const { bundles, plugins } = contents;
@@ -189,6 +191,7 @@ export function pluginPage(shown: Shown): string {
     ['Package', `${code(id)}, revision ${revision}`],
   ];
   const signing = manifest.install.flatMap((way) => (way.how === 'ready-made' ? way.signing : []));
+  const examples = examplesOf(manifest);
   const site = links.website ?? links.source;
   const parts: (string | false)[] = [
     MADE,
@@ -196,12 +199,20 @@ export function pluginPage(shown: Shown): string {
     withdrawn !== null &&
       `> **Version ${text(release?.version ?? String(revision))} was withdrawn, and nobody should have it.** ${text(withdrawn)}\n>\n> *What is placed*, below, names what to remove.`,
     `**${text(product.tagline)}**`,
-    ...manifest.media.flatMap(({ sha256, alt }) => {
-      const name = pictures.get(sha256);
+    ...picturesOf(manifest).flatMap(({ sha256, alt }) => {
+      const name = names.get(sha256);
       return name ? [`![${text(alt)}](<${revision}/media/${name}>)`] : [];
     }),
     text(product.summary),
     text(product.description),
+    examples.length > 0 &&
+      `## Hear it\n\n${examples
+        .map(({ example, before }) => {
+          const link = (what: string, sha256: string) =>
+            `[${what}](<${revision}/media/${names.get(sha256)}>)`;
+          return `- **${text(example.title)}**: ${before ? `${link('without it', before.sha256)}, ` : ''}${link(before ? 'with it' : 'listen', example.sha256)}. ${text(example.alt)}${example.settings ? ` Set to: ${text(example.settings)}.` : ''}${before && !example.matched ? ' It is not made equally loud.' : ''}${example.version === release?.version ? '' : ` Recorded with version ${text(example.version)}.`}`;
+        })
+        .join('\n')}`,
     product.features.length > 0 &&
       `## What it offers\n\n${product.features.map((one) => `- ${text(one)}`).join('\n')}`,
     `## Facts\n\n${table(
@@ -245,9 +256,9 @@ export function listPage(all: readonly Shown[]): string {
     [contents.plugins[0]?.kind ?? '', product.categories[0] ?? '', product.name].join('\n');
   const rows = [...all]
     .sort((a, b) => by(a).localeCompare(by(b), 'en', { numeric: true }))
-    .map(({ manifest, pictures }) => {
+    .map(({ manifest, names }) => {
       const { id, revision, product, release, media, licence } = manifest;
-      const name = pictures.get(media[0]?.sha256 ?? '');
+      const name = names.get(picturesOf({ media })[0]?.sha256 ?? '');
       return row([
         name ? `<img src="${id}/${revision}/media/${name}" width="160" alt="">` : '',
         `[${text(product.name)}](<${id}/README.md>)<br>${text(product.tagline)}`,

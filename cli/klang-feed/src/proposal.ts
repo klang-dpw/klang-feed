@@ -8,7 +8,7 @@ import type { Change } from './git.ts';
 const NAME = '[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?';
 /** Every file there may be of a package; a page beside its revisions. */
 const OF_PACKAGE = new RegExp(
-  `^publishers/(${NAME})/(${NAME})/(?:README\\.md|([1-9]\\d{0,9})/(?:manifest\\.json|hosted\\.json|media/[A-Za-z0-9][\\w-]*\\.webp))$`,
+  `^publishers/(${NAME})/(${NAME})/(?:README\\.md|([1-9]\\d{0,9})/(?:manifest\\.json|hosted\\.json|examples\\.json|media/[A-Za-z0-9][\\w-]*\\.(?:webp|flac)))$`,
 );
 const OF_PUBLISHER = new RegExp(`^publishers/(${NAME})/publisher\\.json$`);
 const SIGNED = /^feed\/(?:root|approvals)\//;

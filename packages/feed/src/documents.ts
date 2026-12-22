@@ -65,6 +65,8 @@ export const SCHEMAS = {
     paused: z.array(z.object({ id, revision, way: z.string(), reason: say, since: time })),
     withdrawn: z.array(z.object({ sha256: digest, reason: say, since: time })),
     unfit: z.array(z.object({ id, revision, reason: say, since: time })),
+    /** Pages that packages name and that don't answer any more. */
+    gone: z.optional(z.array(z.object({ url: z.string(), since: time }))),
   }),
 };
 type Schemas = typeof SCHEMAS;

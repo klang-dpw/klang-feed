@@ -12,6 +12,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { directory, localHeader } from '../src/archive.ts';
 import { canonical } from '../src/canonical.ts';
 import {
+  type Example,
+  examplesOf,
   type KlangPackage,
   openPackage,
   type PackageProblem,
@@ -169,14 +171,14 @@ describe('a later package', () => {
   test('a new kind of plugin and a new kind of media are shown without', async () => {
     const read = await later((value) => {
       value.contents.plugins[0].kind = 'visualizer';
-      value.media.push({ sha256: 'a'.repeat(64), bytes: 12, type: 'audio/flac', role: 'example' });
+      value.media.push({ sha256: 'a'.repeat(64), bytes: 12, type: 'audio/mp4', role: 'example' });
     });
     assert.deepStrictEqual(read.manifest.contents.plugins, [{ name: 'Example Gate', kind: null }]);
     assert.deepStrictEqual(read.manifest.media, ONE.media);
     assert.ok(
       read.named.media.some((each) =>
         isDeepStrictEqual(each, {
-          ...{ sha256: 'a'.repeat(64), bytes: 12, type: 'audio/flac' },
+          ...{ sha256: 'a'.repeat(64), bytes: 12, type: 'audio/mp4' },
         }),
       ),
     );
@@ -652,6 +654,80 @@ describe('a broken file is refused', () => {
   test('what is no package at all', async () => {
     for (const text of ['', 'hello', 'PK\u0005\u0006'.padEnd(22, '\0')])
       assert.strictEqual(await reason(open(new Uint8Array(Buffer.from(text)))), 'not-a-package');
+  });
+});
+
+describe('sound examples', () => {
+  /** The head of a FLAC of a second at 48 kHz, and as much of a sound as its digest needs. */
+  const flac = (name: string) => {
+    const bytes = new Uint8Array(60);
+    bytes.set(new TextEncoder().encode('fLaC'));
+    bytes.set([0x80, 0, 0, 34, 0x10, 0, 0x10, 0], 4);
+    new DataView(bytes.buffer).setBigUint64(
+      18,
+      (48_000n << 44n) | (1n << 41n) | (15n << 36n) | 48_000n,
+    );
+    bytes.set(new TextEncoder().encode(name), 42);
+    return bytes;
+  };
+  const form = { type: 'audio/flac', rate: 48_000, channels: 2, frames: 48_000 } as const;
+  const its = (bytes: Uint8Array) => ({
+    ...{ ...form, bytes: bytes.length, sha256: digestOf(bytes), credit: 'Nobody (CC0)' },
+  });
+  const [dry, wet, other] = [flac('dry'), flac('wet'), flac('other')];
+  const before = { ...its(dry), role: 'before' } as const;
+  const example = (bytes: Uint8Array, against: Uint8Array | null = dry): Example => ({
+    ...{ ...its(bytes), role: 'example', title: 'Drums', alt: 'The kick gets shorter' },
+    ...{ plugin: ONE.contents.plugins[0]?.name ?? '', version: '1.2.0', settings: null },
+    ...{ matched: true, before: against && digestOf(against) },
+  });
+  const of = (...media: KlangPackage['media']): KlangPackage => ({ ...ONE, media });
+
+  test('they are told apart from pictures, and their sound is read when somebody asks for it', async () => {
+    const value = of(...ONE.media, before, example(wet), example(other, null));
+    const bytes = await together(
+      pack(
+        await writeManifest(value),
+        { pictures: [PICTURE], sounds: [dry, wet, other].map(inMemory) },
+        SUMS,
+      ),
+    );
+    const opened = await open(bytes);
+    assert.deepStrictEqual(
+      [...opened.pictures.keys()],
+      ONE.media.map(({ sha256 }) => sha256),
+    );
+    assert.deepStrictEqual(
+      await Promise.all(opened.sounds.map(async ({ parts }) => digestOf(await together(parts())))),
+      [dry, wet, other].map(digestOf),
+    );
+    assert.deepStrictEqual(
+      examplesOf(opened.manifest).map((each) => [each.example.sha256, each.before?.sha256 ?? null]),
+      [
+        [digestOf(wet), digestOf(dry)],
+        [digestOf(other), null],
+      ],
+    );
+  });
+  test('its writer says what a reader would leave out or refuse', async () => {
+    const four = ['1', '2', '3', '4', '5'].map((name) => example(flac(name)));
+    await writeManifest(of(before, ...four.slice(0, 4)));
+    await assert.rejects(writeManifest(of(before, ...four)), says('more than 4 examples'));
+    await assert.rejects(writeManifest(of(before)), says('no example is'));
+    await assert.rejects(writeManifest(of(example(wet))), says('a sound it doesn’t have'));
+    await assert.rejects(
+      writeManifest(of(before, { ...example(wet), frames: 47_999 })),
+      says('not alike in length and form'),
+    );
+  });
+  test('a file that isn’t the sound its manifest says is refused', async () => {
+    const long = { ...before, frames: 47_999 };
+    const value = of(long, { ...example(wet), frames: 47_999 });
+    await assert.rejects(async () =>
+      together(
+        pack(await writeManifest(value), { pictures: [], sounds: [dry, wet].map(inMemory) }, SUMS),
+      ),
+    );
   });
 });
 

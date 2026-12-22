@@ -10,7 +10,12 @@
 namespace {
 const void* nothing(const clap_host_t*, const char*) { return nullptr; }
 void quiet(const clap_host_t*) {}
-void asked(const clap_host_t* host) { static_cast<std::atomic<bool>*>(host->host_data)->store(true); }
+/** What it asked the host for. */
+struct Asked {
+  std::atomic<bool> main = false, anew = false;
+};
+void askedMain(const clap_host_t* host) { static_cast<Asked*>(host->host_data)->main = true; }
+void askedAnew(const clap_host_t* host) { static_cast<Asked*>(host->host_data)->anew = true; }
 
 class Clap : public Instance {
  public:
@@ -33,7 +38,9 @@ class Clap : public Instance {
       inputs = channels(ports, true, ins_);
       outputs = channels(ports, false, outs_);
     }
-    if (!plugin_->activate(plugin_, rate, 1, uint32_t(mostFrames))) {
+    rate_ = rate;
+    most_ = uint32_t(mostFrames);
+    if (!plugin_->activate(plugin_, rate_, 1, most_)) {
       plugin_->destroy(plugin_);
       throw Problem("It can’t be made ready to play.");
     }
@@ -48,7 +55,7 @@ class Clap : public Instance {
     plugin_->destroy(plugin_);
   }
   void idle() override {
-    if (wanted_.exchange(false)) plugin_->on_main_thread(plugin_);
+    if (asked_.main.exchange(false)) plugin_->on_main_thread(plugin_);
   }
   double latency() override { return latency_ ? latency_->get(plugin_) : 0; }
   std::vector<Parameter> parameters() override {
@@ -76,6 +83,21 @@ class Clap : public Instance {
     event.param.note_id = event.param.port_index = event.param.channel = event.param.key = -1;
     event.param.value = value;
     events_.push_back(event);
+  }
+  std::string says(size_t index, double value) override {
+    char words[256] = {};
+    return params_->value_to_text(plugin_, infos_.at(index).id, value, words, sizeof words) ? words : std::to_string(value);
+  }
+  bool valueOf(size_t index, const std::string& words, double& value) override {
+    return params_->text_to_value(plugin_, infos_.at(index).id, words.c_str(), &value);
+  }
+  bool restart() override {
+    if (!asked_.anew.exchange(false)) return false;
+    if (playing_) std::thread([this] { plugin_->stop_processing(plugin_); }).join();
+    playing_ = false;
+    plugin_->deactivate(plugin_);
+    if (!(active_ = plugin_->activate(plugin_, rate_, 1, most_))) throw Problem("It did not wake again.");
+    return true;
   }
   void note(bool on) override {
     Event event = {};
@@ -176,8 +198,10 @@ class Clap : public Instance {
   std::deque<Event> events_;
   std::vector<float> silence_, spare_;
   bool active_ = false, playing_ = false, midi_ = false;
-  std::atomic<bool> wanted_ = false;
-  const clap_host_t host_ = {CLAP_VERSION, &wanted_, "klang-test-host", "klang-feed", "", "1", nothing, quiet, quiet, asked};
+  double rate_ = 0;
+  uint32_t most_ = 0;
+  Asked asked_;
+  const clap_host_t host_ = {CLAP_VERSION, &asked_, "klang-test-host", "klang-feed", "", "1", nothing, askedAnew, quiet, askedMain};
   int64_t at_ = 0;
 
   template <class T>

@@ -55,6 +55,22 @@ only its digest:
 klang-feed new acme/gate --file ~/Downloads/gate.zip --url https://github.com/acme/gate/releases/download/v1.0/gate.zip
 ```
 
+**Let people hear it.** An example is a few seconds of music without the plugin and with it, equally loud, that a person
+switches between on its page:
+
+```sh
+klang-feed example acme/gate --controls
+klang-feed example acme/gate --sound ~/Music/drums.flac --seconds 9 --title "Drums, gated" \
+  --listen "The hiss between the hits is gone." --credit "Ann Example (CC0)" --set "Threshold=-24 dB"
+```
+
+The first says what the plugin's controls are and what they say. The second **runs the plugin** and plays the music
+through it at the pace a DAW does, sets each control in the plugin's own words, and puts both sides into the draft (a new
+one, where there is none), with how they were made in `examples.json`. **Take music that anyone may pass on**, and say
+whose it is. A loop is best: the tail of a reverb runs from its end into its beginning. Listen to both in the draft's
+`media/` before you add it. A new release takes its examples along, and the page says which version is heard;
+`klang-feed example acme/gate --again --sound ~/Music/drums.flac` makes them anew. A plugin has 4 at most, of 15 seconds and 2 MB a side.
+
 ## 3 · Add it
 
 ```sh
@@ -210,7 +226,8 @@ manifests. They are for whoever looks at the folder, on GitHub say; no Mac reads
 **Others send you packages.** With `"open": true` in `feed/feed.json`, `check` and `approve` ask more: each publisher has
 a `publishers/<publisher>/publisher.json` that says who that is; a maker's package names that maker, and is signed by the
 maker's own teams; every plugin has its page (`add` writes it, and `approve` the list), a picture, a category and a link
-to its licence; its pictures take 2 MB at most, and hold nothing but the picture; one revision at a time waits for an
+to its licence; its pictures take 2 MB at most and its sounds 3 MB, and hold nothing but
+the picture or the sound; how each example was made lies beside it; one revision at a time waits for an
 approval; a file that the feed serves is named in `hosted.json` by the address publishing takes it from (`from`), as no
 proposal carries it; and nothing lies among the packages that is no part of one. `reserved` in `feed.json` lists names
 that no publisher may have, or come close to, and `accounts` who keeps the feed, by their names on GitHub.

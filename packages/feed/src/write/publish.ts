@@ -220,6 +220,8 @@ function after(
       paused: status.paused,
       withdrawn: [...status.withdrawn, ...kept],
       unfit: [...status.unfit, ...unfit],
+      // Said anew each time: a page that answers again is no longer named.
+      ...(status.gone ? { gone: status.gone } : {}),
     },
   };
 }

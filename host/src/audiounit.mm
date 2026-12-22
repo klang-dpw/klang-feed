@@ -77,6 +77,44 @@ class Unit : public Instance {
   void set(size_t index, double value) override {
     AudioUnitSetParameter(unit_, ids().at(index), kAudioUnitScope_Global, 0, AudioUnitParameterValue(value), 0);
   }
+  std::string says(size_t index, double value) override {
+    const AudioUnitParameterID id = ids().at(index);
+    const AudioUnitParameterValue at = AudioUnitParameterValue(value);
+    AudioUnitParameterStringFromValue asks = {id, &at, nullptr};
+    UInt32 size = sizeof asks;
+    if (AudioUnitGetProperty(unit_, kAudioUnitProperty_ParameterStringFromValue, kAudioUnitScope_Global, 0, &asks, &size) ==
+            noErr &&
+        asks.outString)
+      return ((NSString*)CFBridgingRelease(asks.outString)).UTF8String ?: "";
+    // A list of names, one for each whole number.
+    CFArrayRef names = nullptr;
+    size = sizeof names;
+    if (AudioUnitGetProperty(unit_, kAudioUnitProperty_ParameterValueStrings, kAudioUnitScope_Global, id, &names, &size) ==
+            noErr &&
+        names) {
+      NSArray* all = CFBridgingRelease(names);
+      AudioUnitParameterInfo info = {};
+      size = sizeof info;
+      AudioUnitGetProperty(unit_, kAudioUnitProperty_ParameterInfo, kAudioUnitScope_Global, id, &info, &size);
+      if (info.flags & kAudioUnitParameterFlag_HasCFNameString && info.flags & kAudioUnitParameterFlag_CFNameRelease &&
+          info.cfNameString)
+        CFRelease(info.cfNameString);
+      const long which = lround(value - info.minValue);
+      if (which >= 0 && size_t(which) < all.count) return [all[size_t(which)] description].UTF8String ?: "";
+    }
+    return [NSString stringWithFormat:@"%g", value].UTF8String;
+  }
+  bool valueOf(size_t index, const std::string& words, double& value) override {
+    CFStringRef given = CFStringCreateWithCString(nullptr, words.c_str(), kCFStringEncodingUTF8);
+    if (!given) return false;
+    AudioUnitParameterValueFromString asks = {ids().at(index), given, 0};
+    UInt32 size = sizeof asks;
+    const bool did = AudioUnitGetProperty(unit_, kAudioUnitProperty_ParameterValueFromString, kAudioUnitScope_Global, 0,
+                                          &asks, &size) == noErr;
+    CFRelease(given);
+    value = asks.outValue;
+    return did;
+  }
   void note(bool on) override { MusicDeviceMIDIEvent(unit_, on ? 0x90 : 0x80, 60, on ? 100 : 0, 0); }
   void process(const std::vector<std::vector<float>>& in, std::vector<std::vector<float>>& out, int frames) override {
     in_ = &in;

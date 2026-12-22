@@ -142,6 +142,16 @@ function webpSize(b) {
   return null;
 }
 
+/** §1.4: rate, channels and frames of a FLAC, from its first 42 bytes. */
+function flacForm(b) {
+  if (b.length < 42 || b.toString('latin1', 0, 4) !== 'fLaC') return null;
+  if ((b[4] & 0x7f) !== 0 || b.readUIntBE(5, 3) !== 34) return null;
+  const bits = b.readBigUInt64BE(18);
+  const frames = Number(bits & 0xfffffffffn);
+  return frames ? [Number(bits >> 44n), Number((bits >> 41n) & 7n) + 1, frames] : null;
+}
+const ENDING = { 'image/webp': 'webp', 'audio/flac': 'flac' };
+
 const PLAIN = /^(?:[^\p{Cc}\p{Cf}\p{Cs}\u2028\u2029<>]|[\u200c\u200d])+$/u;
 const shown = (w) => (PLAIN.test(w) ? w.slice(0, 80) : 'something unreadable');
 const MAKER =
@@ -230,11 +240,22 @@ function leaveOut(m) {
       }
       return some;
     });
-  if (isArr(m.media))
+  if (isArr(m.media)) {
+    const roles = { 'image/webp': ['interface', 'artwork'], 'audio/flac': ['before', 'example'] };
     m.media = m.media.filter((x) => {
-      if (unknown(x?.type, ['image/webp'])) return leave('media', x.type);
-      return !unknown(x?.role, ['interface', 'artwork']) || leave('media', x.role);
+      if (unknown(x?.type, Object.keys(roles))) return leave('media', x.type);
+      return !unknown(x?.role, roles[x?.type] ?? []) || leave('media', x.role);
     });
+    // Step 8: an example whose other side is gone.
+    const sides = m.media.filter((x) => x?.role === 'before').map((x) => x.sha256);
+    m.media = m.media.filter(
+      (x) =>
+        x?.role !== 'example' ||
+        typeof x.before !== 'string' ||
+        sides.includes(x.before) ||
+        leave('media', 'example'),
+    );
+  }
   if (unknown(m.provenance?.origin, ['human', 'ai-assisted', 'unknown']))
     m.provenance.origin = 'unknown';
   return left;
@@ -286,6 +307,13 @@ function rules(m) {
     for (const b of c.data)
       if (a !== b && onDisk(b.to).startsWith(`${onDisk(a.to)}/`)) bad('folder inside another');
   seen(m.media, (x) => x.sha256, 'media digest');
+  // 7
+  for (const x of m.media.filter((x) => x.role === 'example')) {
+    if (!c.plugins.some((p) => p.name === x.plugin)) bad('an example of no plugin');
+    const side = m.media.find((y) => y.role === 'before' && y.sha256 === x.before);
+    if (side && (side.rate !== x.rate || side.channels !== x.channels || side.frames !== x.frames))
+      bad('two sides that differ');
+  }
   // 6
   const own = new Set(
     [m.product.maker, m.product.name, ...c.plugins.map((p) => p.name)].map(onDisk),
@@ -386,11 +414,12 @@ export function open(bytes) {
     );
   const kept = new Map(manifest.media.map((x) => [x.sha256, x]));
   const rest = entries.slice(1);
-  if (
-    rest.filter((x) => kept.has(NAME.exec(x.name)?.[2])).reduce((sum, x) => sum + x.size, 0) >
-    64 * 1024 * 1024
-  )
-    no('too-large', 'pictures');
+  for (const type of Object.keys(ENDING)) {
+    const its = rest.filter(
+      (x) => x.name.startsWith('media/') && kept.get(x.name.slice(6).split('.')[0])?.type === type,
+    );
+    if (its.reduce((sum, x) => sum + x.size, 0) > 64 * 1024 * 1024) no('too-large', type);
+  }
   const seen = new Set();
   for (const x of rest) {
     if (x.name === 'signature.json') {
@@ -410,18 +439,22 @@ export function open(bytes) {
       const alike = known.filter((n) => n.archive === ending);
       if (known.length && !alike.length) no('unnamed', 'ending');
       if (known.length && !alike.some((n) => n.permitted)) no('permission', x.name);
-    } else if (ending !== 'webp' && by.some((n) => n.type === 'image/webp'))
+    } else if (
+      by.some((n) => Object.keys(ENDING).some((t) => t === n.type && ENDING[t] !== ending))
+    )
       no('unnamed', 'ending');
     const b = body(f, x);
     if (sha(b) !== digest) no('digest', x.name);
-    const picture = folder === 'media' && kept.get(digest);
-    if (picture) {
-      const size = webpSize(b);
-      if (size?.[0] !== picture.width || size[1] !== picture.height)
-        no('digest', "a picture's size");
+    const its = folder === 'media' && kept.get(digest);
+    if (its) {
+      const sound = its.type === 'audio/flac';
+      const says = sound ? [its.rate, its.channels, its.frames] : [its.width, its.height];
+      const is = sound ? flacForm(b) : webpSize(b);
+      if (says.some((x, i) => x !== is?.[i])) no('digest', 'what its header says');
     }
   }
-  if (manifest.media.some((x) => !seen.has(`media/${x.sha256}`))) no('missing', 'a picture');
+  if (manifest.media.some((x) => !seen.has(`media/${x.sha256}`)))
+    no('missing', 'a picture or sound');
   const carried = new Set([...seen].filter((x) => x.startsWith('plugin/')).map((x) => x.slice(7)));
   // Every file and source any way names, also one left out: what a withdrawal may name (klang-feed/1 §5.6).
   const allNamed = named(raw.install)
