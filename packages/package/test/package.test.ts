@@ -5,7 +5,8 @@
  */
 
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
@@ -19,6 +20,7 @@ import {
   type PackageProblem,
   pack,
   readManifest,
+  takeMedia,
   writeManifest,
 } from '../src/index.ts';
 import {
@@ -708,6 +710,23 @@ describe('sound examples', () => {
         [digestOf(other), null],
       ],
     );
+  });
+  test('a picture or a sound is taken out of a file by its digest', async () => {
+    const top = mkdtempSync(join(tmpdir(), 'klang-media-'));
+    try {
+      const [path, into] = [join(top, 'a.klang-package'), join(top, 'out')];
+      const value = await writeManifest(of(...ONE.media, before, example(wet)));
+      const sounds = [dry, wet].map(inMemory);
+      writeFileSync(path, await together(pack(value, { pictures: [PICTURE], sounds }, SUMS)));
+      for (const each of [PICTURE, dry, wet]) {
+        assert.strictEqual(await takeMedia(path, digestOf(each), into), true);
+        assert.deepStrictEqual(new Uint8Array(readFileSync(into)), new Uint8Array(each));
+      }
+      assert.strictEqual(await takeMedia(path, digestOf(other), join(top, 'none')), false);
+      assert.deepStrictEqual(readdirSync(top).sort(), ['a.klang-package', 'out']);
+    } finally {
+      rmSync(top, { recursive: true });
+    }
   });
   test('its writer says what a reader would leave out or refuse', async () => {
     const four = ['1', '2', '3', '4', '5'].map((name) => example(flac(name)));

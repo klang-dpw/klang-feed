@@ -75,6 +75,24 @@ export async function takeOut(
   }
 }
 
+/**
+ * A picture or a sound of the package file at `path`, onto the disk, by its digest. False: it has none that is so. Like
+ * `takeOut`, `into` never holds other bytes.
+ */
+export const takeMedia = (path: string, sha256: string, into: string): Promise<boolean> =>
+  withPackage(path, async ({ pictures, sounds }) => {
+    const picture = pictures.get(sha256);
+    const found = picture
+      ? {
+          async *parts() {
+            yield picture;
+          },
+        }
+      : sounds.find((each) => each.sha256 === sha256);
+    if (found) await takeOut(found, into);
+    return found !== undefined;
+  });
+
 /** Makes a package file, and answers with its digest. One that can't be made leaves none, and no half of one. */
 export async function writePackage(
   into: string,
