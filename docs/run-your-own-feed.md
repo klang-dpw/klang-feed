@@ -117,7 +117,14 @@ disks don't know of each other.
 ## 6 · Give it to people
 
 Give them the **address** (`https://plugins.acme.example`) and the **identity** that `init` said, by a way they trust.
-A program adding a feed shows the identity, so they can compare. Then look at what they see:
+A program adding a feed shows the identity, so they can compare. In Klang that is Settings › Feeds: they give the address,
+or the folder on your shared drive, compare, and press Add feed. Its plugins are then in the Store under your feed's name.
+
+**For your own people only**, publish to a folder others can't open, or let your web server ask for a token. It gets one as
+`Authorization: Bearer <token>` with each request, and should answer 401 without it. A reader sends it to your address alone and follows no
+redirect with it, so serve the files there yourself. The token goes in Klang beside the address.
+
+Then look at what they see:
 
 ```sh
 klang-feed status --at https://plugins.acme.example
