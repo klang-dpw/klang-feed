@@ -1,6 +1,6 @@
 {
   "name": "@klang-feed/feed",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "type": "module",
   "description": "Reads and writes a klang-feed/1 feed, on The Update Framework",
@@ -20,7 +20,7 @@
     "dist"
   ],
   "dependencies": {
-    "@klang-feed/package": "0.1.3",
+    "@klang-feed/package": "0.1.4",
     "@tufjs/canonical-json": "2.0.0",
     "@tufjs/models": "5.0.3",
     "tuf-js": "6.0.3",

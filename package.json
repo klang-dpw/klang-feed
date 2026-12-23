@@ -1,6 +1,6 @@
 {
   "name": "klang-feed",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "type": "module",
   "description": "The open foundation of Klang's plugin feeds: specifications, conformance vectors, libraries and tools.",
