@@ -11,7 +11,6 @@ const KNOWN = new Set([
   ...['MIT', 'ISC', 'BSD-2-Clause', 'BSD-3-Clause', 'Apache-2.0', 'Zlib', 'Unlicense', '0BSD'],
   ...['GPL-2.0', 'GPL-3.0', 'LGPL-2.1', 'LGPL-3.0', 'AGPL-3.0', 'MPL-2.0', 'CC0-1.0'],
 ]);
-const COPYLEFT = /^A?GPL-/;
 /** "GPL-3.0-or-later" and "GPL-3.0" are one text. */
 const plain = (licence: string) =>
   licence
@@ -19,6 +18,26 @@ const plain = (licence: string) =>
     .replace(/-?(?:only|or-later|licen[cs]e)$|\bv(?=\d)|[^a-z0-9]/g, '')
     .replace(/(?<=[a-z])v(?=\d)|0$/g, '');
 const text = (licence: string) => licence.replace(/-(?:only|or-later)$/, '');
+
+type ReadyMade = Extract<KlangPackage['install'][number], { how: 'ready-made' }>;
+/** Why nobody may pass these files on, though the package has it so; undefined: they may, or nobody means to. */
+function mayNot(
+  plugin: string | null,
+  permission: ReadyMade['permission'],
+  files: ReadyMade['files'],
+): string | undefined {
+  if (!permission)
+    return files.some(({ url }) => !url) ? 'a hosted file has no permission recorded' : undefined;
+  // Who made it may pass on their own as they like.
+  if (permission.basis === 'own') return;
+  if (permission.basis === 'agreement')
+    return permission.reference ? undefined : 'it doesn’t say where its maker’s word is kept';
+  // One that a feed names as read may let people have it from its maker, and nobody else hand it out.
+  if (!plugin || !KNOWN.has(text(plugin)))
+    return `${plugin ?? 'a package without a licence'} isn’t known to let anyone pass it on`;
+  // Whatever its own licence asks: what it was built with can ask for more, and nobody sees that from the file.
+  if (!permission.source) return `a hosted file under ${plugin} has no source beside it`;
+}
 
 export async function rights(
   { manifest }: Of,
@@ -33,18 +52,10 @@ export async function rights(
   const look = (check: Look['check'], found?: string): Look => ({
     ...{ check, about: null, found, saw: found === undefined ? 'right' : 'wrong' },
   });
-  const hosted = install.flatMap((way) =>
-    way.how === 'ready-made' && (way.permission || way.files.some(({ url }) => !url))
-      ? [way.permission]
-      : [],
-  );
-  const unfounded =
-    (hosted.some((each) => !each) && 'a hosted file has no permission recorded') ||
-    // Who made it may pass on their own as they like.
-    (hosted.some((each) => each && each.basis !== 'own' && !each.source) &&
-      COPYLEFT.test(licence.plugin ?? '') &&
-      `a hosted file under ${licence.plugin} has no source beside it`) ||
-    undefined;
+  const passedOn = install.flatMap((way) => (way.how === 'ready-made' ? [way] : []));
+  const unfounded = passedOn
+    .map(({ permission, files }) => mayNot(licence.plugin, permission, files))
+    .find((each) => each !== undefined);
   const nameless = media.find(({ credit }) => /^(?:unknown|n\/?a|none|-|\?)$/i.test(credit.trim()));
   const found = [
     look('rights.hosting', unfounded),

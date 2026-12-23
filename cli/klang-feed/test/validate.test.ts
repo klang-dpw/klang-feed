@@ -265,6 +265,40 @@ test('a licence that is written otherwise is told as it is written', async () =>
   }
 });
 
+test('a file is passed on by a licence that was read, with its source beside it, or by its maker’s word', async () => {
+  const was = packageOf('gate');
+  const source = { sha256: 'a'.repeat(64), bytes: 9, archive: 'zip' } as const;
+  const says = async (plugin: string, permission: object | null) => {
+    const install = was.install.map((way) => ({ ...way, permission }));
+    put({ ...was, licence: { ...was.licence, plugin }, install } as typeof was);
+    const { reports } = await run(0);
+    const its = reports[0]?.checks.find(({ check }) => check === 'rights.hosting');
+    return its?.outcome === 'passes' ? null : its?.found;
+  };
+  const licence = { basis: 'licence', reference: null };
+  for (const plugin of ['MIT', 'BSD-3-Clause', 'GPL-3.0', 'AGPL-3.0-or-later']) {
+    assert.strictEqual(await says(plugin, { ...licence, source }), null);
+    // Also under MIT: it can be built with something that asks for its source.
+    assert.match(
+      (await says(plugin, { ...licence, source: null })) ?? '',
+      /has no source beside it$/,
+    );
+  }
+  // One that a feed offers from its maker is not one that lets anyone pass it on.
+  assert.match(
+    (await says('LicenseRef-Free', { ...licence, source })) ?? '',
+    /^LicenseRef-Free isn’t known to let anyone pass it on/,
+  );
+  const agreed = { basis: 'agreement', reference: 'letters/gate.md', source: null };
+  assert.strictEqual(await says('LicenseRef-Free', agreed), null);
+  assert.match(
+    (await says('LicenseRef-Free', { ...agreed, reference: null })) ?? '',
+    /doesn’t say where its maker’s word is kept$/,
+  );
+  assert.strictEqual(await says('GPL-3.0', { basis: 'own', reference: null, source: null }), null);
+  assert.strictEqual(await says('MIT', null), null);
+});
+
 test('what is alike is said once', async () => {
   const at = {
     at: '2027-01-01T04:00:00Z',
