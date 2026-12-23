@@ -1,6 +1,6 @@
 {
   "name": "@klang-feed/package",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "description": "Reads, checks and writes a klang-package/1 file",

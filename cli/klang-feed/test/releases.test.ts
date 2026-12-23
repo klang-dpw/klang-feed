@@ -7,7 +7,7 @@ import { type Ask, type FeedSource, filesApart } from '@klang-feed/feed';
 import { type FileStore, storedApart } from '@klang-feed/feed/write';
 import { look } from '../src/look.ts';
 import { folderPlace } from '../src/publish.ts';
-import { inRelease, releaseStore } from '../src/releases.ts';
+import { onlyLooked, releaseNamed, releaseStore, upload } from '../src/releases.ts';
 import { DAY, Studio } from './studio.ts';
 
 const digestOf = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -103,9 +103,8 @@ test('more files than a page are all seen, and a release nobody made is said', a
     hub.assets.set(1000 + i, { name: `${i}.zip`, bytes: Buffer.from(`${i}`), state: 'uploaded' });
   assert.strictEqual((await all(storeOf(hub))).length, 205);
   await assert.rejects(all(storeOf(hub, 'other')), /has no release other/);
-  const served = folderPlace('/nowhere');
   for (const wrong of ['acme/feed', 'acme/..@files', 'https://github.com/acme/feed@files', '@x'])
-    assert.throws(() => inRelease(served, wrong), /is no release/);
+    assert.throws(() => releaseNamed(wrong), /is no release/);
 });
 
 test('a feed with its large files apart is read as one, and is published only with all of them', async () => {
@@ -143,6 +142,38 @@ test('a feed with its large files apart is read as one, and is published only wi
     await studio.publish(place);
     assert.strictEqual(await files.store.holds(name, name.slice(0, 64)), true);
   }
+});
+
+test('its owner puts large files there, and publishing only looks whether they are', async () => {
+  using studio = new Studio();
+  await studio.begin();
+  await studio.add('acme/gate', 1);
+  await assert.rejects(upload(studio.folder, { to: storeOf(gitHub()), web: null }), /approved/);
+  await studio.approve();
+  const hub = gitHub();
+  // Each run asks GitHub anew.
+  const place = () => ({ store: storedApart(studio.place.store, onlyLooked(storeOf(hub))) });
+  await assert.rejects(studio.publish(place()), /klang-feed upload/);
+  const others = { name: 'somebody-else.zip', bytes: Buffer.from('x'), state: 'uploaded' };
+  hub.assets.set(500, others);
+  const put = await upload(studio.folder, { to: storeOf(hub), web: null });
+  assert.strictEqual(put.length, 1);
+  assert.deepStrictEqual(await upload(studio.folder, { to: storeOf(hub), web: null }), []);
+  hub.asked.length = 0;
+  // It reads them back from where they are served, which here is a folder.
+  const files = folderPlace(join(studio.top, 'large'));
+  await files.store.put(
+    put[0] ?? '',
+    hub.assets.get(1)?.bytes ?? Buffer.of(),
+    put[0]?.slice(0, 64) ?? '',
+  );
+  const source = filesApart(studio.place.source, files.source);
+  for (const repair of [false, true]) await studio.publish({ ...place(), source, repair });
+  assert.deepStrictEqual(
+    hub.asked.filter((each) => !each.startsWith('GET')),
+    [],
+  );
+  assert.strictEqual(hub.assets.get(500), others);
 });
 
 test('who watches every hour asks for the end of a large file, and sees one that is gone or cut off', async () => {

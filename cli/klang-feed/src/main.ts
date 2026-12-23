@@ -47,7 +47,7 @@ import { policyOf } from './offer.ts';
 import { whoseIn, writePages, wrongInOpen } from './open.ts';
 import { publishTo, servedFrom } from './publish.ts';
 import { recover } from './recover.ts';
-import { inRelease } from './releases.ts';
+import { inRelease, releaseNamed, releaseStore, upload } from './releases.ts';
 import { firstRoot, newKey, nextRoot, type Signing, signRoot } from './roots.ts';
 import { brake, Reports, validate } from './validate/index.ts';
 import { isWrong, type Report, TOOL, toldOf } from './validate/report.ts';
@@ -96,10 +96,12 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
              [--yes]                      without asking you
              [--unchecked]                without asking the web, where it can't be reached
              [--not-withdrawn <digest>]…  what was withdrawn by mistake
+  klang-feed upload --files <owner/name@tag>              what the approval has the feed serve, into that GitHub release.
+                                          Before publishing, with GITHUB_TOKEN
   klang-feed publish --to <folder>        the approval, with today's status, for Macs to read
              [--repair]                   compares every file that lies there, and mends it
              [--history]                  that folder is a clone: every word of ours it ever held is put back
-             [--files <owner/name@tag>]   its large files go to that GitHub release, with GITHUB_TOKEN
+             [--files <owner/name@tag>]   its large files lie in that GitHub release, and all have to be there
   klang-feed status --at <folder or https address>        what is published, and what waits
              [--identity <identity>]      from anywhere else than the feed's own folder
              [--within <hours>]           for a watcher: it is wrong, too, if it wasn't published since then
@@ -643,9 +645,27 @@ async function run(): Promise<number> {
     case 'approve':
       await approve();
       return RIGHT;
+    case 'upload': {
+      const at = releaseNamed(needs(values.files, 'where to: --files <owner>/<name>@<tag>'));
+      const token = needs(
+        process.env.GITHUB_TOKEN,
+        'GITHUB_TOKEN, which may write to that release',
+      );
+      const put = await upload(folder, {
+        ...{ to: releaseStore({ ...at, token }), web: createWeb() },
+        tell: (name, bytes) => say(`${name}, ${Math.ceil(bytes / 1e6)} MB`),
+      });
+      say(put.length ? `${many(put.length, 'file')} put there.` : 'All of them are there already.');
+      return RIGHT;
+    }
     case 'publish': {
       const served = await servedFrom(resolve(needs(values.to, 'where: --to <folder>')));
-      const place = values.files ? inRelease(served, values.files) : served;
+      const place = values.files
+        ? inRelease(served, {
+            ...releaseNamed(values.files),
+            token: process.env.GITHUB_TOKEN ?? null,
+          })
+        : served;
       const online = await signerOf(await id(), 'online', values.key);
       const out = await publishTo(folder, {
         ...{ ...place, online, reports, web: createWeb(), repair: values.repair },
