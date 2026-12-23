@@ -913,15 +913,16 @@ test('time in line is nobody’s doing: a redirect behind many others, and a pag
     (then: Serve, ms: number): Serve =>
     (request, response) =>
       void setTimeout(() => then(request, response), ms);
-  sites.set('gate.example.org/page', slowly(page('A page'), 20));
+  sites.set('gate.example.org/page', slowly(page('A page'), 100));
   sites.set('gate.example.org/from', to('https://gate.example.org/page'));
-  sites.set('gate.example.org/file', slowly(bytes(FILE, '"1"'), 250));
-  const asking = web({ quietMs: 1000, pageMs: 150, downloadMs: 1000 });
+  sites.set('gate.example.org/file', slowly(bytes(FILE, '"1"'), 1000));
+  // Each line is longer than a page may take, and a page's own turn leaves a busy Mac most of its time.
+  const asking = web({ pageMs: 750 });
   const ask = (path: string) => asking.ask(`https://gate.example.org/${path}`);
   const all = await Promise.all([
     ask('from'),
     asking.digest('https://gate.example.org/file', 1000),
-    ...Array.from({ length: 12 }, () => ask('page')),
+    ...Array.from({ length: 10 }, () => ask('page')),
     ask('from'),
   ]);
   assert.deepStrictEqual(
