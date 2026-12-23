@@ -3,6 +3,7 @@ import { constants, createReadStream } from 'node:fs';
 import { type FileHandle, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
+import { largeName } from './form.ts';
 import type { FeedSource } from './interfaces.ts';
 import { FeedProblem } from './problem.ts';
 
@@ -60,6 +61,24 @@ export function folderSource(folder: string): FeedSource {
         ) as ReadableStream<Uint8Array>,
         { path, left: most - from },
       );
+    },
+  };
+}
+
+/** A feed whose large files lie at another address, each by its own name alone. */
+export function filesApart(feed: FeedSource, files: FeedSource): FeedSource {
+  const place = (path: string): [FeedSource, string] => {
+    const name = largeName(path);
+    return name === null ? [feed, path] : [files, name];
+  };
+  return {
+    get(path, o) {
+      const [source, at] = place(path);
+      return source.get(at, o);
+    },
+    stream(path, o) {
+      const [source, at] = place(path);
+      return source.stream(at, o);
     },
   };
 }

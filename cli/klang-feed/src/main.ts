@@ -2,7 +2,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { FeedProblem, feedId, folderSource, httpsSource } from '@klang-feed/feed';
+import { FeedProblem, feedId, filesApart, folderSource, httpsSource } from '@klang-feed/feed';
 import {
   lockKey,
   makeKey,
@@ -47,6 +47,7 @@ import { policyOf } from './offer.ts';
 import { whoseIn, writePages, wrongInOpen } from './open.ts';
 import { publishTo, servedFrom } from './publish.ts';
 import { recover } from './recover.ts';
+import { inRelease } from './releases.ts';
 import { firstRoot, newKey, nextRoot, type Signing, signRoot } from './roots.ts';
 import { brake, Reports, validate } from './validate/index.ts';
 import { isWrong, type Report, TOOL, toldOf } from './validate/report.ts';
@@ -98,9 +99,11 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
   klang-feed publish --to <folder>        the approval, with today's status, for Macs to read
              [--repair]                   compares every file that lies there, and mends it
              [--history]                  that folder is a clone: every word of ours it ever held is put back
+             [--files <owner/name@tag>]   its large files go to that GitHub release, with GITHUB_TOKEN
   klang-feed status --at <folder or https address>        what is published, and what waits
              [--identity <identity>]      from anywhere else than the feed's own folder
              [--within <hours>]           for a watcher: it is wrong, too, if it wasn't published since then
+             [--files <folder or https address>]   where its large files lie, if not there
   klang-feed recover --from <folder or https address>     an old copy of this folder, up to what is published
   klang-feed gate --base <commit> --head <commit> --author <name> --author-id <number>   whether a proposal to an open feed may be merged
              [--open] [--try]             with its files opened, and run, as “validate” does
@@ -159,6 +162,7 @@ const parse = () =>
         try: { type: 'boolean' },
         repair: { type: 'boolean' },
         history: { type: 'boolean' },
+        files: { type: 'string' },
         since: { type: 'string', multiple: true },
       },
       ...{
@@ -387,7 +391,7 @@ async function fit(which: string): Promise<number> {
 const placeAt = (at: string) => (/^https?:/.test(at) ? httpsSource(at) : folderSource(resolve(at)));
 async function status(): Promise<number> {
   const at = needs(values.at, 'where it is published: --at <folder or https address>');
-  const source = placeAt(at);
+  const source = values.files ? filesApart(placeAt(at), placeAt(values.files)) : placeAt(at);
   const { identity } = values;
   const within = values.within === undefined ? undefined : Number(values.within);
   if (within !== undefined && !(within > 0))
@@ -640,7 +644,8 @@ async function run(): Promise<number> {
       await approve();
       return RIGHT;
     case 'publish': {
-      const place = await servedFrom(resolve(needs(values.to, 'where: --to <folder>')));
+      const served = await servedFrom(resolve(needs(values.to, 'where: --to <folder>')));
+      const place = values.files ? inRelease(served, values.files) : served;
       const online = await signerOf(await id(), 'online', values.key);
       const out = await publishTo(folder, {
         ...{ ...place, online, reports, web: createWeb(), repair: values.repair },

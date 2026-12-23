@@ -5,9 +5,40 @@ import { lstat, mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises'
 import { dirname, join, relative } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { largeName } from '../form.ts';
 import { hold } from '../hold.ts';
 import type { FeedStore } from '../interfaces.ts';
 import { Damaged } from './problem.ts';
+
+/** Where large files lie apart from the feed: each by its own name alone, as nothing there is signed or made visible. */
+export type FileStore = Pick<FeedStore, 'holds' | 'put' | 'remove' | 'list'>;
+/** A feed's store with its large files in another. One who publishes holds the feed's, and with it both. */
+export function storedApart(feed: FeedStore, files: FileStore): FeedStore {
+  const place = (path: string): [FileStore, string] => {
+    const name = largeName(path);
+    return name === null ? [feed, path] : [files, name];
+  };
+  return {
+    hold: (signal) => feed.hold(signal),
+    commit: (metadata) => feed.commit(metadata),
+    holds(path, sha256) {
+      const [store, at] = place(path);
+      return store.holds(at, sha256);
+    },
+    put(path, bytes, sha256) {
+      const [store, at] = place(path);
+      return store.put(at, bytes, sha256);
+    },
+    remove(path) {
+      const [store, at] = place(path);
+      return store.remove(at);
+    },
+    async *list() {
+      yield* feed.list();
+      yield* files.list();
+    },
+  };
+}
 
 export function folderStore(folder: string): FeedStore {
   /** Below the folder itself: whoever may write there could have put a link that leads out in place of a folder. */

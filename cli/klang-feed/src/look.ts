@@ -1,6 +1,7 @@
 /** What is published, read as a Mac that never saw it reads it, and what waits in the folder. */
 import { join } from 'node:path';
 import {
+  FeedProblem,
   type FeedSource,
   filePath,
   mediaPath,
@@ -8,6 +9,8 @@ import {
   type Policy,
   packagePath,
   type Status,
+  storedAt,
+  type TargetInfo,
   type View,
 } from '@klang-feed/feed';
 import { bodyOf, memoryTrust, publishedIn } from '@klang-feed/feed/write';
@@ -55,7 +58,10 @@ export async function look(o: {
   readonly now: number;
   /** Fetches everything a Mac could, not only what is signed of it. */
   readonly whole: boolean;
-  /** In hours: published longer ago than that, or without what the folder says for as long, is a problem. */
+  /**
+   * In hours: published longer ago than that, or without what the folder says for as long, is a problem. Who watches comes
+   * every hour, so of a large file only its end is asked for: publishing knows its digest.
+   */
   readonly within?: number | undefined;
 }): Promise<Look> {
   const trust = memoryTrust();
@@ -87,6 +93,7 @@ export async function look(o: {
           const { digests, faults } = await lookInto(view, id, revision, {
             into: join(work, 'got'),
             whole: o.whole,
+            ends: o.within === undefined ? null : o.source,
           });
           const why = status?.withdrawn.find(({ sha256 }) => digests.includes(sha256))?.reason;
           if (why !== undefined) {
@@ -165,6 +172,17 @@ async function behind(
     ...(last > view.approval.version ? [`Approval ${last} isn’t published.`] : []),
   ];
 }
+/** That a file lies there, as long as was signed: its last byte is had, and none after it. */
+async function endsThere(source: FeedSource, { path, sha256, length }: TargetInfo): Promise<void> {
+  const signal = AbortSignal.timeout(60_000);
+  const end = await source.stream(storedAt(path, sha256), {
+    ...{ from: length - 1, most: length, signal },
+  });
+  if (end === 'missing') throw new FeedProblem('missing', `It has no ${path}.`);
+  let got = 0;
+  for await (const part of end) got += part.length;
+  if (got !== 1) throw new FeedProblem('digest', `${path} is shorter than was signed.`);
+}
 /**
  * What a revision may be withdrawn by, and what a Mac couldn't have of it: itself, a picture, or a file the feed serves.
  * Not whole, it goes by what is signed of it, which names no file of its maker's.
@@ -173,29 +191,39 @@ async function lookInto(
   view: View,
   id: string,
   revision: number,
-  { into, whole }: { readonly into: string; readonly whole: boolean },
+  o: {
+    readonly into: string;
+    readonly whole: boolean;
+    /** Where only the end of a large file is asked for; null: each is brought. */
+    readonly ends: FeedSource | null;
+  },
 ): Promise<{ readonly digests: readonly string[]; readonly faults: readonly string[] }> {
+  const { into, whole, ends } = o;
   const faults: string[] = [];
   const info = await view.lookup(packagePath(id, revision));
   const { manifest: signed } = (info?.custom.klang ?? {}) as { manifest?: string };
   const named = [info?.sha256, signed].filter((each) => each !== undefined);
   if (!whole) return { digests: named, faults };
-  const has = async (path: string, at: string): Promise<boolean> => {
+  const had = async (path: string, asked: Promise<void>): Promise<boolean> => {
     try {
-      await view.fetchToLookInto(path, at);
+      await asked;
       return true;
     } catch (error) {
       faults.push(`${id} ${revision}, ${path}: ${words(error)}`);
       return false;
     }
   };
+  const has = (path: string, at: string) => had(path, view.fetchToLookInto(path, at));
   if (!(await has(packagePath(id, revision), into))) return { digests: named, faults };
   const { manifest, named: inIt } = await withPackage(into, async (opened) => opened);
   const files = servable(manifest).map((file) => filePath(id, file.sha256, file.archive));
   for (const path of manifest.media.map(({ sha256, type }) => mediaPath(id, sha256, ENDINGS[type])))
     await has(path, `${into}-file`);
   // One that has an address of its own needn't be served.
-  for (const path of files) if (await view.lookup(path)) await has(path, `${into}-file`);
+  for (const path of files) {
+    const its = await view.lookup(path);
+    if (its) await (ends ? had(path, endsThere(ends, its)) : has(path, `${into}-file`));
+  }
   return { digests: [...named, ...inIt.digests], faults };
 }
 /** What was withdrawn, each revision once, however many files it has; and why. */

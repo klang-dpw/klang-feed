@@ -19,9 +19,9 @@ export {
   type View,
 } from './feed.ts';
 export { type Expected, fetchInto, fetchMedia } from './fetch.ts';
-export { feedId, filePath, ID, mediaPath, packagePath, storedAt } from './form.ts';
+export { feedId, filePath, ID, largeName, mediaPath, packagePath, storedAt } from './form.ts';
 export type * from './interfaces.ts';
 export { FeedProblem, KINDS, type Kind } from './problem.ts';
-export { folderSource, httpsSource } from './sources.ts';
+export { filesApart, folderSource, httpsSource } from './sources.ts';
 export { folderTrust } from './trust.ts';
 export type { TargetInfo } from './tuf.ts';

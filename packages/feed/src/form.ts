@@ -61,6 +61,13 @@ export function storedAt(path: string, sha256: string): string {
   return `targets/${path.slice(0, slash)}${sha256}.${path.slice(slash)}`;
 }
 
+/**
+ * What a hosted plugin or its source is called where large files lie apart from the feed (§2): the last part of its name,
+ * which its digest makes one file's alone. Null: a file that lies with the feed.
+ */
+export const largeName = (stored: string): string | null =>
+  /^targets\/files\/(?:[^/]+\/)+([^/]+)$/.exec(stored)?.[1] ?? null;
+
 export const sha256 = (bytes: Uint8Array): string =>
   createHash('sha256').update(bytes).digest('hex');
 

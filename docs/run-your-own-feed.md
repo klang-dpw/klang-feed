@@ -220,6 +220,13 @@ into the files itself: every plug-in tried on that kind of Mac over the revision
 no warning that somebody took as it is. Silence is the same as nothing: a plug-in that made no sound was compared with none. If so it writes `byItself` into `feed/decisions.json`, for the next approval to sign. `approve` refuses one that no
 report shows.
 
+**Plugins that the feed serves itself.** One by its licence takes a licence that lets anyone pass it on, and its matching
+source beside it, whatever the licence is: a plugin can be built with something that asks for its source. One by its maker's
+agreement says where that is kept. `validate` stops any other. Such files are large, so they can lie apart from the rest:
+with `--files <owner>/<name>@<tag>`, `publish` puts them into that release on GitHub, each by its digest, before anything
+that names them is out, and Macs read them below `https://github.com/<owner>/<name>/releases/download/<tag>/`. Make the
+release first, and give the job `GITHUB_TOKEN`. `status` looks for them where its own `--files` says.
+
 **Pages to browse.** `klang-feed pages` writes a page for each plugin and a list of them all, in `publishers/`, from the
 manifests. They are for whoever looks at the folder, on GitHub say; no Mac reads them.
 

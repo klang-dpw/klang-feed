@@ -90,7 +90,8 @@ root is held to this as it arrives, the first and each later one, before anythin
 
 Every target gives its length and one digest, its SHA-256; one
 that gives otherwise is `malformed` when it is used, and spoils no other target of its role. One with path `catalog/1.json` and digest `d` is stored at `targets/catalog/d.1.json`. A feed MAY serve the
-targets of `files/` from another address, by the same names; where is no part of the signed feed. `reports/` and `feed.json` are
+targets of `files/` from another address, each there by the last part of its name alone (`<sha256>.<name>`), which its digest
+makes one file's, so that a place without folders will do; where is no part of the signed feed. `reports/` and `feed.json` are
 never read to decide anything.
 
 ## 3 · Targets

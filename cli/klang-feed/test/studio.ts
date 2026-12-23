@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { feedId, folderTrust, openFeed } from '@klang-feed/feed';
+import { type FeedSource, feedId, folderTrust, openFeed } from '@klang-feed/feed';
 import { makeKey, pemSigner } from '@klang-feed/feed/write';
 import { type KlangPackage, writeManifest, writePackage } from '@klang-feed/package';
 import { digestOf, ONE, PICTURE } from '../../../packages/package/test/examples.ts';
@@ -81,7 +81,10 @@ export class Studio {
   }
   publish(
     more: Partial<
-      Pick<Parameters<typeof publishTo>[1], 'history' | 'repair' | 'reports' | 'sure'>
+      Pick<
+        Parameters<typeof publishTo>[1],
+        'history' | 'repair' | 'reports' | 'sure' | 'store' | 'source'
+      >
     > = {},
   ) {
     const { online } = this.keys;
@@ -89,10 +92,9 @@ export class Studio {
     return publishTo(this.folder, { ...this.place, ...at, reports: null, ...more });
   }
   /** Another Mac, that knows the feed by its first root alone. */
-  async mac() {
+  async mac(source: FeedSource = this.place.source) {
     const root = (await this.folder.roots())[0] as Uint8Array;
     const trust = folderTrust(join(this.top, 'mac'));
-    const { source } = this.place;
     return {
       id: feedId(root),
       root,

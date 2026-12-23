@@ -53,4 +53,4 @@ export {
   standsFor,
 } from './roles.ts';
 export { areRoots, composeRoot, isWhatItTells, type Keepers, readRoot } from './root.ts';
-export { folderStore } from './stores.ts';
+export { type FileStore, folderStore, storedApart } from './stores.ts';

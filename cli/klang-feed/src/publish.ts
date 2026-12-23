@@ -3,7 +3,13 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { type FeedSource, type FeedStore, folderSource, type Status } from '@klang-feed/feed';
+import {
+  type FeedSource,
+  type FeedStore,
+  folderSource,
+  largeName,
+  type Status,
+} from '@klang-feed/feed';
 import {
   type ApprovedFeed,
   bodyOf,
@@ -310,9 +316,11 @@ const targetsOf = (role: Uint8Array) =>
 async function isWhole(store: FeedStore, roles: ReadonlyMap<string, Uint8Array>): Promise<boolean> {
   const there = new Map<string, number>();
   for await (const { path, bytes } of store.list()) there.set(path, bytes);
-  return [...roles.values()]
-    .flatMap(targetsOf)
-    .every(([path, { length, hashes }]) => there.get(storedAt(path, hashes.sha256)) === length);
+  return [...roles.values()].flatMap(targetsOf).every(([path, { length, hashes }]) => {
+    const stored = storedAt(path, hashes.sha256);
+    // A large one can lie apart, by its own name.
+    return (there.get(stored) ?? there.get(largeName(stored) ?? stored)) === length;
+  });
 }
 
 type Served = Made['served'] extends ReadonlyMap<string, infer Of> ? Of : never;
