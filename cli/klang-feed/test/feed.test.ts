@@ -78,7 +78,7 @@ describe('a studio’s feed', () => {
         expires: '2027-07-09T08:00:00Z',
         offered: 1,
         carried: [],
-        ...{ former: false, isPutBack: false },
+        ...{ former: false, isPutBack: false, amiss: [] },
         ...{ kept: [], taken: { paused: [], withdrawn: [] }, ended: [], doubted: [], mended: 0 },
       },
     });

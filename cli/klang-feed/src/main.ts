@@ -47,7 +47,7 @@ import { policyOf } from './offer.ts';
 import { whoseIn, writePages, wrongInOpen } from './open.ts';
 import { publishTo, servedFrom } from './publish.ts';
 import { recover } from './recover.ts';
-import { inRelease, releaseNamed, releaseStore, upload } from './releases.ts';
+import { isRelease, readAt, releaseNamed, releaseStore, upload } from './releases.ts';
 import { firstRoot, newKey, nextRoot, type Signing, signRoot } from './roots.ts';
 import { brake, Reports, validate } from './validate/index.ts';
 import { isWrong, type Report, TOOL, toldOf } from './validate/report.ts';
@@ -101,12 +101,13 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
   klang-feed publish --to <folder>        the approval, with today's status, for Macs to read
              [--repair]                   compares every file that lies there, and mends it
              [--history]                  that folder is a clone: every word of ours it ever held is put back
-             [--files <owner/name@tag>]   its large files lie in that GitHub release, and all have to be there
+             [--files <owner/name@tag>]   its large files lie in that GitHub release. A new approval waits until all are there
   klang-feed status --at <folder or https address>        what is published, and what waits
              [--identity <identity>]      from anywhere else than the feed's own folder
              [--within <hours>]           for a watcher: it is wrong, too, if it wasn't published since then
-             [--files <folder or https address>]   where its large files lie, if not there
+             [--files <owner/name@tag, folder or https address>]   where its large files lie, if not there
   klang-feed recover --from <folder or https address>     an old copy of this folder, up to what is published
+             [--files <owner/name@tag, folder or https address>]   where its large files lie, if not there
   klang-feed gate --base <commit> --head <commit> --author <name> --author-id <number>   whether a proposal to an open feed may be merged
              [--open] [--try]             with its files opened, and run, as “validate” does
              [--to <file>]                what was found, for “klang-feed comment”
@@ -391,9 +392,15 @@ async function fit(which: string): Promise<number> {
 }
 
 const placeAt = (at: string) => (/^https?:/.test(at) ? httpsSource(at) : folderSource(resolve(at)));
+/** Where the large files lie, for whoever reads them: a release goes by its name, too. */
+const apartAt = () => {
+  const { files } = values;
+  if (!files) return null;
+  return placeAt(isRelease(files) ? readAt(releaseNamed(files)) : files);
+};
 async function status(): Promise<number> {
   const at = needs(values.at, 'where it is published: --at <folder or https address>');
-  const source = values.files ? filesApart(placeAt(at), placeAt(values.files)) : placeAt(at);
+  const source = placeAt(at);
   const { identity } = values;
   const within = values.within === undefined ? undefined : Number(values.within);
   if (within !== undefined && !(within > 0))
@@ -407,7 +414,7 @@ async function status(): Promise<number> {
     root = got.bytes;
   }
   const seen = await look({
-    ...{ root, source, now: Date.now(), whole: true, within },
+    ...{ root, source, apart: apartAt(), now: Date.now(), whole: true, within },
     folder: identity === undefined ? folder : null,
   });
   say(`${seen.name}, approval ${seen.approval}: ${many(seen.offered.length, 'package')}`);
@@ -660,16 +667,13 @@ async function run(): Promise<number> {
     }
     case 'publish': {
       const served = await servedFrom(resolve(needs(values.to, 'where: --to <folder>')));
-      const place = values.files
-        ? inRelease(served, {
-            ...releaseNamed(values.files),
-            token: process.env.GITHUB_TOKEN ?? null,
-          })
-        : served;
+      const token = process.env.GITHUB_TOKEN ?? null;
+      const apart = values.files && releaseStore({ ...releaseNamed(values.files), token });
       const online = await signerOf(await id(), 'online', values.key);
       const out = await publishTo(folder, {
-        ...{ ...place, online, reports, web: createWeb(), repair: values.repair },
-        history: values.history ? historyIn(place.path) : undefined,
+        ...{ ...served, online, reports, web: createWeb(), repair: values.repair },
+        ...(apart ? { apart } : {}),
+        history: values.history ? historyIn(served.path) : undefined,
         sure: (left) => {
           say(
             left
@@ -682,6 +686,7 @@ async function run(): Promise<number> {
       say(
         `Approval ${out.approval} is out, with ${many(out.offered, 'package')}, until ${out.expires.slice(0, 10)}.`,
       );
+      for (const each of out.amiss) say(`! ${each}`);
       if (out.mended)
         say(
           `! ${many(out.mended, 'earlier word')} of ours ${out.mended === 1 ? 'was' : 'were'} changed or taken away there, and ${out.mended === 1 ? 'is' : 'are'} put back. Find out who may write there.`,
@@ -733,10 +738,11 @@ async function run(): Promise<number> {
     case 'status':
       return status();
     case 'recover': {
-      const got = await recover(
-        folder,
-        placeAt(needs(values.from, 'where it is published: --from <folder or https address>')),
+      const from = placeAt(
+        needs(values.from, 'where it is published: --from <folder or https address>'),
       );
+      const apart = apartAt();
+      const got = await recover(folder, apart ? filesApart(from, apart) : from);
       const what = [
         ...(got.roots ? [many(got.roots, 'root')] : []),
         ...got.approvals.map((each) => `approval ${each}`),

@@ -3,7 +3,7 @@
  * digest of what it has, so nothing is fetched to know that it is there, and what it took is compared with what was sent.
  *
  * Its owner puts them there, after an approval that names them and before that is published (`upload`). Publishing, which runs
- * by itself, only looks: it needs no right to that repository, and can change nothing in it.
+ * by itself, only asks: it needs no right to that repository, and can change nothing in it.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream, openAsBlob } from 'node:fs';
@@ -11,19 +11,20 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { filesApart, httpsSource, largeName, storedAt } from '@klang-feed/feed';
-import { type FileStore, storedApart } from '@klang-feed/feed/write';
+import { largeName, storedAt } from '@klang-feed/feed';
 import { again } from './approve.ts';
 import { bring } from './bring.ts';
 import { type FeedFolder, Wrong } from './folder.ts';
-import type { folderPlace } from './publish.ts';
+import type { FilesApart } from './publish.ts';
 import type { Web } from './validate/web.ts';
 import { leaveFolder, workFolder } from './work.ts';
 
+export interface Release extends FilesApart {
+  put(name: string, bytes: Uint8Array | ReadableStream<Uint8Array>, sha256: string): Promise<void>;
+}
 interface Asset {
   readonly id: number;
   readonly name: string;
-  readonly size: number;
   /** `uploaded`; another where the sending broke off. */
   readonly state: string;
   readonly digest: string | null;
@@ -44,36 +45,19 @@ const [SENDING, ASKING] = [30 * 60_000, 60_000];
 export const readAt = ({ repository, tag }: Pick<ReleaseAt, 'repository' | 'tag'>) =>
   `https://github.com/${repository}/releases/download/${tag}/`;
 
+const NAMED = /^([\w-]+\/(?!\.+@)[\w.-]+)@([\w-][\w.-]*)$/;
+export const isRelease = (where: string): boolean => NAMED.test(where);
 /** `owner/name@tag`. */
 export function releaseNamed(where: string): Pick<ReleaseAt, 'repository' | 'tag'> {
-  const [, repository = '', tag = ''] =
-    /^([\w-]+\/(?!\.+@)[\w.-]+)@([\w-][\w.-]*)$/.exec(where) ?? [];
+  const [, repository = '', tag = ''] = NAMED.exec(where) ?? [];
   if (!repository) throw new Wrong(`${where} is no release: --files <owner>/<name>@<tag>.`);
   return { repository, tag };
 }
-/** A served folder whose large files lie in a release already, and are read back from where Macs read them. */
-export function inRelease<P extends ReturnType<typeof folderPlace>>(served: P, of: ReleaseAt): P {
-  return {
-    ...served,
-    store: storedApart(served.store, onlyLooked(releaseStore(of))),
-    source: filesApart(served.source, httpsSource(readAt(of))),
-  };
-}
-/** What isn't there stops the publishing, and what else is there is nobody's to take away. */
-export const onlyLooked = (store: FileStore): FileStore => ({
-  ...store,
-  put: (name) =>
-    Promise.reject(
-      new Wrong(`${name} doesn’t lie with the large files yet: “klang-feed upload” puts it there.`),
-    ),
-  remove: async () => {},
-});
-
 /** Puts every file there that the last approval has the feed serve, and that isn't there yet. Their names, as they lie there. */
 export async function upload(
   folder: FeedFolder,
   o: {
-    readonly to: FileStore;
+    readonly to: Release;
     readonly web: Web | null;
     readonly tell?: (name: string, bytes: number) => void;
   },
@@ -100,7 +84,7 @@ export async function upload(
   return put;
 }
 
-export function releaseStore(o: ReleaseAt): FileStore {
+export function releaseStore(o: ReleaseAt): Release {
   const asked = async (
     url: string,
     { most = ASKING, ...init }: RequestInit & { most?: number } = {},
@@ -187,11 +171,6 @@ export function releaseStore(o: ReleaseAt): FileStore {
         await rm(path, { force: true });
         await leaveFolder(work);
       }
-    },
-    remove,
-    async *list() {
-      for (const each of (await assets()).values())
-        if (each.state === 'uploaded') yield { path: each.name, bytes: each.size };
     },
   };
 }

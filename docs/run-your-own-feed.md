@@ -225,9 +225,10 @@ source beside it, whatever the licence is: a plugin can be built with something 
 agreement says where that is kept. `validate` stops any other. Such files are large, so they can lie apart from the rest,
 in a GitHub release that takes new files (not one that is immutable). After `approve`,
 `GITHUB_TOKEN=… klang-feed upload --files <owner>/<name>@<tag>` puts there what the approval has the feed serve, each by its
-digest. `publish` with the same `--files` then looks whether all of them are there before anything that names them is out; it
-puts nothing there and takes nothing away, so a job that publishes needs no right to that repository. Macs read them below
-`https://github.com/<owner>/<name>/releases/download/<tag>/`, and `status` looks for them where its own `--files` says.
+digest. `publish` with the same `--files` asks GitHub whether each is there, by its digest; it puts nothing there and takes
+nothing away, so a job that publishes needs no right to that repository. A new approval waits until all of them are there. One
+that is out already is renewed whatever became of them, and what is missing is said: no such file keeps a pause from people. Macs
+read them below `https://github.com/<owner>/<name>/releases/download/<tag>/`; `status` and `recover` take the same `--files`.
 
 **Pages to browse.** `klang-feed pages` writes a page for each plugin and a list of them all, in `publishers/`, from the
 manifests. They are for whoever looks at the folder, on GitHub say; no Mac reads them.

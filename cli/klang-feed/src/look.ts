@@ -4,6 +4,7 @@ import {
   FeedProblem,
   type FeedSource,
   filePath,
+  filesApart,
   mediaPath,
   openFeed,
   type Policy,
@@ -54,19 +55,22 @@ export interface Look {
 export async function look(o: {
   readonly root: Uint8Array;
   readonly source: FeedSource;
+  /** Where its large files lie, if not there. */
+  readonly apart?: FeedSource | null;
   readonly folder: FeedFolder | null;
   readonly now: number;
   /** Fetches everything a Mac could, not only what is signed of it. */
   readonly whole: boolean;
   /**
    * In hours: published longer ago than that, or without what the folder says for as long, is a problem. Who watches comes
-   * every hour, so of a large file only its end is asked for: publishing knows its digest.
+   * every hour, so of a file that lies apart only its end is asked for: publishing knows its digest.
    */
   readonly within?: number | undefined;
 }): Promise<Look> {
+  const source = o.apart ? filesApart(o.source, o.apart) : o.source;
   const trust = memoryTrust();
   const feed = openFeed({
-    ...{ root: o.root, source: o.source, trust, clock: () => o.now },
+    ...{ root: o.root, source, trust, clock: () => o.now },
     // As a Mac sees it that knows nothing of it but its first root.
     ...{ floor: null, built: null },
   });
@@ -93,7 +97,7 @@ export async function look(o: {
           const { digests, faults } = await lookInto(view, id, revision, {
             into: join(work, 'got'),
             whole: o.whole,
-            ends: o.within === undefined ? null : o.source,
+            ends: o.within !== undefined && o.apart ? source : null,
           });
           const why = status?.withdrawn.find(({ sha256 }) => digests.includes(sha256))?.reason;
           if (why !== undefined) {
@@ -194,7 +198,7 @@ async function lookInto(
   o: {
     readonly into: string;
     readonly whole: boolean;
-    /** Where only the end of a large file is asked for; null: each is brought. */
+    /** Where only the end of a file that lies apart is asked for; null: each is brought. */
     readonly ends: FeedSource | null;
   },
 ): Promise<{ readonly digests: readonly string[]; readonly faults: readonly string[] }> {

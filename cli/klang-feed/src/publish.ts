@@ -50,6 +50,10 @@ const MOST_GONE = 2000;
 const GONE_BYTES = 256 * 1024;
 const streamOf = (bytes: Uint8Array<ArrayBuffer>) => async () => new Blob([bytes]).stream();
 
+/** Where a feed's large files lie, if not with it: each by its own name alone. Whoever publishes only asks for them. */
+export interface FilesApart {
+  holds(name: string, sha256: string): Promise<boolean>;
+}
 /** What is out, as far as it still says: a place that is damaged may say less than was ever said there. */
 interface Out {
   /** Null: nothing that can be read. */
@@ -156,6 +160,12 @@ export async function publishTo(
     readonly reports: Reports | null;
     /** Where the files that `hosted.json` names elsewhere are had from; null: from nowhere. */
     readonly web: Web | null;
+    /**
+     * Where the plugins and sources lie that the feed serves itself, if not in `store`. An approval goes out only once all
+     * of its are there. One that is out is renewed without them: nothing keeps a pause from people, least of all a file
+     * that was taken away because it does harm.
+     */
+    readonly apart?: FilesApart | undefined;
     /** Every status file that place ever had, from its own history, by whomever: what is ours of it is put back. */
     readonly history?: History | undefined;
     /** Compares every file that is out by its digest, and begins again where what lies there isn't this feed. */
@@ -187,6 +197,8 @@ export async function publishTo(
     readonly former: boolean;
     /** Another one than the last word was in use there. */
     readonly isPutBack: boolean;
+    /** What is wrong with the files that lie apart, a sentence each. */
+    readonly amiss: readonly string[];
   }
 > {
   const [roots, approvals] = await Promise.all([folder.roots(), folder.approvals()]);
@@ -209,11 +221,15 @@ export async function publishTo(
   const carried = out?.status ? pausedIn(out.status) : [];
   const today = o.at === undefined ? undefined : new Date(o.at);
   const status = await statusOf(folder, approval, o.reports, out?.status?.paused, today);
-  const same =
-    !o.repair &&
+  const isOut =
     !!out?.whole &&
-    bodyOf(out.whole.roles.get('targets') as Uint8Array).version === approval.number &&
-    (await isWhole(o.store, roles));
+    bodyOf(out.whole.roles.get('targets') as Uint8Array).version === approval.number;
+  const amiss = o.apart
+    ? await amissIn(o.apart, largeIn(roles, [...decisions.withdrawn, ...status.withdrawn]), {
+        must: !isOut && !o.repair,
+      })
+    : [];
+  const same = !o.repair && isOut && (await isWhole(o.store, roles, !!o.apart));
   const work = await workFolder('publish');
   try {
     const published = await publish({
@@ -223,9 +239,12 @@ export async function publishTo(
         // What is out was compared when it went out, and lies there whole: it is only renewed.
         ...(same
           ? await stored(o.source, approval, signal)
-          : await remade(folder, approval, async (each) => {
-              const path = await bring(folder, each, { web: o.web, work });
-              return Readable.toWeb(createReadStream(path)) as ReadableStream<Uint8Array>;
+          : await remade(folder, approval, {
+              apart: !!o.apart,
+              async open(each) {
+                const path = await bring(folder, each, { web: o.web, work });
+                return Readable.toWeb(createReadStream(path)) as ReadableStream<Uint8Array>;
+              },
             })),
       },
       ...{ store: o.store, source: o.source, online: o.online, signal },
@@ -264,7 +283,17 @@ export async function publishTo(
           (each) =>
             !inForce.some((one) => isSame(one, each)) && !gone.has(`${each.id} ${each.revision}`),
         );
-    return { ...published, taken, ended, doubted, mended, carried, former: !isOurs, isPutBack };
+    return {
+      ...published,
+      taken,
+      ended,
+      doubted,
+      mended,
+      carried,
+      former: !isOurs,
+      isPutBack,
+      amiss,
+    };
   } finally {
     await leaveFolder(work);
   }
@@ -312,22 +341,81 @@ type Targets = Record<
 const targetsOf = (role: Uint8Array) =>
   Object.entries((bodyOf(role) as unknown as { targets?: Targets }).targets ?? {});
 
-/** Whether everything an approval signed lies in the store, each as long as it should be. */
-async function isWhole(store: FeedStore, roles: ReadonlyMap<string, Uint8Array>): Promise<boolean> {
+/** What a file is called where large ones lie apart; null: it lies with the feed. */
+const nameApart = (path: string, sha256: string) => largeName(storedAt(path, sha256));
+/** The large files that an approval signed, but for what was withdrawn: that may be taken away at once. */
+function largeIn(
+  roles: ReadonlyMap<string, Uint8Array>,
+  withdrawn: readonly { readonly sha256: string }[],
+): ReadonlyMap<string, string> {
+  const gone = new Set(withdrawn.map(({ sha256 }) => sha256));
+  return new Map(
+    [...roles.values()].flatMap(targetsOf).flatMap(
+      ([
+        path,
+        {
+          hashes: { sha256 },
+        },
+      ]) => {
+        const name = nameApart(path, sha256);
+        return name === null || gone.has(sha256) ? [] : [[name, sha256] as const];
+      },
+    ),
+  );
+}
+/** `must`: nothing may be amiss. */
+async function amissIn(
+  apart: FilesApart,
+  large: ReadonlyMap<string, string>,
+  { must }: { readonly must: boolean },
+): Promise<string[]> {
+  try {
+    const amiss: string[] = [];
+    for (const [name, sha256] of large)
+      if (!(await apart.holds(name, sha256)))
+        amiss.push(
+          `${name} doesn’t lie with the large files, or is another file: “klang-feed upload” puts it there.`,
+        );
+    if (must && amiss.length) throw new Wrong(`Nothing was published. ${amiss.join(' ')}`);
+    return amiss;
+  } catch (error) {
+    if (must) throw error;
+    const why = error instanceof Error ? error.message : String(error);
+    return [`Nobody can tell now whether its large files are there: ${why}`];
+  }
+}
+
+/** Whether everything an approval signed lies in the store, each as long as it should be. `apart`: but for the large files. */
+async function isWhole(
+  store: FeedStore,
+  roles: ReadonlyMap<string, Uint8Array>,
+  apart: boolean,
+): Promise<boolean> {
   const there = new Map<string, number>();
   for await (const { path, bytes } of store.list()) there.set(path, bytes);
-  return [...roles.values()].flatMap(targetsOf).every(([path, { length, hashes }]) => {
-    const stored = storedAt(path, hashes.sha256);
-    // A large one can lie apart, by its own name.
-    return (there.get(stored) ?? there.get(largeName(stored) ?? stored)) === length;
-  });
+  return [...roles.values()].flatMap(targetsOf).every(
+    ([
+      path,
+      {
+        length,
+        hashes: { sha256 },
+      },
+    ]) =>
+      (apart && nameApart(path, sha256) !== null) || there.get(storedAt(path, sha256)) === length,
+  );
 }
 
 type Served = Made['served'] extends ReadonlyMap<string, infer Of> ? Of : never;
 type Open = (of: Served) => Promise<ReadableStream<Uint8Array>>;
-async function remade(folder: FeedFolder, approval: Approval, opened: Open): Promise<Contents> {
+async function remade(
+  folder: FeedFolder,
+  approval: Approval,
+  { apart, open }: { readonly apart: boolean; readonly open: Open },
+): Promise<Contents> {
   const { composed, made } = await again(folder, approval);
-  const files = made.flatMap((each) => filesOf(each, opened));
+  const files = made
+    .flatMap((each) => filesOf(each, open))
+    .filter(([path, { sha256 }]) => !apart || nameApart(path, sha256) === null);
   return { documents: composed.documents, files: new Map(files) };
 }
 function filesOf(made: Made, opened: Open) {

@@ -83,7 +83,7 @@ export class Studio {
     more: Partial<
       Pick<
         Parameters<typeof publishTo>[1],
-        'history' | 'repair' | 'reports' | 'sure' | 'store' | 'source'
+        'history' | 'repair' | 'reports' | 'sure' | 'store' | 'source' | 'apart'
       >
     > = {},
   ) {
