@@ -1052,13 +1052,20 @@ describe('what is out', () => {
     await studio.approve();
     const reports = new Reports(join(studio.top, 'reports'));
     /** The report of a day, that found its file gone, there, or couldn't ask. */
-    const on = async (day: number, outcome: 'stops' | 'passes' | 'not-run', held = false) => {
+    const on = async (
+      day: number,
+      outcome: 'stops' | 'passes' | 'not-run',
+      held = false,
+      checks = ['file.gone'],
+    ) => {
       const at = `2027-01-${10 + day}T08:00:00Z`;
-      const one = { check: 'file.gone', about: null, outcome, expected: null, found: null };
+      const one = { about: null, outcome, expected: null, found: null };
       await reports.keep({
         ...{ format: 'klang-report/1', package: 'acme/gate', revision: 1, digest: 'a'.repeat(64) },
         ...{ at, tool: { name: 'x', version: '1' }, levels: [1, 2, 3, 6], held },
-        checks: [{ ...one, since: at, at, tries: 3, mark: null, compared: null }],
+        checks: checks.map((check) => ({
+          ...{ ...one, check, since: at, at, tries: 3, mark: null, compared: null },
+        })),
       } as unknown as Parameters<typeof reports.keep>[0]);
     };
     const paused = async (with_: Reports | null = reports) => {
@@ -1081,6 +1088,15 @@ describe('what is out', () => {
     await on(3, 'passes', true);
     assert.strictEqual(await paused(), 1);
     await on(3, 'passes');
+    assert.strictEqual(await paused(), 0);
+    await on(4, 'stops');
+    assert.strictEqual(await paused(), 1);
+    // Another place of it breaks along with much else: that waits for a person, and what stood before still stands.
+    await on(5, 'stops', true, ['file.gone', 'tag.moved']);
+    assert.strictEqual(await paused(), 1);
+    await on(5, 'stops', false, ['file.gone', 'tag.moved']);
+    assert.strictEqual(await paused(), 2);
+    await on(6, 'passes', false, ['file.gone', 'tag.moved']);
     assert.strictEqual(await paused(), 0);
     await on(4, 'stops');
     assert.strictEqual(await paused(), 1);
