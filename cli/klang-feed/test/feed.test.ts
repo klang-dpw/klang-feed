@@ -742,6 +742,22 @@ describe('what a signature says yes to', () => {
     assert.ok(doubts.doubts.some((each) => each.startsWith('acme/gate 2: ')));
   });
 
+  test('an update says nothing of the version it follows, and one that is lost is told apart', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await studio.approve();
+    await studio.add('acme/gate', 2);
+    const others = async () =>
+      (await prepare(studio.folder, { at: studio.at, source: null })).changes.others;
+    assert.deepStrictEqual(await others(), []);
+    await studio.approve();
+    rmSync(join(studio.folder.path, 'publishers/acme/gate/1'), { recursive: true });
+    const lost = await others();
+    assert.strictEqual(lost[0], 'acme/gate, still good: 1 → none');
+    assert.match(lost[1] ?? '', /^no more in the feed: \d+ of the files signed before$/);
+  });
+
   test('a withdrawal ends by the word of who signs, and never by a file somebody changed', async () => {
     using studio = new Studio();
     await studio.begin();
@@ -1746,6 +1762,11 @@ test('who signs in a terminal sees it short, with a question that stays, and all
   const kept = join(studio.top, 'approval.txt');
   const last = () => readFileSync(kept, 'utf8').trimEnd().split('\n').at(-1);
   const approve = `approve --unchecked --record {${kept}}`;
+
+  // There it would be something that isn't committed, and hold up every approval.
+  const inside = join(studio.folder.path, 'approval.txt');
+  assert.match((await run('approve', '--record', inside)).said, /outside the feed’s folder/);
+  assert.ok(!existsSync(inside));
 
   const refused = await typing(approve, []);
   assert.strictEqual(refused.code, 1, refused.said);

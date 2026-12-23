@@ -1,7 +1,7 @@
 /** The command line of a feed: each command is an owner's verb, with its answer in lines. */
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { FeedProblem, feedId, filesApart, folderSource, httpsSource } from '@klang-feed/feed';
 import {
@@ -331,16 +331,29 @@ async function checked(): Promise<number> {
 const agreed = async (question: string): Promise<boolean> =>
   values.yes === true || /^y(es)?$/i.test(await ask(`${question} (yes/no) `, { instead: '--yes' }));
 
+/** What a command does first where somebody stops it half way. */
+let stopped = () => {};
 /** Everything an approval shows, for a person in a window or line by line, and for the file that keeps it. */
 function telling() {
   const { stdin, stdout } = process;
   const window = stdin.isTTY && stdout.isTTY && !values.yes ? new Window(stdout) : null;
   const kept = values.record === undefined ? null : resolve(values.record);
+  // An approval is made of what is committed: a file left there would hold up this one, and the next.
+  if (kept && !relative(folder.path, kept).startsWith('..'))
+    throw new Wrong('Keep the --record outside the feed’s folder.');
   if (kept) writeFileSync(kept, '');
   const all: string[] = [];
+  let isLost = false;
   const keep = (line: string) => {
     all.push(plain(line));
-    if (kept) appendFileSync(kept, `${plain(line)}\n`);
+    if (!kept || isLost) return;
+    try {
+      appendFileSync(kept, `${plain(line)}\n`);
+    } catch (error) {
+      // What is signed is signed, whether or not this could be kept.
+      isLost = true;
+      process.stderr.write(`${plain(`${kept} can’t be kept: ${(error as Error).message}`)}\n`);
+    }
   };
   /** The whole of it: said here where nobody has a window that says it shorter. */
   const tell = (line: string) => {
@@ -351,6 +364,10 @@ function telling() {
 }
 async function approve(): Promise<number> {
   const told = telling();
+  stopped = () => {
+    told.window?.done();
+    told.keep('Stopped.');
+  };
   try {
     return await approveIn(told);
   } catch (error) {
@@ -390,7 +407,10 @@ async function approveIn({ window, keep, tell, all }: ReturnType<typeof telling>
   const { name } = readRoot((await folder.roots()).at(-1) as Uint8Array);
   const number = prepared.composed.version;
   window?.show([
-    { text: `${plain(name)}, approval ${number}`, style: 'bold' },
+    {
+      ...{ text: `${plain(name)}, approval ${number}`, style: 'bold' },
+      ...(source && { after: `out of commit ${source.commit.slice(0, 12)}` }),
+    },
     ...overview(prepared.changes, publishers),
     { text: '' },
   ]);
@@ -905,7 +925,10 @@ for (const [signal, code] of [
   ['SIGINT', 130],
   ['SIGTERM', 143],
 ] as const)
-  process.once(signal, () => void leaveAll().finally(() => process.exit(code)));
+  process.once(signal, () => {
+    stopped();
+    void leaveAll().finally(() => process.exit(code));
+  });
 try {
   if (values.version) say(TOOL.version);
   else if (values.help) command ? helpWith(command) : help();

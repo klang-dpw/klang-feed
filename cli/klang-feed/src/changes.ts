@@ -71,8 +71,10 @@ export interface Changes {
     /** Null: the feed has none, or the folder lost it. */
     readonly before: Made | null;
     readonly isNew: boolean;
+    /** False: to be had beside the newest. */
+    readonly isOffered: boolean;
   }[];
-  /** Of the lines, those that no package's words tell: whose keys count, what leaves, what installs by itself. */
+  /** What no package's words tell: whose keys count, what leaves or comes back, what installs by itself. */
   readonly others: readonly string[];
   /** What nobody has signed before, or offers anew: what has to be validated for this signature. */
   readonly changed: readonly Made[];
@@ -115,7 +117,7 @@ export function changesOf(
       const anew = isOffered && old?.offered !== now.offered;
       if (!anew && !offer.unsigned.has(one)) continue;
       changed.push(one);
-      packages.push({ one, before: previous, isNew: !old });
+      packages.push({ one, before: previous, isNew: !old, isOffered });
       const place = isOffered ? '' : ', to be had beside the newest';
       lines.push(
         `${old ? 'changed' : 'new'}: ${id}, revision ${old && isOffered ? `${old.offered} → ` : ''}${one.revision}${place}`,
@@ -126,7 +128,17 @@ export function changesOf(
       previous = one;
     }
     const good = [old?.earlier ?? [], now.earlier].map((all) => list(all.map(String)));
-    if (good[0] !== good[1]) lines.push(`  ${id}, still good: ${good.join(' → ')}`);
+    // That the revision before stays good is what an update is. One that is lost, or is back, is news.
+    const had = [...(old?.earlier ?? []), ...(old ? [old.offered] : [])];
+    const isLost = had.some((one) => one !== now.offered && !now.earlier.includes(one));
+    const isBack = now.earlier.some(
+      (one) =>
+        !had.includes(one) && !changed.some((each) => each.id === id && each.revision === one),
+    );
+    if (good[0] !== good[1])
+      (isLost || isBack ? besides : (line: string) => lines.push(line))(
+        `  ${id}, still good: ${good.join(' → ')}`,
+      );
     for (const [what, a, b] of [
       ['floor', String(old?.floor ?? 1), String(now.floor)],
       ['installs by itself', byItself(old?.byItself), byItself(now.byItself)],
@@ -136,8 +148,9 @@ export function changesOf(
   for (const id of Object.keys(was))
     if (!offer.policy.packages[id]) besides(`leaves the feed: ${id}`);
   const stays = new Set(filesOf(offer.made).map(({ path }) => path));
-  for (const { path } of before?.files ?? [])
-    if (!stays.has(path)) lines.push(`no more in the feed: ${path}`);
+  const files = (before?.files ?? []).filter(({ path }) => !stays.has(path));
+  for (const { path } of files) lines.push(`no more in the feed: ${path}`);
+  if (files.length) others.push(`no more in the feed: ${files.length} of the files signed before`);
   type Gone = Policy['withdrawn'][number];
   const all = ({ sha256, id, revision, say, at }: Gone) =>
     JSON.stringify([sha256, id, revision, say, at]);

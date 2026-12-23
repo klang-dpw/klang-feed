@@ -26,29 +26,35 @@ const nameOf = ({ manifest }: Made) => plain(manifest.product.name);
 /** One that is only described may have no release. */
 const versionOf = ({ manifest }: Made) => plain(manifest.release?.version ?? 'no version');
 
-const [DOWNLOAD, SIGNED, TERMS] = [
+const [DOWNLOAD, SIGNED, SOURCE, TERMS] = [
   'another download',
   'signed otherwise',
+  'built from other source',
   'other terms for passing it on',
 ] as const;
+const LOST = 'the version before is gone from this folder, so nobody can say what changed';
+/** A way to install, as `facts` names it. What follows it is ours; a name further on can be its maker's. */
+const WAY = '^install\\[\\d+ [a-z-]+\\]\\.';
 /** What a marked value is about, in words. One that isn't here is called by its own name, and never left out. */
 const ABOUT: readonly (readonly [RegExp, string])[] = [
-  [/^install\[.*\]\.files\[/, DOWNLOAD],
-  [/^install.*\.signing/, SIGNED],
-  [/^install.*\.permission/, TERMS],
+  [new RegExp(`${WAY}files\\b`), DOWNLOAD],
+  [new RegExp(`${WAY}signing\\b`), SIGNED],
+  [new RegExp(`${WAY}permission\\b`), TERMS],
+  [new RegExp(`${WAY}(?:commit|repository)\\b`), SOURCE],
   [/^install/, 'installs otherwise'],
   [/^licence\./, 'other licence details'],
   [/^links\./, 'other links'],
   [/^updates/, 'updates from elsewhere'],
   [/^release\.askFirst/, 'asks something else before it installs'],
+  [/^contents\.data/, 'other files of its own beside it'],
   [/^contents/, 'other plug-ins in it'],
   [/^provenance/, 'its page written by another kind of author'],
 ];
-const SAID: Readonly<Record<string, string>> = {
-  'product.name': 'name',
-  'product.maker': 'maker',
-  'licence.plugin': 'licence',
-};
+/** Whether that is about what runs, or whose it is: it has a colour, where the rest has none. */
+const isRisky = (said: string) =>
+  [DOWNLOAD as string, SIGNED, SOURCE, LOST].includes(said) ||
+  /^(?:name|maker|not signed|asks|installs|updates|other plug-ins)\b/.test(said);
+
 /** A value as `facts` writes it: JSON, of which a text needs no quotes here. */
 const bare = (value: string | null) => {
   const is: unknown = value === null ? null : JSON.parse(value);
@@ -58,16 +64,16 @@ export function inWords(all: readonly Difference[]): string[] {
   const marked = all.filter(({ marked }) => marked);
   const isRelicensed = marked.some(({ what }) => what === 'licence.plugin');
   const words = marked.flatMap(({ what, was, is }) => {
-    const said = SAID[what];
-    if (said) return `${said} ${bare(was)} → ${bare(is)}`;
+    if (what === 'licence.plugin') return `licence ${bare(was)} → ${bare(is)}`;
+    // In quotes, as what a maker calls itself could read like words of ours.
+    if (what === 'product.name' || what === 'product.maker')
+      return `${what.slice('product.'.length)} “${bare(was)}” → “${bare(is)}”`;
     // Its texts and parts go with the licence, which is named beside them.
     if (isRelicensed && what.startsWith('licence.')) return [];
     return ABOUT.find(([about]) => about.test(what))?.[1] ?? what;
   });
   if (marked.length < all.length) words.push('words on its page');
-  // What runs comes first, and then whose it is.
-  const rank = (one: string) => [DOWNLOAD as string, SIGNED].indexOf(one) >>> 0;
-  return [...new Set(words)].sort((a, b) => rank(a) - rank(b));
+  return [...new Set(words)].sort((a, b) => Number(isRisky(b)) - Number(isRisky(a)));
 }
 
 /** What somebody should know of a package before they say yes to it, whatever its page says. */
@@ -78,27 +84,27 @@ function remarks({ manifest, served }: Made): string[] {
     ...(isKnown ? [] : ['Not signed by a developer Apple knows']),
     ...(manifest.licence.mustAccept ? ['People have to accept its licence'] : []),
     ...(manifest.release?.askFirst ? ['Asks something before it installs'] : []),
-    ...(served.size ? ['This feed keeps a copy of the download'] : []),
+    ...(served.size ? ['This feed keeps a copy'] : []),
   ];
 }
 /** What changed in one, and what it is now that it wasn't. */
-function changedIn(one: Made, before: Made | null): string[] {
-  if (!before)
-    return ['the version before is gone from this folder, so nobody can say what changed'];
+export function changedIn(one: Made, before: Made | null): string[] {
+  const had = before ? remarks(before) : [];
+  const now = remarks(one)
+    .filter((each) => !had.includes(each))
+    .map((each) => `${each[0]?.toLowerCase()}${each.slice(1)}`);
+  if (!before) return [LOST, ...now];
   const isKept = one.served.size > 0 && before.served.size === 0;
-  const had = remarks(before);
-  const now = remarks(one).filter((each) => !had.includes(each));
-  return [
-    // That it is kept says why the terms are others.
-    ...inWords(differences(one, before)).filter((each) => !(isKept && each === TERMS)),
-    ...now.map((each) => `${each[0]?.toLowerCase()}${each.slice(1)}`),
-  ];
+  // That it is kept says why the terms are others.
+  const words = inWords(differences(one, before)).filter((each) => !(isKept && each === TERMS));
+  return [...words, ...now];
 }
 
 /** How many of each, for the question too. */
-export function counted({ packages }: Changes): string {
-  const anew = packages.filter(({ isNew }) => isNew).length;
-  const changed = packages.length - anew;
+export function counted({ packages }: Pick<Changes, 'packages'>): string {
+  const ids = (anew: boolean) =>
+    new Set(packages.filter(({ isNew }) => isNew === anew).map(({ one }) => one.id)).size;
+  const [anew, changed] = [ids(true), ids(false)];
   return [
     ...(anew ? [many(anew, 'new plugin')] : []),
     ...(changed ? [anew ? `${changed} updated` : many(changed, 'updated plugin')] : []),
@@ -110,11 +116,12 @@ export function overview(changes: Changes, publishers: readonly string[] = []): 
   const changed = changes.packages.filter(({ isNew }) => !isNew);
   const lines: Line[] = [];
   const title = (text: string) => lines.push({ text: '' }, { text, style: 'bold' });
+  const beside = (isOffered: boolean) => (isOffered ? '' : ' · to be had beside the newest');
   if (anew.length) title('New');
-  for (const { one } of anew)
+  for (const { one, isOffered } of anew)
     lines.push({
       ...{ text: `${nameOf(one)} ${versionOf(one)}`, in: 2 },
-      after: `by ${plain(one.manifest.product.maker)} · ${one.id}`,
+      after: `by ${plain(one.manifest.product.maker)} · ${one.id}${beside(isOffered)}`,
     });
   // Each remark once, with all it is true of.
   const said = Map.groupBy(
@@ -124,22 +131,28 @@ export function overview(changes: Changes, publishers: readonly string[] = []): 
   for (const [remark, all] of said)
     lines.push({
       ...{ text: `${remark}: ${all.map(({ one }) => nameOf(one)).join(', ')}.`, in: 2 },
-      style: 'yellow',
+      style: isRisky(`${remark[0]?.toLowerCase()}${remark.slice(1)}`) ? 'yellow' : 'reset',
     });
   if (changed.length) title('Updated');
-  for (const { one, before } of changed) {
+  for (const { one, before, isOffered } of changed) {
     const [was, is] = [before && versionOf(before), versionOf(one)];
+    const what = changedIn(one, before);
     lines.push(
       {
         ...{ text: `${nameOf(one)} ${was && was !== is ? `${was} → ` : ''}${is}`, in: 2 },
-        after: one.id,
+        after: `${one.id}${beside(isOffered)}`,
       },
-      { text: changedIn(one, before).map(plain).join(', '), in: 4, style: 'yellow' },
+      {
+        ...{ text: what.map(plain).join(', '), in: 4 },
+        style: what.some(isRisky) ? 'yellow' : 'reset',
+      },
     );
   }
   if (changes.others.length) title('Also');
-  for (const each of changes.others)
-    lines.push({ text: plain(each), in: 2, style: each.startsWith('!') ? 'yellow' : 'reset' });
+  for (const each of changes.others) lines.push({ text: plain(each), in: 2, style: 'yellow' });
+  // Whatever else is signed otherwise is said as it is, and never passed over.
+  if (!lines.length)
+    for (const each of changes.lines) lines.push({ text: plain(each), style: 'yellow' });
   if (publishers.length) lines.push({ text: '' });
   for (const each of publishers) lines.push({ text: plain(each), style: 'dim' });
   return lines;
@@ -148,7 +161,7 @@ export function overview(changes: Changes, publishers: readonly string[] = []): 
 /** What was accepted before, each reason once: twelve checks that one reason answers are one thing to know. */
 export function acceptedLines(accepted: Doubts['accepted']): Line[] {
   const all = accepted.flatMap(({ of, result }) =>
-    result.accepted ? [{ of, ...result.accepted }] : [],
+    result.accepted ? [{ of, result, ...result.accepted }] : [],
   );
   if (!all.length) return [];
   const each = Map.groupBy(all, ({ of, why, until, by }) =>
@@ -158,18 +171,25 @@ export function acceptedLines(accepted: Doubts['accepted']): Line[] {
     ...[{ text: '' }, { text: 'Accepted as it is', style: 'bold' as const }],
     ...[...each.values()].flatMap((same) => {
       const { of, why, until, by } = same[0] as (typeof all)[number];
+      // What was found, too: a reason from before may have been given for something else.
+      const found = Map.groupBy(same, ({ result }) => result.found);
       return [
-        {
-          ...{ text: nameOf(of), in: 2 },
-          after: `by ${plain(by)}, until ${day(until)}`,
-        },
+        { text: nameOf(of), in: 2, after: `by ${plain(by)}, until ${day(until)}` },
         { text: plain(why), in: 4 },
+        ...[...found].map(([what, its]) => {
+          const checks = [...new Set(its.map(({ result }) => result.check))].join(', ');
+          return {
+            text: shorter(`${checks}: ${plain(what ?? 'no more is said')}`, WIDEST - 6),
+            ...{ in: 4, style: 'dim' as const },
+          };
+        }),
       ];
     }),
   ];
 }
 
-const EACH = 4;
+/** What a check says, without which format or address it is about. */
+const LIKE = /^([a-z]+\.[a-z-]+ (?:warns|stops|could not be checked|is tried again)), .*?: /;
 /** Why nothing can be signed, package by package: the same thing said of four formats is said once. */
 export function refusal(doubts: readonly string[], packages: readonly Made[]): Line[] {
   const whose = (doubt: string) =>
@@ -178,15 +198,13 @@ export function refusal(doubts: readonly string[], packages: readonly Made[]): L
     ...[{ text: '' }, { text: 'Not signed: something speaks against it.', style: 'red' as const }],
     ...[...Map.groupBy(doubts, whose)].flatMap(([of, all]) => {
       const says = all.map((each) => (of ? each.slice(`${of.id} ${of.revision}: `.length) : each));
-      const kinds = [...Map.groupBy(says, (each) => /^[a-z-]+\.[a-z-]+/.exec(each)?.[0] ?? each)];
-      const more = kinds.length - EACH;
+      const kinds = Map.groupBy(says, (each) => each.replace(LIKE, '$1: '));
       return [
         { text: of ? nameOf(of) : 'The feed itself', in: 2, ...(of && { after: of.id }) },
-        ...kinds.slice(0, EACH).map(([, same]) => ({
+        ...[...kinds.values()].map((same) => ({
           text: `${plain(same[0] as string)}${same.length > 1 ? ` (and ${same.length - 1} more like it)` : ''}`,
           in: 4,
         })),
-        ...(more > 0 ? [{ text: `and ${many(more, 'other thing')}`, in: 4 }] : []),
       ];
     }),
   ];
@@ -226,16 +244,27 @@ export class Window {
     this.#out = out;
   }
   get #width() {
-    return Math.max(40, Math.min(this.#out.columns || 80, WIDEST));
+    return Math.max(20, Math.min(this.#out.columns || 80, WIDEST));
   }
 
   show(lines: readonly Line[]): void {
-    // What stands beside begins in one column, so that both can be read downwards.
-    const beside = Math.min(
-      Math.max(0, ...lines.map(({ text, after, in: by = 0 }) => (after ? by + text.length : 0))) +
-        3,
-      Math.floor(this.#width * 0.6),
+    // What stands beside begins in one column, so that both can be read downwards: in each part its own.
+    let part: Line[] = [];
+    for (const line of lines) {
+      if (line.text === '') {
+        this.#part(part);
+        part = [];
+      }
+      part.push(line);
+    }
+    this.#part(part);
+  }
+  #part(lines: readonly Line[]): void {
+    const longest = Math.max(
+      0,
+      ...lines.map(({ text, after, in: by = 0 }) => (after ? by + text.length : 0)),
     );
+    const beside = Math.min(longest + 3, Math.floor(this.#width * 0.6));
     for (const { text, after, in: by = 0, style } of lines) {
       if (text === '' && this.#isParted) continue;
       this.#isParted = text === '';
@@ -284,7 +313,10 @@ export class Window {
 export function stepOf(step: Step, packages: readonly Made[]): string {
   if (step.at === 'web') return 'Checking links, files and licences …';
   const its = packages.find(({ id }) => id === step.id);
-  return `Opening the downloads, ${step.nth} of ${step.of}: ${its ? nameOf(its) : step.id} …`;
+  const name = its ? nameOf(its) : step.id;
+  // That row is written over, and has to be as wide as it is long: some letters take two columns.
+  const said = /^[\x20-\u024f]+$/.test(name) ? name : step.id;
+  return `Opening the downloads, ${step.nth} of ${step.of}: ${said} …`;
 }
 
 /** All of it, to read up and down in, and back to the question. False where this Mac has nothing to read it with. */
@@ -295,5 +327,6 @@ export function readThrough(lines: readonly string[]): boolean {
     // Options that somebody has for elsewhere could have it end at once, or read colours into this.
     env: { ...process.env, LESS: '', LESSOPEN: '' },
   });
-  return !error;
+  // Whoever leaves before the end has read enough.
+  return !error || (error as NodeJS.ErrnoException).code === 'EPIPE';
 }
