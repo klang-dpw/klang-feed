@@ -25,12 +25,14 @@ import type { FeedSource } from './interfaces.ts';
 import { FeedProblem } from './problem.ts';
 
 /**
- * tuf-js as it is used here. Two of these it keeps to itself, and the rules need them: the roles it verified, and
- * following the roots alone. Its version is pinned exactly, and the conformance vectors run against it.
+ * tuf-js as it is used here. Three of these it keeps to itself, and the rules need them: the roles it verified,
+ * following the roots alone, and one delegated role alone. Its version is pinned exactly, and the conformance vectors
+ * run against it.
  */
 interface Client extends Pick<Updater, 'refresh' | 'getTargetInfo'> {
   readonly trustedSet: Omit<TrustedMetadataStore, 'referenceTime'> & { referenceTime: Date };
   loadRoot(): Promise<void>;
+  loadTargets(role: string, by: string): Promise<unknown>;
 }
 type Online = 'timestamp' | 'snapshot' | 'status';
 const KIND = {
@@ -76,6 +78,11 @@ function asProblem(error: unknown): unknown {
 }
 
 const BASE = 'https://feed.invalid/metadata';
+/**
+ * How many files are brought before tuf-js asks for them, at most: also how many are held before they are checked.
+ * Each lot is one more round of requests, and a feed of some sixty plugins has them in fifty bins of half a kilobyte.
+ */
+const AHEAD = 64;
 
 /** The FeedSource as tuf-js fetches, with the rules on bytes before they are stored. */
 class Checked implements Fetcher {
@@ -90,6 +97,11 @@ class Checked implements Fetcher {
   #noRoot: string | null = null;
   /** What this threw, which tuf-js would hand on as text: a failure of the network too. */
   fault: unknown = null;
+  /** On their way before tuf-js asks for them, by name, and the ones to follow. Nothing of them is believed yet. */
+  readonly #coming = new Map<string, ReturnType<FeedSource['get']>>();
+  #next: string[] = [];
+  /** The versions of the files that are held, by role. */
+  readonly held = new Map<string, unknown>();
 
   constructor(source: FeedSource, now: number, signal: AbortSignal) {
     this.#source = source;
@@ -97,16 +109,70 @@ class Checked implements Fetcher {
     this.#signal = signal;
   }
 
+  /**
+   * Begins on the files of roles that tuf-js will ask for, in that order, at the versions a snapshot gives: it asks for
+   * one at a time, and a feed far away takes as long for a small file as for a large one. Each is checked when it is
+   * asked for, as if it had been brought only then; the snapshot needn't be believed yet.
+   */
+  ahead(roles: readonly string[], meta: Signed['meta']): void {
+    const versions = meta as Record<string, { version: number } | undefined>;
+    for (const role of roles) {
+      const version = versions[`${role}.json`]?.version;
+      // One that is held at that version is used as it is, and not brought again.
+      if (version !== undefined && this.held.get(role) !== version)
+        this.#soon(`${version}.${role}.json`);
+    }
+    this.#begin();
+  }
+  #soon(name: string): void {
+    if (!this.#coming.has(name) && !this.#next.includes(name)) this.#next.push(name);
+  }
+  /** Nobody asks for the others any more. */
+  stop(): void {
+    this.#next = [];
+    this.#coming.clear();
+  }
+  #begin(): void {
+    while (this.#coming.size < AHEAD) {
+      const name = this.#next.shift();
+      if (name === undefined) return;
+      const coming = this.#bring(name);
+      // Whoever asks for it hears what went wrong, and maybe nobody does.
+      coming.catch(() => undefined);
+      this.#coming.set(name, coming);
+    }
+  }
+  #bring(name: string): ReturnType<FeedSource['get']> {
+    const role = roleOf(name);
+    return this.#source.get(`metadata/${name}`, { most: mostOfRole(role), signal: this.#signal });
+  }
+  async #got(name: string): ReturnType<FeedSource['get']> {
+    const coming = this.#coming.get(name);
+    this.#next = this.#next.filter((each) => each !== name);
+    if (!coming) return this.#bring(name);
+    try {
+      return await coming;
+    } finally {
+      this.#coming.delete(name);
+      this.#begin();
+    }
+  }
+
   async downloadBytes(url: string, stated: number): Promise<Buffer> {
     const name = decodeURIComponent(url.slice(BASE.length + 1));
-    const role = name.replace(/^\d+\./, '').replace(/\.json$/, '');
+    const role = roleOf(name);
     const ended = () => new DownloadHTTPError('no further root', 404);
     if (name === this.#noRoot) throw ended();
+    if (role === 'root') {
+      // Most times there is no further one, and the timestamp is next. After a new root it is asked for anew: the one
+      // on its way may be signed by a key that this root took away.
+      this.#coming.delete('timestamp.json');
+      this.#soon(name);
+      this.#soon('timestamp.json');
+      this.#begin();
+    }
     try {
-      const got = await this.#source.get(`metadata/${name}`, {
-        most: mostOfRole(role),
-        signal: this.#signal,
-      });
+      const got = await this.#got(name);
       if (got === 'missing' || got === 'unchanged') {
         // The end of the roots is no fault.
         if (role === 'root') {
@@ -123,6 +189,7 @@ class Checked implements Fetcher {
       if (got.bytes.length > stated)
         throw new FeedProblem('digest', `${name} is longer than its signer says.`);
       this.#check(role, name, got.bytes);
+      this.held.set(role, signedOf(got.bytes, name).version);
       return Buffer.from(got.bytes);
     } catch (error) {
       if (!(error instanceof DownloadHTTPError)) this.fault ??= error;
@@ -134,6 +201,8 @@ class Checked implements Fetcher {
     const signed = signedOf(bytes, name);
     if ((role === 'timestamp' || role === 'snapshot') && !hasMeta(signed))
       throw new FeedProblem('malformed', `Its ${role} names no files by their versions.`);
+    // What every read needs next, whatever it is for.
+    if (role === 'snapshot') this.ahead(['targets', 'status', 'plugins'], signed.meta);
     if (role in KIND && beyondCeiling(signed, this.#now))
       throw new FeedProblem('ceiling', `Its ${role} lasts longer than 8 days.`);
     // What a root says of itself counts only once its signatures hold. tuf-js refuses the others.
@@ -152,6 +221,16 @@ class Checked implements Fetcher {
   }
 }
 
+/** `3.bin-0f.json` is `bin-0f`. */
+const roleOf = (name: string) => name.replace(/^\d+\./, '').replace(/\.json$/, '');
+/** Null for a file that says none: it is brought again. */
+function versionOf(bytes: Uint8Array): unknown {
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes)).signed.version;
+  } catch {
+    return null;
+  }
+}
 const hasMeta = ({ meta }: Signed): boolean =>
   typeof meta === 'object' &&
   meta !== null &&
@@ -166,12 +245,24 @@ export class Session {
   readonly #updater: Client;
   readonly #fetcher: Checked;
   readonly #now: number;
+  /** Ends what is still on its way when the session does. */
+  readonly #ended: AbortController;
+  /** Until the read ends, or whoever asked gives it up. */
+  readonly signal: AbortSignal;
   /** The bins used so far, each compared with the index once: a feed looks up hundreds of paths in one. */
   readonly #compared = new Set<string>();
   #turn: Promise<unknown> = Promise.resolve();
 
-  private constructor(folder: string, fetcher: Checked, now: number) {
+  private constructor(
+    folder: string,
+    fetcher: Checked,
+    now: number,
+    ended: AbortController,
+    signal: AbortSignal,
+  ) {
+    this.signal = signal;
     this.#folder = folder;
+    this.#ended = ended;
     this.#fetcher = fetcher;
     this.#now = now;
     this.#updater = new Updater({
@@ -201,7 +292,11 @@ export class Session {
     const folder = await mkdtemp(join(tmpdir(), 'klang-feed-'));
     try {
       for (const [role, bytes] of files) await writeFile(join(folder, `${role}.json`), bytes);
-      return new Session(folder, new Checked(o.source, o.now, o.signal), o.now);
+      const ended = new AbortController();
+      const signal = AbortSignal.any([o.signal, ended.signal]);
+      const fetcher = new Checked(o.source, o.now, signal);
+      for (const [role, bytes] of files) fetcher.held.set(role, versionOf(bytes));
+      return new Session(folder, fetcher, o.now, ended, signal);
     } catch (error) {
       await rm(folder, { recursive: true, force: true });
       throw error;
@@ -210,6 +305,8 @@ export class Session {
 
   /** What is trusted now, by role: also after a refresh that failed, as far as it held. */
   async files(): Promise<Map<string, Uint8Array>> {
+    // Not while one is written.
+    await this.#turn;
     const names = (await readdir(this.#folder)).filter((name) => name.endsWith('.json'));
     return new Map(
       await Promise.all(
@@ -223,7 +320,16 @@ export class Session {
       ),
     );
   }
-  close = (): Promise<void> => rm(this.#folder, { recursive: true, force: true });
+  /** Ends whatever is still on its way: nobody waits for it any more. */
+  stop(): void {
+    this.#fetcher.stop();
+    this.#ended.abort();
+  }
+  async close(): Promise<void> {
+    this.stop();
+    await this.#turn;
+    await rm(this.#folder, { recursive: true, force: true });
+  }
 
   /** One at a time: tuf-js holds one state, and so does the fault its fetcher found. */
   #run<T>(work: () => Promise<T>): Promise<T> {
@@ -301,6 +407,20 @@ export class Session {
 
   /** What the approval itself signs of `path`. */
   top = (path: string): Promise<TargetInfo | null> => this.#find(path);
+
+  /**
+   * Begins on the bins these paths fall in, side by side, for whoever then looks the paths up in this order. It decides
+   * nothing: each bin is checked when it is looked up, and one that isn't on its way by then is brought.
+   */
+  async ahead(paths: readonly string[]): Promise<void> {
+    if (!paths.length) return;
+    await this.#run(() => this.#updater.loadTargets('plugins', 'targets'));
+    const { trustedSet } = this.#updater;
+    const plugins = trustedSet.getRole('plugins')?.signed;
+    if (!(plugins instanceof Targets)) return;
+    const bins = new Set(paths.map((path) => binOf(plugins, path)));
+    this.#fetcher.ahead([...bins], this.#signed('snapshot').meta);
+  }
 
   /** What a bin signs of `path`, by the bin rule (§5.4): on the roles held, whether fetched now or before. */
   async plugin(path: string, index: BinIndex): Promise<TargetInfo | null> {

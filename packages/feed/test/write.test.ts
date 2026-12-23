@@ -101,6 +101,102 @@ describe('a feed', () => {
     assert.ok(asked.includes('targets/catalog/#.1.json'));
   });
 
+  describe('with many plugins', () => {
+    /** Six plugins, in more than two of the eight bins, read by a Mac that sees how its files are asked for. */
+    const many = async (
+      get: (path: string, ask: () => Promise<Got>, signal: AbortSignal) => Promise<Got>,
+    ) => {
+      const ids = ['echo', 'gate', 'hall', 'lift', 'tape', 'wide'].map((name) => `acme/${name}`);
+      const feed = await outWith(...(await Promise.all(ids.map((id) => made(id)))));
+      const { source } = feed;
+      /** One that never read it. */
+      const mac = () =>
+        openFeed({
+          ...{ root: feed.roots[0] as Uint8Array, trust: memoryTrust(), clock: () => feed.at },
+          ...{ floor: null, built: null },
+          source: { ...source, get: (path, o) => get(path, () => source.get(path, o), o.signal) },
+        });
+      return { feed, mac, all: ids.map((id) => `${id} 1`) };
+    };
+    type Got = Awaited<ReturnType<Feed['source']['get']>>;
+    const isBin = (path: string) => /\.bin-\d\.json$/.test(path);
+
+    test('has its bins brought side by side, each once', async () => {
+      const asked: string[] = [];
+      let [now, most] = [0, 0];
+      const of = await many(async (path, ask) => {
+        if (!isBin(path)) return ask();
+        asked.push(path);
+        most = Math.max(most, ++now);
+        await sleep(20);
+        now -= 1;
+        return ask();
+      });
+      using _ = of.feed;
+      const mac = of.mac();
+      assert.deepStrictEqual(await offered(mac), of.all);
+      assert.ok(asked.length > 2, `${asked.length} bins`);
+      assert.strictEqual(most, asked.length);
+      assert.strictEqual(new Set(asked).size, asked.length);
+      // What is held is not brought again.
+      asked.length = 0;
+      assert.deepStrictEqual(await offered(mac), of.all);
+      assert.deepStrictEqual(asked, []);
+    });
+
+    test('is had in five rounds', async () => {
+      let rounds = 0;
+      const of = await many(async (_, ask) => {
+        const mine = rounds + 1;
+        await sleep(20);
+        const got = await ask();
+        rounds = Math.max(rounds, mine);
+        return got;
+      });
+      using _ = of.feed;
+      assert.deepStrictEqual(await offered(of.mac()), of.all);
+      // The next root and the timestamp; the snapshot; the roles; the documents; the bins.
+      assert.strictEqual(rounds, 5);
+    });
+
+    test('believes none of them for having come early', async () => {
+      const bins = new Set<string>();
+      let wrong = '';
+      const of = await many(async (path, ask) => {
+        if (isBin(path)) bins.add(path);
+        const got = await ask();
+        if (path !== wrong || typeof got === 'string') return got;
+        const said = JSON.parse(new TextDecoder().decode(got.bytes));
+        said.signed.expires = '2027-06-01T00:00:00Z';
+        return { ...got, bytes: new TextEncoder().encode(JSON.stringify(said)) };
+      });
+      using _ = of.feed;
+      await offered(of.mac());
+      for (const path of bins) {
+        wrong = path;
+        assert.strictEqual(await refused(offered(of.mac())), 'bins');
+      }
+    });
+
+    test('leaves nothing on its way when the read ends', async () => {
+      const signals: AbortSignal[] = [];
+      let first = true;
+      const of = await many(async (path, ask, signal) => {
+        if (!isBin(path)) return ask();
+        signals.push(signal);
+        if (first) {
+          first = false;
+          throw new Error('the web went away');
+        }
+        // Never answers by itself.
+        return new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason)));
+      });
+      using _ = of.feed;
+      assert.strictEqual(await refused(offered(of.mac())), 'the web went away');
+      assert.ok(signals.length > 1 && signals.every(({ aborted }) => aborted));
+    });
+  });
+
   test('is read again by what began while it was read, and not before', async () => {
     using feed = await outWith(await made('acme/gate'));
     const mac = reader(feed);

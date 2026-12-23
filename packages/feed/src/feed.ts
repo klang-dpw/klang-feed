@@ -186,6 +186,7 @@ export function openFeed(o: FeedOptions): Feed {
           return await reading.run(all, () => work(open));
         } finally {
           held.open = false;
+          session.stop();
           await keep().finally(() => session.close());
         }
       } finally {
@@ -237,12 +238,18 @@ async function refreshed(
   for (const path of [catalogPath(1), POLICY, INDEX])
     if (!signs.includes(path)) throw new FeedProblem('missing', `Its approval signs no ${path}.`);
 
-  /** A small target, whole and checked. */
-  const small = async (info: TargetInfo): Promise<Uint8Array> => {
+  /** A small target, whole and checked; brought once, however many ask while it is on its way. */
+  const coming = new Map<string, Promise<Uint8Array>>();
+  const small = (info: TargetInfo): Promise<Uint8Array> => {
+    const its = coming.get(info.path) ?? brought(info);
+    coming.set(info.path, its);
+    return its;
+  };
+  const brought = async (info: TargetInfo): Promise<Uint8Array> => {
     const had = o.known.get(info.path);
     if (had?.sha256 === info.sha256 && had.bytes.length === info.length) return had.bytes;
     const got = await o.source.get(storedAt(info.path, info.sha256), {
-      ...{ most: mostOfTarget(info.path), signal },
+      ...{ most: mostOfTarget(info.path), signal: session.signal },
     });
     if (typeof got === 'string') throw new FeedProblem('missing', `It has no ${info.path}.`);
     if (got.bytes.length !== info.length || sha256(got.bytes) !== info.sha256)
@@ -255,15 +262,20 @@ async function refreshed(
     if (!info) throw new FeedProblem('missing', `Its approval signs no ${path}.`);
     return small(info);
   };
+  const statusBytes = session.status(STATUS_PATH).then((info) => {
+    if (!info) throw new FeedProblem('status', 'Its status says nothing.');
+    return small(info);
+  });
+  // Begun together, as none needs another. Whoever reads one hears what was wrong with it, and maybe nobody does.
+  const parts = signs.filter((path) => /^catalog\/[1-9]\d*\.json$/.test(path));
+  for (const each of [statusBytes, ...[POLICY, ...parts].map(top)]) each.catch(() => undefined);
   const index: BinIndex = read('bins', await top(INDEX));
   session.bindTo(index);
 
   // Every refresh reads the status, so nothing it takes away passes by. What is wrong with it stops acts alone.
   if (memory.remembered.approval !== at.version) memory.remembered = nothing(at.version);
   const status = await (async () => {
-    const info = await session.status(STATUS_PATH);
-    if (!info) throw new FeedProblem('status', 'Its status says nothing.');
-    const said = read('status', await small(info));
+    const said = read('status', await statusBytes);
     const { withdrawn, unfit } = memory.remembered;
     const names = new Map(
       [...unfit, ...said.unfit].map((each) => [
@@ -311,7 +323,7 @@ async function refreshed(
     if (stream === 'missing') throw new FeedProblem('missing', `It has no ${info.path}.`);
     await fetchInto(stream, into, { bytes: info.length, sha256: info.sha256 }, signal);
   };
-  const brought = async (path: string, into: string) => {
+  const bring = async (path: string, into: string) => {
     const info = await lookup(path);
     if (!info) throw new FeedProblem('not-found', `It has no ${path}.`);
     await fetch(info, into);
@@ -331,27 +343,35 @@ async function refreshed(
     async fetch(path, into) {
       if (!path.startsWith('media/') && !handedOver.has(path))
         throw new Error(`${path} is no picture, and nobody asked whether it may be installed.`);
-      await brought(path, into);
+      await bring(path, into);
     },
-    fetchToLookInto: (path, into) => brought(path, into),
+    fetchToLookInto: (path, into) => bring(path, into),
     async offered() {
-      const parts = signs.filter((path) => /^catalog\/[1-9]\d*\.json$/.test(path));
-      const all = await Promise.all(
-        parts.map(async (path) => {
+      const [{ packages: entries }, ...all] = await Promise.all([
+        policy(),
+        ...parts.map(async (path) => {
           const { part, packages } = read('catalog', await top(path));
           if (catalogPath(part) !== path)
             throw new FeedProblem('malformed', `Its ${path} calls itself part ${part}.`);
           return packages;
         }),
-      );
+      ]);
       if (new Set(all.flat().map(({ manifest }) => manifest.id)).size !== all.flat().length)
         throw new FeedProblem('malformed', 'Its catalog holds a package twice.');
       const offered: Offered[] = [];
       const gone = new Set(status.said?.gone?.map(({ url }) => url));
-      for (const { digest, manifest } of all.flat()) {
-        const entry = await entryOf(manifest.id);
-        // They agree with each other, or the package is left out (§3.1).
-        if (entry?.offered !== manifest.revision || digestOf(manifest) !== digest) continue;
+      // They agree with each other, or the package is left out (§3.1).
+      const agreed = all.flat().flatMap(({ digest, manifest }) => {
+        const entry = Object.hasOwn(entries, manifest.id) ? entries[manifest.id] : undefined;
+        return entry?.offered === manifest.revision && digestOf(manifest) === digest
+          ? [{ digest, manifest, entry }]
+          : [];
+      });
+      // Each has a bin of its own in all but the largest feeds: one after the other they took a first read seconds.
+      await session.ahead(
+        agreed.map(({ manifest }) => packagePath(manifest.id, manifest.revision)),
+      );
+      for (const { digest, manifest, entry } of agreed) {
         const said = await readable(manifest);
         if (!said) continue;
         const info = await lookup(packagePath(manifest.id, manifest.revision));

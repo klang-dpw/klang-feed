@@ -225,6 +225,7 @@ and why an approval lasts six months at most.
 `bins/index.json`; and `status/now.json`. Any fault up to the index fails the refresh. **A fault of the status fails no
 refresh, only the acts of §5.6**, with its kind; a status that can be used is remembered at once, whatever the refresh
 was for. The catalog, the policy, `plugins`, the bins and a plugin's files are read when they are needed.
+A reader may ask for any of these sooner, and side by side; it believes and stores each only in this order.
 
 ### 5.1 · The ceiling
 
