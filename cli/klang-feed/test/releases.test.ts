@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { type Ask, type FeedSource, filesApart } from '@klang-feed/feed';
 import { type FileStore, storedApart } from '@klang-feed/feed/write';
+import { add } from '../src/add.ts';
 import { look } from '../src/look.ts';
 import { folderPlace } from '../src/publish.ts';
 import { onlyLooked, releaseNamed, releaseStore, upload } from '../src/releases.ts';
@@ -174,6 +175,19 @@ test('its owner puts large files there, and publishing only looks whether they a
     [],
   );
   assert.strictEqual(hub.assets.get(500), others);
+});
+
+test('a plugin is served by its licence only with its source beside it, and both go up', async () => {
+  using studio = new Studio();
+  await studio.begin();
+  const source = studio.zip('int main() {}');
+  const from = await studio.package('acme/gate', 1, 'gate', source);
+  await assert.rejects(add(studio.folder, from), /serve it without its source/);
+  await add(studio.folder, from, { files: [source] });
+  await studio.approve();
+  const put = await upload(studio.folder, { to: storeOf(gitHub()), web: null });
+  assert.strictEqual(put.length, 2);
+  assert.ok(put.some((name) => name.startsWith(digestOf(readFileSync(source)))));
 });
 
 test('who watches every hour asks for the end of a large file, and sees one that is gone or cut off', async () => {

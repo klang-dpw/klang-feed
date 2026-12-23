@@ -97,6 +97,15 @@ export async function make(folder: FeedFolder, of: Revision): Promise<Made> {
           throw new Wrong(
             `nobody could install it: its ${file.archive} ${file.sha256.slice(0, 12)}… has no address, and the feed hasn’t the file. Add the package with --file`,
           );
+    // Passed on by its licence, a plugin has its source beside it, and not only named.
+    const isServed = ({ sha256: one, archive }: Kept) => served.has(filePath(of.id, one, archive));
+    for (const way of manifest.install) {
+      const source = way.how === 'ready-made' ? way.permission?.source : undefined;
+      if (way.how === 'ready-made' && source && way.files.some(isServed) && !isServed(source))
+        throw new Wrong(
+          `the feed is to serve it without its source, ${source.sha256.slice(0, 12)}…. Add the package with --file, for that too`,
+        );
+    }
     const files: PluginFile[] = [
       {
         path: packagePath(of.id, of.revision),

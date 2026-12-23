@@ -52,8 +52,8 @@ export class Studio {
     execFileSync('/usr/bin/ditto', ['-c', '-k', inside, `${inside}.zip`]);
     return `${inside}.zip`;
   }
-  /** A package of it, as somebody would hand it over: with the plugin inside. */
-  async package(id: string, revision: number, code: string): Promise<string> {
+  /** A package of it, as somebody would hand it over: with the plugin inside. `source`: the file it was built from. */
+  async package(id: string, revision: number, code: string, source?: string): Promise<string> {
     const zip = this.zip(code);
     const bytes = readFileSync(zip);
     const [way] = ONE.install;
@@ -62,7 +62,7 @@ export class Studio {
     const manifest = {
       ...{ ...ONE, id, revision },
       release: { ...ONE.release, version: `1.${revision}.0` },
-      install: [{ ...way, files: [file] }],
+      install: [{ ...way, files: [file], permission: source ? byLicence(source) : way.permission }],
     } as KlangPackage;
     const into = join(this.top, `${id.replace('/', '-')}-${revision}.klang-package`);
     await writePackage(into, await writeManifest(manifest), { pictures: [PICTURE], files: [zip] });
@@ -101,6 +101,12 @@ export class Studio {
       feed: openFeed({ root, source, trust, clock: () => this.at, floor: null, built: null }),
     };
   }
+}
+
+function byLicence(source: string) {
+  const bytes = readFileSync(source);
+  const its = { sha256: digestOf(bytes), bytes: bytes.length, archive: 'zip' } as const;
+  return { basis: 'licence', reference: null, source: its } as const;
 }
 
 /** A maker with a folder of its own, in a feed that others send packages to. */
