@@ -12,6 +12,9 @@
 //                                                its controls, in its own words
 //   klang-test-host record <bundle> <native ID> <folder> [<control>=<words>…]
 //                                                plays the folder's in.f32 through it as a DAW would (record.mm)
+//   klang-test-host picture <bundle> <native ID> <folder> [<settings>]
+//                                                its window while it plays, as picture.png in the folder (picture.mm)
+#include "picture.h"
 #include "playing.h"
 #include "record.h"
 #include <cmath>
@@ -353,10 +356,11 @@ int main(int count, const char** words) {
     const std::string command = count > 2 ? words[1] : "";
     if (!(command == "describe" && count == 3) && !(command == "play" && (count == 4 || count == 5)) &&
         !(command == "after" && count == 5) && !(command == "controls" && count == 4) &&
-        !(command == "record" && count >= 5)) {
+        !(command == "picture" && (count == 5 || count == 6)) && !(command == "record" && count >= 5)) {
       fputs("klang-test-host describe <bundle>\nklang-test-host play <bundle> <native ID> [<folder>]\n"
             "klang-test-host after <bundle> <native ID> <folder>\nklang-test-host controls <bundle> <native ID>\n"
-            "klang-test-host record <bundle> <native ID> <folder> [<control>=<value>...]\n",
+            "klang-test-host record <bundle> <native ID> <folder> [<control>=<value>...]\n"
+            "klang-test-host picture <bundle> <native ID> <folder> [<settings>]\n",
             stderr);
       return 2;
     }
@@ -379,6 +383,8 @@ int main(int count, const char** words) {
       if (command == "describe") said[@"components"] = described(*bundle);
       else if (command == "after") [said addEntriesFromDictionary:after(*bundle, words[3], words[4])];
       else if (command == "controls") said[@"controls"] = controlsOf(*bundle, words[3]);
+      else if (command == "picture")
+        [said addEntriesFromDictionary:pictured(*bundle, words[3], words[4], count == 6 ? words[5] : "")];
       else if (command == "record")
         [said addEntriesFromDictionary:recorded(*bundle, words[3], words[4], {words + 5, words + count})];
       else [said addEntriesFromDictionary:tried(*bundle, words[3], count == 5 ? words[4] : "")];

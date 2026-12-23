@@ -30,6 +30,15 @@ one that saved them (`apart`) and from one that is new (`changed`): some show a 
 says how far its sound is from that one's (`apart`, in dB), whether it opens those settings, where its controls are then, and
 the same of what was `moved`.
 
+`picture` leaves `picture.png` in a folder: the window of a VST3 as it comes, shown for some seconds while a chord and a note play
+through it. Many draw nothing without sound, or where nobody could see them, so it is in front of everything for that long. It
+answers with its size and the loudest that came out. A sampler has nothing to show or play until it holds a sample: it may
+be given settings to open first, in the form `play` leaves them.
+
+```sh
+host/build/klang-test-host picture Gate.vst3 abcdef019182faeb54696c7267743132 pictures/
+```
+
 **It reports, and judges nothing.** What stops a plug-in from being offered is for whoever asks. And it finds
 accidents, never malice: a plug-in runs in the process that writes the answer, so one that wants to can write it itself.
 

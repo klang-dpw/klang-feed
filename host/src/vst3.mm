@@ -5,6 +5,7 @@
 #include <map>
 #include <mutex>
 #include "pluginterfaces/base/ipluginbase.h"
+#include "pluginterfaces/gui/iplugview.h"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivstcomponent.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
@@ -27,6 +28,8 @@ DEF_CLASS_IID(Vst::IAttributeList)
 DEF_CLASS_IID(Vst::IEventList)
 DEF_CLASS_IID(Vst::IParameterChanges)
 DEF_CLASS_IID(Vst::IParamValueQueue)
+DEF_CLASS_IID(IPlugFrame)
+DEF_CLASS_IID(IPlugView)
 }  // namespace Steinberg
 
 namespace {
@@ -163,6 +166,19 @@ class Events : public Ours<Vst::IEventList> {
   tresult PLUGIN_API addEvent(Vst::Event& event) override { return all.push_back(event), kResultOk; }
 };
 
+class Frame : public Ours<IPlugFrame> {
+ public:
+  explicit Frame(std::function<void(int, int)> sized) : sized_(std::move(sized)) {}
+  tresult PLUGIN_API resizeView(IPlugView* view, ViewRect* to) override {
+    if (!view || !to) return kInvalidArgument;
+    sized_(to->getWidth(), to->getHeight());
+    return view->onSize(to);
+  }
+
+ private:
+  std::function<void(int, int)> sized_;
+};
+
 class Vst3 : public Instance {
  public:
   Vst3(IPluginFactory* factory, FUnknown* host, const TUID id, double rate, int mostFrames) {
@@ -177,6 +193,11 @@ class Vst3 : public Instance {
     prepare(rate, mostFrames);
   }
   ~Vst3() override {
+    if (view_) {
+      view_->setFrame(nullptr);
+      view_->removed();
+      view_ = nullptr;
+    }
     if (processor_) processor_->setProcessing(false);
     if (component_) component_->setActive(false);
     if (controller_) controller_->setComponentHandler(nullptr);
@@ -312,6 +333,19 @@ class Vst3 : public Instance {
     if (middle != end) controller_->setState(of(middle, end));
     return did;
   }
+  bool show(void* view, const std::function<void(int, int)>& sized) override {
+    if (!controller_) return false;
+    const auto made = owned(controller_->createView(Vst::ViewType::kEditor));
+    ViewRect size;
+    if (!made || made->isPlatformTypeSupported(kPlatformTypeNSView) != kResultTrue || made->getSize(&size) != kResultOk)
+      return false;
+    sized(size.getWidth(), size.getHeight());
+    frame_ = owned(new Frame(sized));
+    made->setFrame(frame_);
+    if (made->attached(view, kPlatformTypeNSView) != kResultOk) return false;
+    view_ = made;
+    return true;
+  }
 
  private:
   IPtr<Vst::IComponent> component_;
@@ -319,6 +353,8 @@ class Vst3 : public Instance {
   IPtr<Vst::IEditController> controller_;
   IPtr<Vst::IConnectionPoint> from_, to_;
   IPtr<Handler> handler_ = owned(new Handler);
+  IPtr<Frame> frame_;
+  IPtr<IPlugView> view_;
   // For the sound, for its controls, and from the sound.
   IPtr<Changes> changes_ = owned(new Changes), set_ = owned(new Changes), told_ = owned(new Changes);
   IPtr<Events> events_ = owned(new Events), played_ = owned(new Events);

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { type Played, TestHost } from '../src/host.ts';
@@ -40,6 +42,20 @@ test('a VST3 reads its settings to their end, and is told that all is well', () 
     execFileSync(join(root, 'build/test-memory'), { encoding: 'utf8' }),
     'right\n',
   );
+});
+
+test('one without a window says so, and leaves no picture', () => {
+  const at = mkdtempSync(join(tmpdir(), 'klang-picture-'));
+  const ended = spawnSync(
+    join(root, 'build/klang-test-host'),
+    ['picture', fixture, 'org.example.right', at],
+    { encoding: 'utf8' },
+  );
+  assert.deepStrictEqual(
+    [ended.status, JSON.parse(ended.stdout).problem, readdirSync(at)],
+    [1, 'It has no window that can be shown here.', []],
+  );
+  rmSync(at, { recursive: true });
 });
 
 const rounded = (state: Played['state']) => ({

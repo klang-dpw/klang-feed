@@ -8,7 +8,7 @@ VST3 := vendor/vst3/pluginterfaces/base/funknown.cpp vendor/vst3/pluginterfaces/
 $(OUT)/klang-test-host: $(wildcard src/*) $(VST3) Makefile
 	@mkdir -p $(OUT)
 	clang++ $(FLAGS) src/*.mm -x c++ -fno-objc-arc $(VST3) -o $@.$$$$ \
-	  -framework Foundation -framework AudioToolbox -framework CoreAudio \
+	  -framework AppKit -framework Foundation -framework AudioToolbox -framework CoreAudio \
 	  && mv $@.$$$$ $@; rm -rf $@.$$$$*
 
 # Plug-ins for the tests, many of which go wrong on purpose; the version after them; and of both, one that is right alone.

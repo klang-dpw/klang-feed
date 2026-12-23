@@ -2,6 +2,7 @@
 // using only the interfaces the format publishes: a plug-in is loaded, described, given sound, and let go.
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -42,6 +43,9 @@ class Instance {
                        int frames) = 0;
   virtual std::vector<uint8_t> save() = 0;
   virtual bool load(const std::vector<uint8_t>& state) = 0;  // whether it says that it did
+  /** Puts its window into an NSView, having said how large that has to be, and says so again whenever it changes. False
+      where it has none that this host can show. */
+  virtual bool show(void* /*view*/, const std::function<void(int width, int height)>& /*sized*/) { return false; }
 };
 
 class Bundle {
