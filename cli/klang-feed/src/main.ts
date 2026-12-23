@@ -1,4 +1,5 @@
 /** The command line of a feed: each command is an owner's verb, with its answer in lines. */
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -50,9 +51,18 @@ import { recover } from './recover.ts';
 import { isRelease, readAt, releaseNamed, releaseStore, upload } from './releases.ts';
 import { firstRoot, newKey, nextRoot, type Signing, signRoot } from './roots.ts';
 import { brake, Reports, validate } from './validate/index.ts';
-import { isWrong, type Report, TOOL, toldOf } from './validate/report.ts';
+import { isWrong, type Report, TOOL, told, toldOf } from './validate/report.ts';
 import { createWeb } from './validate/web.ts';
 import { commentOf, cut, passes, verdict } from './verdict.ts';
+import {
+  acceptedLines,
+  counted,
+  overview,
+  readThrough,
+  refusal,
+  stepOf,
+  Window,
+} from './window.ts';
 import { leaveAll } from './work.ts';
 
 const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes a feed of plugins
@@ -94,6 +104,7 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
   klang-feed fit <id>                     lets its newest revision install by itself, where its report shows it may
   klang-feed approve [--key <file>]       shows what would be signed, asks, and signs
              [--yes]                      without asking you
+             [--record <file>]            keeps all it shows in that file, value by value, and how it ended
              [--unchecked]                without asking the web, where it can't be reached
              [--not-withdrawn <digest>]…  what was withdrawn by mistake
   klang-feed upload --files <owner/name@tag>              what the approval has the feed serve, into that GitHub release.
@@ -162,6 +173,7 @@ const parse = () =>
         author: { type: 'string' },
         'author-id': { type: 'string' },
         report: { type: 'string' },
+        record: { type: 'string' },
         try: { type: 'boolean' },
         repair: { type: 'boolean' },
         history: { type: 'boolean' },
@@ -319,12 +331,45 @@ async function checked(): Promise<number> {
 const agreed = async (question: string): Promise<boolean> =>
   values.yes === true || /^y(es)?$/i.test(await ask(`${question} (yes/no) `, { instead: '--yes' }));
 
-async function approve(): Promise<void> {
+/** Everything an approval shows, for a person in a window or line by line, and for the file that keeps it. */
+function telling() {
+  const { stdin, stdout } = process;
+  const window = stdin.isTTY && stdout.isTTY && !values.yes ? new Window(stdout) : null;
+  const kept = values.record === undefined ? null : resolve(values.record);
+  if (kept) writeFileSync(kept, '');
+  const all: string[] = [];
+  const keep = (line: string) => {
+    all.push(plain(line));
+    if (kept) appendFileSync(kept, `${plain(line)}\n`);
+  };
+  /** The whole of it: said here where nobody has a window that says it shorter. */
+  const tell = (line: string) => {
+    keep(line);
+    if (!window) say(line);
+  };
+  return { window, keep, tell, all };
+}
+async function approve(): Promise<number> {
+  const told = telling();
+  try {
+    return await approveIn(told);
+  } catch (error) {
+    // Whoever follows the file learns from it how this ended.
+    for (const line of (error as Error).message.split('\n')) told.keep(line);
+    throw error;
+  }
+}
+async function approveIn({ window, keep, tell, all }: ReturnType<typeof telling>): Promise<number> {
   const at = Date.now();
+  /** What the short form says in its own words, and what it has no other words for. */
+  const both = (line: string) => {
+    tell(line);
+    window?.show([{ text: '' }, { text: plain(line), style: 'yellow' }]);
+  };
   const feed = await id();
   const mine = await hasKey(feed, 'approval', values.key);
   if (!mine)
-    say(
+    both(
       '! There is no approval key here, so this only shows what one would sign. --key says where it is.',
     );
   const source = await sourceOf(folder);
@@ -336,45 +381,81 @@ async function approve(): Promise<void> {
   const notWithdrawn = values['not-withdrawn'] ?? [];
   const prepared = await prepare(folder, { at, source, notWithdrawn });
   const { lines, changed, first, letting } = prepared.changes;
-  if (source) say(`Out of ${source.repository}, commit ${source.commit}.`);
-  if (!lines.length) say('Nothing changed. Approving again renews it for six months.');
-  else say('What each package says of itself, and what you decided:');
-  for (const line of lines) say(line);
-  for (const line of await whoseIn(folder, changed)) say(line);
+  if (source) tell(`Out of ${source.repository}, commit ${source.commit}.`);
+  if (!lines.length) both('Nothing changed. Approving again renews it for six months.');
+  else tell('What each package says of itself, and what you decided:');
+  for (const line of lines) tell(line);
+  const publishers = await whoseIn(folder, changed);
+  for (const line of publishers) tell(line);
+  const { name } = readRoot((await folder.roots()).at(-1) as Uint8Array);
+  const number = prepared.composed.version;
+  window?.show([
+    { text: `${plain(name)}, approval ${number}`, style: 'bold' },
+    ...overview(prepared.changes, publishers),
+    { text: '' },
+  ]);
   const names = changed.map(({ id, revision }) => `${id} ${revision}`).join(', ');
-  if (names && !values.unchecked) say(`Validating ${names} …`);
+  if (names && !values.unchecked) tell(`Validating ${names} …`);
   const { doubts, accepted } = await doubtsOf({
     ...{ folder, changed, first, letting, offered: await offered(), reports },
     web: values.unchecked ? null : createWeb(),
     openFiles: !values.unchecked && process.platform === 'darwin',
     ...{ now: new Date(), token: process.env.GITHUB_TOKEN },
-  });
-  for (const each of accepted) say(`  ${each}`);
-  if (doubts.length)
-    throw new Wrong(
-      [
-        'Not approved:',
-        ...doubts,
-        'Mend it, or accept a warning in feed/decisions.json.',
-        ...(values.unchecked
-          ? []
-          : ['Where the web can’t be asked now, --unchecked leaves it out.']),
-      ]
-        .map(plain)
-        .join('\n'),
-    );
+    step: (step) => window?.working(stepOf(step, changed)),
+  }).finally(() => window?.done());
+  for (const { of, result } of accepted) tell(`  ${of.id} ${of.revision}: ${told(result)}`);
+  if (doubts.length) {
+    const mend = [
+      'Mend it, or accept a warning in feed/decisions.json.',
+      ...(values.unchecked ? [] : ['Where the web can’t be asked now, --unchecked leaves it out.']),
+    ];
+    const whole = ['Not approved:', ...doubts, ...mend];
+    if (!window) throw new Wrong(whole.map(plain).join('\n'));
+    for (const line of whole) keep(line);
+    window.show([...refusal(doubts, changed), { text: '' }, ...mend.map((text) => ({ text }))]);
+    window.ring();
+    return WRONG;
+  }
+  if (names && !values.unchecked)
+    window?.done({
+      text: `✓ ${changed.length} checked, and nothing speaks against them.`,
+      style: 'green',
+    });
+  window?.show(acceptedLines(accepted));
   if (names && values.unchecked)
-    say(
+    both(
       '! Nobody asked the web whether its links, files and licences are right, and nobody opened its files here: what a report says of them is believed.',
     );
   else if (names && process.platform !== 'darwin')
-    say('! Its files can only be opened on a Mac: what a report says of them is believed.');
-  if (!(await agreed('Approve this?'))) {
-    say('Nothing was signed.');
-    return;
+    both('! Its files can only be opened on a Mac: what a report says of them is believed.');
+  if (!(await (window ? signs(window, counted(prepared.changes), all) : agreed('Approve this?')))) {
+    both('Nothing was signed.');
+    return RIGHT;
   }
-  const { number } = await sign(folder, prepared, [await signerOf(feed, 'approval', values.key)]);
-  say(`Approval ${number} is signed. “klang-feed publish” puts it out.`);
+  const approval = await sign(folder, prepared, [await signerOf(feed, 'approval', values.key)]);
+  tell(`Approval ${number} is signed. “klang-feed publish” puts it out.`);
+  const { packages } = policyOf(approval);
+  window?.show([
+    { text: '' },
+    { text: `✓ Approval ${number} is signed.`, style: 'green' },
+    {
+      text: `It has ${many(Object.keys(packages).length, 'plugin')}. Nobody is offered it until it is published.`,
+    },
+  ]);
+  return RIGHT;
+}
+/** The question under the short form. What is no answer is asked again: a slip is neither a yes nor a no. */
+async function signs(window: Window, what: string, whole: readonly string[]): Promise<boolean> {
+  const hint = `Your signature covers every value, ${many(whole.length, 'line')} in all: “details” shows them.`;
+  window.show([{ text: '' }, { text: hint, style: 'dim' }]);
+  window.ring();
+  for (;;) {
+    const said = (await ask(`Sign ${what || 'this'}? (yes, no or details) `)).trim();
+    if (/^y(es)?$/i.test(said)) return true;
+    if (/^no?$/i.test(said)) return false;
+    if (!/^d(etails?)?$/i.test(said)) window.show([{ text: 'Type yes, no or details.' }]);
+    else if (!readThrough(whole)) for (const line of whole) say(line);
+  }
 }
 
 /** Whether it may install by itself. What is in its files is looked at here, and only whether it works is taken from others. */
@@ -650,8 +731,7 @@ async function run(): Promise<number> {
       say(await decide(folder, command, rest, values));
       return RIGHT;
     case 'approve':
-      await approve();
-      return RIGHT;
+      return approve();
     case 'upload': {
       const at = releaseNamed(needs(values.files, 'where to: --files <owner>/<name>@<tag>'));
       const token = needs(

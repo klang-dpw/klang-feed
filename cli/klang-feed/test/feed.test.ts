@@ -1697,10 +1697,11 @@ test('the only root key was copied by somebody: a new one takes its place, and t
   );
 });
 
-test('a passphrase is never none by a slip, and one mistyped is asked for again', async () => {
-  using studio = new Studio();
-  /** Somebody at the keyboard: what is asked, and what they type. */
-  const typing = async (args: string, answers: readonly (readonly [string, string])[]) => {
+/** What wipes a row of a terminal from its first column on. */
+const CLEARS = '\u001b[1G\u001b[0J';
+/** Somebody at the keyboard of a terminal: what is asked, and what they type. */
+const typingAt =
+  (studio: Studio) => async (args: string, answers: readonly (readonly [string, string])[]) => {
     const main = join(import.meta.dirname, '../src/main.ts');
     const script = [
       'set timeout 20',
@@ -1714,6 +1715,10 @@ test('a passphrase is never none by a slip, and one mistyped is asked for again'
       (error) => ({ code: error.code as number, said: `${error.stdout}${error.stderr}` }),
     );
   };
+
+test('a passphrase is never none by a slip, and one mistyped is asked for again', async () => {
+  using studio = new Studio();
+  const typing = typingAt(studio);
   const none = await typing('init --name Acme', [['or more\\): ', '']]);
   assert.strictEqual(none.code, 1, none.said);
   assert.match(none.said, /whoever has the file has the key/);
@@ -1731,6 +1736,49 @@ test('a passphrase is never none by a slip, and one mistyped is asked for again'
     ['Again.*Passphrase for', words],
   ]);
   assert.match(next.said, /Root 2 counts now/);
+});
+
+test('who signs in a terminal sees it short, with a question that stays, and all of it is kept', async () => {
+  using studio = new Studio();
+  const [run, typing] = [commandOf(studio), typingAt(studio)];
+  await run('init', '--name', 'Acme', '--no-passphrase');
+  await run('add', await studio.package('acme/gate', 1, 'one'));
+  const kept = join(studio.top, 'approval.txt');
+  const last = () => readFileSync(kept, 'utf8').trimEnd().split('\n').at(-1);
+  const approve = `approve --unchecked --record {${kept}}`;
+
+  const refused = await typing(approve, []);
+  assert.strictEqual(refused.code, 1, refused.said);
+  assert.match(refused.said, /Not signed: something speaks against it[\s\S]*form\.picture warns/);
+  assert.match(readFileSync(kept, 'utf8'), /^Not approved:\nacme\/gate 1: form\.picture warns/m);
+
+  await studio.folder.decide((was) => ({
+    ...was,
+    accepted: [
+      { id: 'acme/gate', check: 'form.picture', why: 'A test.', by: 'me', until: '2099-01-01' },
+    ],
+  }));
+  const no = await typing(approve, [['or details\\) ', 'no']]);
+  assert.strictEqual(no.code, 0, no.said);
+  assert.strictEqual(last(), 'Nothing was signed.');
+
+  // A slip is no answer, and neither is a bare return.
+  const yes = await typing(approve, [
+    ['or details\\) ', ''],
+    ['Type yes, no or details.*or details\\) ', 'yse'],
+    ['Type yes, no or details.*or details\\) ', 'yes'],
+  ]);
+  assert.strictEqual(yes.code, 0, yes.said);
+  assert.match(yes.said, /Approval 1 is signed/);
+  assert.match(yes.said, /A test\./);
+  // Its values are for the file, and for who asks for them.
+  assert.doesNotMatch(yes.said, /install\[/);
+  assert.match(readFileSync(kept, 'utf8'), /install\[.*sha256/);
+  assert.match(last() ?? '', /^Approval 1 is signed/);
+  // Reading a line clears it first: what was asked has to come after that, or nobody sees it.
+  const question = 'Sign 1 new plugin? (yes, no or details) ';
+  for (const after of yes.said.split(question).slice(1))
+    assert.ok(!/^[\r\n]*$/.test(after) && !after.startsWith(CLEARS), JSON.stringify(after));
 });
 
 test('a feed whose keys are behind a program is begun, approved and changed by its commands', async () => {

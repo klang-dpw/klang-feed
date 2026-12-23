@@ -47,10 +47,10 @@ export async function signerOf(feed: string, role: Role, said?: string): Promise
   // For a machine that publishes: its secret store hands the key over without a file.
   const given = role === 'online' && said === undefined && process.env.KLANG_FEED_ONLINE_KEY;
   if (given) return opened(given, 'KLANG_FEED_ONLINE_KEY');
-  return signerAt(said ?? (await ownKey(feed, role)), role);
+  return signerAt(said ?? (await ownKey(feed, role)), role, said ?? `the ${role} key`);
 }
 /** The key that lies there: a private one, whose passphrase is asked for, or the program that signs with it. */
-export async function signerAt(path: string, role: Role): Promise<Signer> {
+export async function signerAt(path: string, role: Role, called = path): Promise<Signer> {
   let text: string;
   try {
     text = await readFile(path, 'utf8');
@@ -70,7 +70,9 @@ export async function signerAt(path: string, role: Role): Promise<Signer> {
   if (!text.includes('ENCRYPTED')) return opened(text, path);
   // A slip of the finger costs a question more, and not all that came before it.
   for (let tries = 1; ; tries += 1) {
-    const passphrase = await ask(`Passphrase for ${path}: `, { hidden: true });
+    const passphrase = await ask(`Passphrase for ${called} (nothing shows as you type): `, {
+      hidden: true,
+    });
     try {
       return pemSigner(text, passphrase);
     } catch {
@@ -181,7 +183,7 @@ export async function ask(
     throw new Wrong(
       `Nobody is there to answer: ${question.trim()}${instead ? ` (${instead} says it beforehand.)` : ''}`,
     );
-  process.stderr.write(question);
+  if (hidden) process.stderr.write(question);
   const output = new Writable({
     write: (chunk, _, done) => {
       if (!hidden) process.stderr.write(chunk);
@@ -190,7 +192,8 @@ export async function ask(
   });
   const lines = createInterface({ input: process.stdin, output, terminal: true });
   try {
-    return await lines.question('');
+    // Whoever reads the line clears it first, so it has to know of a question that stands in it.
+    return await lines.question(hidden ? '' : question);
   } finally {
     lines.close();
     if (hidden) process.stderr.write('\n');

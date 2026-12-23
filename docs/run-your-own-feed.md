@@ -92,9 +92,14 @@ never changes: make the next revision.
 klang-feed approve
 ```
 
-This shows what is new or changed, line by line, asks the web whether every link, file and licence is right, and then
-asks you. **Read it: your signature is what every Mac trusts.** Every value of a package that was never signed before is
-shown; `!` marks what changes which code runs, or from where. On your yes it signs, with the approval key.
+This says which plugins are new or updated, and what changed in them. It asks the web whether every link, file and licence is
+right, opens the downloads, says what you accepted before, and then asks you: `yes`, `no` or `details`. On your yes it
+signs, with the approval key.
+
+**Read the details: your signature is what every Mac trusts**, and it covers every value, not only what the short form
+names. There every value of a package that was never signed before is shown; `!` marks what changes which code runs, or from
+where. `q` brings you back to the question. `--record <file>` keeps all of it, and how it ended. In a script, where nobody
+is at a terminal, the details are what it prints.
 
 It refuses while validation has doubts, and says which. Mend it; or accept a warning in `feed/decisions.json`
 ([below](#what-lies-in-the-folder)); or, where the web can't be asked, `--unchecked`.

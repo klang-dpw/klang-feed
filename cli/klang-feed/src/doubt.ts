@@ -5,15 +5,15 @@ import { unfounded } from './fit.ts';
 import type { FeedFolder } from './folder.ts';
 import { type Made, make } from './made.ts';
 import { wrongInOpen } from './open.ts';
-import { type Reports, validate } from './validate/index.ts';
-import { accepting, isWrong, keepsBack, told } from './validate/report.ts';
+import { type Reports, type Step, validate } from './validate/index.ts';
+import { accepting, isWrong, keepsBack, type Result, told } from './validate/report.ts';
 import { reason, type Web } from './validate/web.ts';
 
 export interface Doubts {
   /** Why it can't be signed. */
   readonly doubts: readonly string[];
   /** What a person took as it is, for whoever says yes to the whole. */
-  readonly accepted: readonly string[];
+  readonly accepted: readonly { readonly of: Made; readonly result: Result }[];
 }
 export async function doubtsOf(o: {
   readonly folder: FeedFolder;
@@ -32,11 +32,13 @@ export async function doubtsOf(o: {
   readonly web: Web | null;
   readonly now: Date;
   readonly token?: string | undefined;
+  /** Told how far it is. */
+  readonly step?: ((at: Step) => void) | undefined;
 }): Promise<Doubts> {
   const { folder, changed, offered, reports, web, now, token, openFiles = false } = o;
   const { first = new Set(changed), letting = [] } = o;
   const doubts: string[] = [];
-  const accepted: string[] = [];
+  const accepted: { of: Made; result: Result }[] = [];
   doubts.push(...(await wrongInOpen(folder)));
   const { open, repository } = await folder.settings();
   if (open && !repository)
@@ -50,14 +52,14 @@ export async function doubtsOf(o: {
   const { reports: all, failed } = await validate({
     ...{ folder, web, now, offered, token, only: changed, open: openFiles },
     // Nothing that was right before is taken as right now: a memory is a file, and no word of anybody's.
-    ...{ reports: web && reports, anew: true },
+    ...{ reports: web && reports, anew: true, step: o.step },
   });
   doubts.push(...failed);
   for (const made of changed) {
     const { id, revision, digest } = made;
     const report = all.find((each) => each.package === id && each.revision === revision) ?? null;
     const found = new Set(await servedWrongly(folder, made, web));
-    const taken = new Set<string>();
+    const taken = new Map<string, Result>();
     // One that is only described has nothing to open. A feed of one's own is believed where there is no Mac to open it on.
     const isTried =
       first.has(made) &&
@@ -72,7 +74,7 @@ export async function doubtsOf(o: {
         if (of === digest)
           for (const each of accepting(id, checks, decisions.accepted, now)) {
             if (isWrong(each)) found.add(told(each));
-            else if (each.accepted) taken.add(told(each));
+            else if (each.accepted) taken.set(told(each), each);
           }
       const had = last?.digest === digest ? last.levels : [];
       if (open)
@@ -81,8 +83,8 @@ export async function doubtsOf(o: {
     }
     for (const why of unfounded(made, decisions, report)) found.add(why);
     doubts.push(...[...found].map((why) => `${id} ${revision}: ${why}`));
-    for (const each of report?.checks ?? []) if (each.accepted) taken.add(told(each));
-    accepted.push(...[...taken].map((what) => `${id} ${revision}: ${what}`));
+    for (const each of report?.checks ?? []) if (each.accepted) taken.set(told(each), each);
+    accepted.push(...[...taken.values()].map((result) => ({ of: made, result })));
   }
   return { doubts, accepted };
 }

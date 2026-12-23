@@ -194,6 +194,10 @@ export interface Validated {
   /** What could not be looked at to the end, and why. */
   readonly failed: readonly string[];
 }
+/** How far it is: the web is asked about all of them at once, and files are opened one package after the other. */
+export type Step =
+  | { readonly at: 'web' }
+  | { readonly at: 'files'; readonly id: string; readonly nth: number; readonly of: number };
 export async function validate(o: {
   readonly folder: FeedFolder;
   /** What the last approval offers, by id. */
@@ -216,6 +220,7 @@ export async function validate(o: {
   /** Everything is looked at now, and nothing passes for having passed before. */
   readonly anew?: boolean;
   readonly token?: string | undefined;
+  readonly step?: ((at: Step) => void) | undefined;
 }): Promise<Validated> {
   const { folder, now, web, reports: kept } = o;
   const [{ accepted, paused }, { licences }] = [await folder.decisions(), await folder.settings()];
@@ -261,6 +266,7 @@ export async function validate(o: {
     }
   };
   if (web) {
+    o.step?.({ at: 'web' });
     const github = createGitHub(web, o.token);
     const askOf = ({ last }: Subject) => ({ web, github, now, last, licences });
     const whole = subjects.flatMap((each) => (each.made ? [{ each, made: each.made }] : []));
@@ -289,9 +295,10 @@ export async function validate(o: {
   const { open, host } = o;
   const mac = host && (await host.mac());
   if (open || host)
-    for (const each of subjects) {
+    for (const [index, each] of subjects.entries()) {
       const { made, before } = each;
       if (!made) continue;
+      o.step?.({ at: 'files', id: each.id, nth: index + 1, of: subjects.length });
       await onThisMac(folder, web, async (bringing) => {
         const of = async (one: Made) => ({ manifest: one.manifest, ...(await bringing(one)) });
         await run(each, 4, async () => {

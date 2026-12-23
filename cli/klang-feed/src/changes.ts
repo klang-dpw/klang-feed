@@ -22,20 +22,32 @@ const MARKED =
   /^(?:product\.(?:name|maker)|licence\.|links\.|install|updates|release\.askFirst|contents\.(?:plugins|data)|contents\.bundles.*(?:components|name|format)|provenance\.origin)/;
 const factsOf = ({ format: _, id: _id, revision: _revision, ...says }: KlangPackage) => facts(says);
 
+/** One value that a package says otherwise than the one before; null where one of them doesn't say it. */
+export interface Difference {
+  readonly what: string;
+  readonly was: string | null;
+  readonly is: string | null;
+  readonly marked: boolean;
+}
+export function differences(one: Made, before: Made): Difference[] {
+  const [says, said] = [factsOf(one.manifest), factsOf(before.manifest)];
+  const gone = [...said.keys()].filter((what) => !says.has(what));
+  return [...says.keys(), ...gone].flatMap((what) => {
+    const [is, was] = [says.get(what) ?? null, said.get(what) ?? null];
+    return is === was ? [] : [{ what, was, is, marked: MARKED.test(what) }];
+  });
+}
+
 /** Everything a package's manifest says, or what it says otherwise than the one before. */
 export function saysOtherwise(one: Made, before: Made | null): string[] {
-  const lines: string[] = [];
-  const says = factsOf(one.manifest);
-  const said = before && factsOf(before.manifest);
-  for (const [what, value] of says) {
-    const last = said?.get(what);
-    const mark = said && MARKED.test(what) ? '!' : ' ';
-    if (!said) lines.push(`    ${what}: ${value}`);
-    else if (last === undefined) lines.push(`  ${mark} ${what}: ${value} (new)`);
-    else if (last !== value) lines.push(`  ${mark} ${what}: ${last}`, `        now: ${value}`);
-  }
-  for (const [what, value] of said ?? [])
-    if (!says.has(what)) lines.push(`  ${MARKED.test(what) ? '!' : ' '} ${what}: ${value} (gone)`);
+  const lines = before
+    ? differences(one, before).flatMap(({ what, was, is, marked }) => {
+        const mark = marked ? '!' : ' ';
+        if (was === null) return [`  ${mark} ${what}: ${is} (new)`];
+        if (is === null) return [`  ${mark} ${what}: ${was} (gone)`];
+        return [`  ${mark} ${what}: ${was}`, `        now: ${is}`];
+      })
+    : [...factsOf(one.manifest)].map(([what, value]) => `    ${what}: ${value}`);
   for (const { sha256, bytes, from } of one.served.values())
     lines.push(
       `    served by this feed: ${sha256}, ${bytes} bytes, ${from ? `fetched from ${from}` : 'out of files/'}`,
@@ -53,6 +65,15 @@ export interface Before {
 }
 export interface Changes {
   readonly lines: readonly string[];
+  /** The same for whoever needs it short: each package that changed, beside what it is held against. */
+  readonly packages: readonly {
+    readonly one: Made;
+    /** Null: the feed has none, or the folder lost it. */
+    readonly before: Made | null;
+    readonly isNew: boolean;
+  }[];
+  /** Of the lines, those that no package's words tell: whose keys count, what leaves, what installs by itself. */
+  readonly others: readonly string[];
   /** What nobody has signed before, or offers anew: what has to be validated for this signature. */
   readonly changed: readonly Made[];
   /** Of those, what nobody has signed before: only offered again, it was tried when it was first. */
@@ -70,7 +91,13 @@ export function changesOf(
   const before = last && isBy(last.targets, o.keepers.approval) ? last : null;
   if (last && !before)
     lines.push('! the approval before is signed by a key that was replaced, so all of it is shown');
+  const others = [...lines];
+  const besides = (line: string) => {
+    lines.push(line);
+    others.push(line.trim());
+  };
   const changed: Made[] = [];
+  const packages: Changes['packages'][number][] = [];
   const letting: Made[] = [];
   const was = before?.policy.packages ?? {};
   const ofId = Map.groupBy(offer.made, ({ id }) => id);
@@ -88,6 +115,7 @@ export function changesOf(
       const anew = isOffered && old?.offered !== now.offered;
       if (!anew && !offer.unsigned.has(one)) continue;
       changed.push(one);
+      packages.push({ one, before: previous, isNew: !old });
       const place = isOffered ? '' : ', to be had beside the newest';
       lines.push(
         `${old ? 'changed' : 'new'}: ${id}, revision ${old && isOffered ? `${old.offered} → ` : ''}${one.revision}${place}`,
@@ -97,15 +125,16 @@ export function changesOf(
       lines.push(...saysOtherwise(one, previous));
       previous = one;
     }
+    const good = [old?.earlier ?? [], now.earlier].map((all) => list(all.map(String)));
+    if (good[0] !== good[1]) lines.push(`  ${id}, still good: ${good.join(' → ')}`);
     for (const [what, a, b] of [
-      ['still good', list((old?.earlier ?? []).map(String)), list(now.earlier.map(String))],
       ['floor', String(old?.floor ?? 1), String(now.floor)],
       ['installs by itself', byItself(old?.byItself), byItself(now.byItself)],
     ] as const)
-      if (a !== b) lines.push(`  ${id}, ${what}: ${a} → ${b}`);
+      if (a !== b) besides(`  ${id}, ${what}: ${a} → ${b}`);
   }
   for (const id of Object.keys(was))
-    if (!offer.policy.packages[id]) lines.push(`leaves the feed: ${id}`);
+    if (!offer.policy.packages[id]) besides(`leaves the feed: ${id}`);
   const stays = new Set(filesOf(offer.made).map(({ path }) => path));
   for (const { path } of before?.files ?? [])
     if (!stays.has(path)) lines.push(`no more in the feed: ${path}`);
@@ -115,11 +144,10 @@ export function changesOf(
   const gone = new Set(before?.policy.withdrawn.map(all));
   for (const each of offer.policy.withdrawn)
     if (!gone.has(all(each)))
-      lines.push(`withdrawn for ever: ${each.id ?? ''} ${each.sha256}: ${each.say}`);
-  for (const digest of o.notWithdrawn)
-    lines.push(`! not withdrawn any more, by your word: ${digest}`);
+      besides(`withdrawn for ever: ${each.id ?? ''} ${each.sha256}: ${each.say}`);
+  for (const digest of o.notWithdrawn) besides(`! not withdrawn any more, by your word: ${digest}`);
   const first = new Set(changed.filter((one) => offer.unsigned.has(one)));
-  return { lines, changed, first, letting };
+  return { lines, packages, others, changed, first, letting };
 }
 const byItself = (all: Policy['packages'][string]['byItself'] = []) =>
   list(
