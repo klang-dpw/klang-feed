@@ -5,7 +5,7 @@ import { bundlePlace, type KlangPackage, onDisk, type Placing } from '@klang-fee
 import { codeBeside } from './beside.ts';
 import { bundleDigest, entriesByName, fileDigest } from './bundle.ts';
 import { refuseUnclear } from './measure.ts';
-import { foldersEnding } from './open.ts';
+import { foldersEnding, macsOf } from './open.ts';
 import { ContentsProblem } from './problem.ts';
 import type { Item } from './receipt.ts';
 
@@ -25,7 +25,10 @@ export async function takeContents(
   const ready: Ready[] = [];
   for (const bundle of bundles) {
     const copies = await Promise.all(
-      (await find(bundle.name)).map(async (from) => ({ from, sha256: await bundleDigest(from) })),
+      (await macsOf(await find(bundle.name))).map(async (from) => ({
+        from,
+        sha256: await bundleDigest(from),
+      })),
     );
     const { from, sha256 } = theOne(copies, ({ sha256: digest }) => digest, bundle.name);
     await refuseOutsideLinks(from);

@@ -82,7 +82,8 @@ files like this:
   32 GiB, 500,000 entries and 64 archives; beyond any of them the way fails.
 - **A bundle is found by its name**: a folder of that name, character for character in NFC,
   anywhere in the opened files with no folder above it whose name ends, in any capitals, in `.component`, `.vst3`, `.clap`, `.app`,
-  `.framework`, `.bundle` or `.plugin`. Found more than once, all copies must have the same bundle digest, else the way fails.
+  `.framework`, `.bundle` or `.plugin`. Found more than once, those whose `Contents` holds no `MacOS`, as the disk folds names, are for
+  another system and left aside, unless none has it. All that remain must have the same bundle digest, else the way fails.
 - **A link inside a bundle must be relative and stay inside the bundle at every step**, followed from the bundle's own top
   and never through what lies around it: one that leads out of it, also on the way, or nowhere, fails the way.
 - **A bundle must be to macOS what it is to its readers.** One whose `Contents` holds another name than `Info.plist` that

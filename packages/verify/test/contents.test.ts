@@ -127,6 +127,24 @@ describe('a plugin’s files', () => {
     assert.strictEqual(await kind(take(twice('other'))), 'differs');
   });
 
+  test('of one download for all systems, the Mac’s copy is the plugin', async () => {
+    const others = {
+      [`Windows/${NAME}/Contents/x86_64-win/gate.vst3`]: 'much more code than the other one has',
+      [`Linux/${NAME}/Contents/x86_64-linux/gate.so`]: 'code',
+    };
+    const want = await bundleDigest(join(plant(fresh(), GATE), NAME));
+    const found = await take(zipOf(plant(fresh(), { ...GATE, ...others })));
+    assert.deepStrictEqual(
+      found.map(({ place, sha256 }) => [place, sha256]),
+      [[PLACE, want]],
+    );
+    // Two for a Mac that differ are refused as ever, however the folder is spelled; and so are two that are for none.
+    const second = { [`Other/${NAME}/Contents/macos/gate`]: 'other' };
+    const both = zipOf(plant(fresh(), { ...GATE, ...others, ...second }));
+    assert.strictEqual(await kind(take(both)), 'differs');
+    assert.strictEqual(await kind(take(zipOf(plant(fresh(), others)))), 'differs');
+  });
+
   test('a bundle in another bundle is that one’s, not the plugin', async () => {
     const inside = { [`Installer.APP/Contents/${NAME}/Contents/MacOS/gate`]: 'code' };
     assert.strictEqual(await kind(take(zipOf(plant(fresh(), inside)))), 'missing');

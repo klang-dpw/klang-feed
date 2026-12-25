@@ -29,6 +29,7 @@ import {
   fileDigest,
   foldersOfBundles,
   type Measured,
+  macsOf,
   measure,
   openFiles,
   run,
@@ -308,8 +309,13 @@ async function measureFiles({ files }: NewOptions, work: string) {
       const opened = await openFiles([{ path, archive }], join(work, `file-${index}`), {
         licence: true,
       });
+      const copies = Object.values(
+        Object.groupBy((await Promise.all(opened.map(foldersOfBundles))).flat(), (at) =>
+          basename(at).normalize('NFC'),
+        ),
+      );
       const bundles = await Promise.all(
-        (await Promise.all(opened.map(foldersOfBundles))).flat().map(async (at) => ({
+        (await Promise.all(copies.map((each = []) => macsOf(each)))).flat().map(async (at) => ({
           ...(await measure(at)),
           ...{ at, digest: await bundleDigest(at) },
         })),

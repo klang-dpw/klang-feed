@@ -19,8 +19,15 @@ test('a plugin’s file becomes a draft, and what a person writes into it a pack
   await studio.begin();
   const { folder, top } = studio;
   const zip = join(top, 'fixture.zip');
-  const bundle = join(root, 'build/Fixture.clap');
-  execFileSync('/usr/bin/ditto', ['-c', '-k', '--keepParent', bundle, zip]);
+  // One download for all systems, whose copy for Windows is by far the largest.
+  const all = join(top, 'all');
+  execFileSync('/usr/bin/ditto', [join(root, 'build/Fixture.clap'), join(all, 'Mac/Fixture.clap')]);
+  mkdirSync(join(all, 'Windows/Fixture.clap/Contents/x86_64-win'), { recursive: true });
+  writeFileSync(
+    join(all, 'Windows/Fixture.clap/Contents/x86_64-win/Fixture.clap'),
+    Buffer.alloc(9_000_000),
+  );
+  execFileSync('/usr/bin/ditto', ['-c', '-k', all, zip]);
   const picture = join(top, 'window.webp');
   writeFileSync(picture, PICTURE);
   const now = new Date(START);
@@ -41,6 +48,7 @@ test('a plugin’s file becomes a draft, and what a person writes into it a pack
   assert.deepStrictEqual(way.permission?.basis, 'own');
   const [clap] = one.manifest.contents.bundles;
   assert.strictEqual(clap?.name, 'Fixture.clap');
+  assert.ok(clap.bytes < 9_000_000);
   assert.deepStrictEqual(clap.components[0], {
     ...{ nativeId: 'org.example.right', name: 'Example right', plugin: 'Example right' },
   });

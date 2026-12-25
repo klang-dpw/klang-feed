@@ -12,7 +12,15 @@ export {
 } from './check.ts';
 export { type Ready, takeContents } from './contents.ts';
 export { audioUnitsOf, formatOf, type Measured, measure } from './measure.ts';
-export { closeImages, foldersOfBundles, loosen, MOST, type Opening, openFiles } from './open.ts';
+export {
+  closeImages,
+  foldersOfBundles,
+  loosen,
+  MOST,
+  macsOf,
+  type Opening,
+  openFiles,
+} from './open.ts';
 export { ContentsProblem } from './problem.ts';
 export { type Slice, slicesOf } from './program.ts';
 export { type Item, type Receipt, readReceipt, receiptSchema } from './receipt.ts';

@@ -5,7 +5,7 @@
 import { chmod, lstat, mkdir, readdir, realpath, rmdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { PackageFile } from '@klang-feed/package';
+import { onDisk, type PackageFile } from '@klang-feed/package';
 import { MOST_BYTES } from './bundle.ts';
 import { ContentsProblem } from './problem.ts';
 import { must, run } from './run.ts';
@@ -186,6 +186,18 @@ async function archivesIn(folder: string): Promise<{ path: string; kind: Archive
     if (kind) found.push({ path, kind: kind as Archive });
   }
   return found;
+}
+/**
+ * Of copies of one bundle, those for a Mac: a maker's one download for all systems holds one for each, under one name, and
+ * only a Mac's has a `Contents/MacOS`. All of them where none has.
+ */
+export async function macsOf(copies: readonly string[]): Promise<readonly string[]> {
+  if (copies.length < 2) return copies;
+  const inside = await Promise.all(
+    copies.map((at) => readdir(join(at, 'Contents')).catch(() => [])),
+  );
+  const macs = copies.filter((_, index) => inside[index]?.some((name) => onDisk(name) === 'macos'));
+  return macs.length ? macs : copies;
 }
 /** Every plug-in's bundle below `root`, never looking inside one. */
 export async function foldersOfBundles(root: string): Promise<string[]> {
