@@ -197,7 +197,7 @@ export function pluginPage(shown: Shown): string {
       'Looked at for what it does',
       looks
         .map(({ by, version }) => `${by ? LOOKER[by] : 'Somebody'}, version ${text(version)}`)
-        .join('; ') || 'Nobody has yet',
+        .join('; '),
     ],
     ['Who wrote this page', ORIGIN[provenance.origin]],
     ['Size on disk', bundles.length > 0 && size(bundles.reduce((sum, one) => sum + one.bytes, 0))],

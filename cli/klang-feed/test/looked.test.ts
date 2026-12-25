@@ -44,7 +44,7 @@ test('check refuses a plugin that sends usage by default and says so on its page
   assert.match(lines, /looked\[reviewer\]\.found\[sends\.usage\]\.details\.off: "in-settings"/);
 });
 
-test('a plugin’s page says what is told first, once, and whether anybody looked', () => {
+test('a plugin’s page says what is told first, once, and who looked', () => {
   const page = (over: Partial<KlangPackage>) =>
     pluginPage({
       manifest: { ...ONE, ...over },
@@ -55,6 +55,7 @@ test('a plugin’s page says what is told first, once, and whether anybody looke
   assert.ok(sends.includes(`## Before it is installed\n\n- ${SAYS}\n`), sends);
   assert.ok(sends.includes('## Good to know\n\n- Best heard loud.\n'), sends);
   assert.match(sends, /Looked at for what it does \| A reviewer, version 1\.1\.0/);
-  assert.match(page({}), /Looked at for what it does \| Nobody has yet/);
+  // Nobody looked: that is no mark against it, and isn't said.
+  assert.doesNotMatch(page({}), /Looked at/);
   assert.match(page({}), /Oldest macOS \| 11\.0/);
 });
