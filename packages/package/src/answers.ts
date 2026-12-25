@@ -190,7 +190,7 @@ function derived(
   const formats = [...new Set(bundles.map(({ format }) => format))];
   if (formats.length)
     found.push({ kind: 'comes-as.formats', details: { formats: formats.join(', ') } });
-  if (its.length) found.push(signed(its, here), space(its));
+  if (its.length) found.push(signed(its, here), space(its, contents.data));
   return found;
 }
 
@@ -218,12 +218,15 @@ function signed(its: readonly (Placing & { processor: Architecture })[], here: H
 }
 
 /** What such a Mac downloads and has afterwards; of several kinds of Mac, the most. */
-function space(its: readonly Placing[]): Found {
-  const most = (sizes: (of: Placing) => readonly { readonly bytes: number }[]) =>
-    Math.max(...its.map((each) => sizes(each).reduce((sum, { bytes }) => sum + bytes, 0)));
+function space(its: readonly Placing[], data: KlangPackage['contents']['data']): Found {
+  const total = (all: readonly { readonly bytes?: number | undefined }[]) =>
+    all.reduce((sum, { bytes = 0 }) => sum + bytes, 0);
   return {
     kind: 'takes.space',
-    details: { download: most(({ files }) => files), installed: most((each) => each.bundles) },
+    details: {
+      download: Math.max(...its.map(({ files }) => total(files))),
+      installed: Math.max(...its.map(({ bundles }) => total(bundles))) + total(data),
+    },
   };
 }
 

@@ -202,6 +202,19 @@ vector('no-way', 'A package that only describes', describing(), [
     ...[MACOS, FORMATS],
   ]);
 }
+{
+  const to = ['Example Gate/Factory', 'Example Gate/Impulses'].map((it) => `Audio/Presets/${it}`);
+  const m = installing(readyMade({ data: to.map((each) => ({ from: 'Files', to: each })) }));
+  m.contents.data = [
+    { to: to[0], purpose: 'Factory presets', bytes: 3_000_000 },
+    { to: to[1], purpose: 'Impulse responses' },
+  ];
+  const says = 'A download of 1 KB, and 3 MB once it is installed.';
+  vector('folders', 'Folders of its own, of which one says how large it is', m, [
+    ...[PROCESSOR, MACOS, SIGNING, FORMATS],
+    page('takes.space', says),
+  ]);
+}
 const adHoc = () =>
   installing(
     readyMade({

@@ -109,8 +109,9 @@ function shows(m, newer, mac, here) {
         return was >= 0 && was <= LEVELS.indexOf(s.level);
       });
     out.push(['signed.how', { level }, { known }]);
+    const beside = m.contents.data.reduce((n, x) => n + (x.bytes ?? 0), 0);
     const most = (of) => Math.max(...its.map((p) => p[of].reduce((n, x) => n + x.bytes, 0)));
-    out.push(['takes.space', { download: most('files'), installed: most('bundles') }, {}]);
+    out.push(['takes.space', { download: most('files'), installed: most('bundles') + beside }, {}]);
   }
   return out;
 }

@@ -672,6 +672,11 @@
                 "type": "string",
                 "maxLength": 320,
                 "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4000000000
               }
             },
             "required": [

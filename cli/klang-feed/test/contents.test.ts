@@ -130,6 +130,29 @@ test('whatever it says otherwise is told, each by itself', async () => {
   }
 });
 
+test('a folder of its own is as large as it says, if it does', async () => {
+  const with9 = join(top, 'with-presets');
+  cpSync(files, with9, { recursive: true });
+  mkdirSync(join(with9, 'Presets/Warm'), { recursive: true });
+  writeFileSync(join(with9, 'Presets/One'), 'four');
+  writeFileSync(join(with9, 'Presets/Warm/Two'), 'fives');
+  const presets = zipOf(with9, 'presets');
+  const to = 'Audio/Presets/Example Gate';
+  const says = (bytes?: number) =>
+    found(
+      naming(presets, (of) => {
+        const size = bytes === undefined ? {} : { bytes };
+        Object.assign(of.contents, { data: [{ to, purpose: 'Presets', ...size }] });
+        Object.assign(wayOf(of), { data: [{ from: 'Presets', to }] });
+      }),
+      presets,
+    );
+  assert.deepStrictEqual([await says(), await says(9)], [[], []]);
+  const [wrong, ...more] = await says(7);
+  assert.deepStrictEqual(more, []);
+  assert.match(wrong ?? '', /^bundle\.measured .*Example Gate, size: 9 \(7\)/);
+});
+
 test('code for one kind of Mac is not said to be for both, and a plug-in nobody spoke of is told', async () => {
   const other = join(top, 'other');
   cpSync(files, other, { recursive: true });

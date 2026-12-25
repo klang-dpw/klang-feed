@@ -284,7 +284,15 @@ function createSchema(writing: boolean) {
     contents: z.object({
       plugins: list(z.object({ name, kind: z.nullable(z.enum(KINDS)) }), 32, 1),
       bundles: list(bundle, 32),
-      data: list(z.object({ to: place, purpose: line }), 16),
+      data: list(
+        z.object({
+          to: place,
+          purpose: line,
+          /** On disk, all its files together. */
+          bytes: z.optional(bytes(4_000_000_000)),
+        }),
+        16,
+      ),
     }),
     install: list(z.discriminatedUnion('how', [readyMade, source]), 8),
     looked: z.optional(list(look, 4)),

@@ -2,7 +2,7 @@
  * Level 4: what is in a maker's files, held against what the package says of it. They are opened with the platform's own
  * tools, on a Mac, and nothing in them is ever run.
  */
-import { readdir } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { type Architecture, byVersion, type KlangPackage, type Placing } from '@klang-feed/package';
 import {
@@ -37,6 +37,8 @@ export async function contents({
 }: { readonly manifest: KlangPackage } & Bringing): Promise<Look[]> {
   const looks: Look[] = [];
   const measured = new Map<string, Measured[]>();
+  /** Of each data folder that says its size, what each file has for it. */
+  const folderSizes = new Map<string, number[]>();
   const more = new Set<string>();
   await eachOpened(
     manifest,
@@ -52,6 +54,9 @@ export async function contents({
         looks.push(...codeFor(is, architectures));
       }
       looks.push(...(await signatures(placing, ready, architectures)));
+      for (const { to, bytes } of manifest.contents.data)
+        if (bytes !== undefined)
+          folderSizes.set(to, [...(folderSizes.get(to) ?? []), await sizeBelow(ready, to)]);
       const all = (await Promise.all(folders.map(foldersOfBundles))).flat();
       for (const each of all) more.add(basename(each).normalize('NFC'));
     },
@@ -75,6 +80,11 @@ export async function contents({
       ...manifest.contents.bundles.flatMap((said) =>
         asMeasured(said, measured.get(said.name) ?? [], isRefused),
       ),
+      // Where a file could not be opened, that is told already.
+      ...manifest.contents.data.flatMap(({ to, bytes }) => {
+        const sizes = folderSizes.get(to);
+        return sizes ? [compared('bundle.measured', `${to}, size`, bytes, Math.max(...sizes))] : [];
+      }),
     ]),
     ...unnamed(manifest, more),
   ];
@@ -158,6 +168,12 @@ function asMeasured(
 const FIRST = '11.0';
 const isFirstOfItsKind = ({ architectures, minimumMacos }: Measured) =>
   architectures.every((each) => each === 'arm64') && byVersion(minimumMacos ?? FIRST, FIRST) <= 0;
+/** What of a data folder is placed, in bytes. */
+async function sizeBelow(ready: readonly Ready[], to: string): Promise<number> {
+  const its = ready.filter(({ root, place }) => root === 'library' && place.startsWith(`${to}/`));
+  const sizes = await Promise.all(its.map(async ({ from }) => (await stat(from)).size));
+  return sizes.reduce((sum, size) => sum + size, 0);
+}
 /** A folder of presets, say, has a file in it at least: a link is never placed. */
 async function dataIn(from: string): Promise<Look> {
   const all = await readdir(from, { recursive: true, withFileTypes: true }).catch(() => null);

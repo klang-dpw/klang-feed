@@ -261,7 +261,7 @@ the maker has beside these, to show.
 | --- | --- | --- |
 | `plugins` | list of `{ name: plain(180), kind }`, at least 1, at most 32 | The plugins of the package; `kind` is `effect`, `instrument` or `midi` (a reader may hold `null`: a kind it doesn't know) |
 | `bundles` | list, at most 32 | The plugin bundles placed |
-| `data` | list of `{ to: own folder, purpose: plain(320) }`, at most 16 | The plugin's own folders, below the person's `Library` |
+| `data` | list of `{ to: own folder, purpose: plain(320), bytes: optional integer, at least 1 (a writer: at most 4,000,000,000) }`, at most 16 | The plugin's own folders, below the person's `Library`; `bytes`: the lengths of all that is placed in one, together |
 
 A bundle:
 
@@ -375,7 +375,7 @@ A trait:
 
 | Field | Type | Says |
 | --- | --- | --- |
-| `kind` | at most 80 characters: two parts joined by a dot, each a letter `a-z` followed by any of `a-z 0-9 -` | What it is. The first part is its group: `sends`, `looks-for`, `reads`, `needs` |
+| `kind` | at most 80 characters: two parts joined by a dot, each a letter `a-z` followed by any of `a-z 0-9 -` | What it is. The first part is its group, as `sends` |
 | `tell` | `page` or `before-installing` | How early a person is told: on the plugin's page, or besides before it is installed, which takes their yes |
 | `what` | plain(320) | The trait in plain words, for a reader that doesn't know the kind or a word of its details |
 | `details` | an object of any members | What more is known of it, each as the vocabulary has it |
@@ -557,7 +557,7 @@ bundles* are those it gives. Asked for no Mac, both processors' count together, 
 | `asks.first` | A version is there, and `release.askFirst` isn't null | `why`: that | |
 | `comes-as.formats` | There are bundles, as for `needs.macos` | `formats`: each once, joined by a comma and a space | |
 | `signed.how` | This Mac has a way | `level`: the least of its signing entries for this processor, in the order `none`, `ad-hoc`, `developer-id`, `notarized`; `bundles`: those that make it not known (§8.3) | |
-| `takes.space` | This Mac has a way | `download`: its files for this processor; `installed`: its bundles; both in bytes | |
+| `takes.space` | This Mac has a way | `download`: its files for this processor; `installed`: its bundles, and the package's `data` that says its `bytes`; both in bytes | |
 
 ### 8.3 · Told already
 
@@ -573,5 +573,5 @@ it may come over, as if the person had been told all of that one's.
 
 ## History
 
-- 2026-12-25: `looked` (§3.11), and §8. An older reader ignores the field.
+- 2026-12-25: `looked` (§3.11), `bytes` of a data folder (§3.6), and §8. An older reader ignores the fields.
 - 2026-12-21: first draft.
