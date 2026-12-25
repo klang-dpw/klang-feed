@@ -96,6 +96,11 @@
       "tell": "before-installing",
       "unless": { "when": ["if-allowed", "when-asked"] }
     },
+    "brings.installer": {
+      "says": "Downloads an installer{when}.{off}",
+      "tell": "before-installing",
+      "unless": { "when": ["if-allowed", "when-asked"] }
+    },
     "needs.content": {
       "says": "Needs a separate sound library{bytes}{comes}.",
       "tell": "page"

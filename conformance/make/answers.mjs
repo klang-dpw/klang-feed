@@ -67,6 +67,12 @@ kind(
   'Sends reports to Example Audio when it crashes, if you allow it.',
 );
 kind(
+  'brings.installer',
+  { when: 'when-asked' },
+  'page',
+  'Downloads an installer, when you ask it to.',
+);
+kind(
   'needs.content',
   { bytes: 2_400_000_000, comes: 'by-itself' },
   FIRST,
