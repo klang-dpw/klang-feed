@@ -97,12 +97,25 @@ vector('nothing-found', 'Somebody looked, and found nothing', having(), among())
   });
   vector(
     'two-looks',
-    'Two looks: a kind is there once, in the words of the first, and as early as either says',
+    'Two looks: a kind is there once, as the look has it that tells it first',
     m,
     among(
-      first('looks-for.updates', 'Looks for a new version of itself, once a day.'),
+      first('looks-for.updates', 'Looks for a new version of itself.'),
       page('reads.identity', 'Reads numbers that tell your Mac from others.'),
     ),
+  );
+}
+{
+  const m = having(trait('sends.usage', { when: 'by-default' }, FIRST));
+  m.looked.unshift({
+    ...{ by: 'maker', version: '1.1.0' },
+    found: [trait('sends.usage', { when: 'if-allowed' })],
+  });
+  vector(
+    'milder-maker',
+    'Its maker says it asks, and a reviewer that it doesn’t: the person reads what the reviewer found',
+    m,
+    among(first('sends.usage', 'Sends usage reports to its maker.')),
   );
 }
 

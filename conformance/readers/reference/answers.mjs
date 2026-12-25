@@ -122,20 +122,24 @@ export async function answer({ manifest: given, mac, here }) {
   const found = shows(m, raw.install.length > 0 && !m.install.length, mac, here);
   const had = new Map();
   for (const look of looked) {
-    const mine = look.found.filter((t) => !had.has(t.kind));
     for (const t of look.found) {
-      const early = t.tell !== 'page' || had.get(t.kind);
-      had.set(t.kind, early);
+      const early = isEarly(t.kind, t.tell, t.details);
+      const was = had.get(t.kind);
+      if (!was || (early && !was.early)) had.set(t.kind, { early, t });
     }
-    found.push(...mine.map((t) => [t.kind, t.details, { what: t.what, trait: true }]));
   }
+  for (const [kind, { t }] of had) found.push([kind, t.details, { what: t.what, trait: true }]);
   const place = (kind) => {
     const i = Object.keys(KINDS).indexOf(kind);
     return i < 0 ? Number.MAX_SAFE_INTEGER : i;
   };
   const rank = { cannot: 0, 'before-installing': 1, page: 2 };
   const answers = found.map(([kind, details, o]) => {
-    const early = isEarly(kind, o.trait && had.get(kind) ? 'before-installing' : 'page', details);
+    const early = isEarly(
+      kind,
+      o.trait && had.get(kind).early ? 'before-installing' : 'page',
+      details,
+    );
     const tell = o.cannot ? 'cannot' : early ? 'before-installing' : 'page';
     const told = here?.told.includes(`${kind} ${canonical(details)}`) && !KINDS[kind]?.again;
     const known = tell === 'before-installing' && !!(o.known ?? told);

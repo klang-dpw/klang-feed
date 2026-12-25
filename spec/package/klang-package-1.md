@@ -537,8 +537,10 @@ Each has a `kind`, a sentence, and one of three ways to `tell` it:
 
 They come in that order; within it in the vocabulary's, and kinds it lacks last, as the package has them.
 
-**The traits of the looks** are each an answer. A kind that several looks found is there as the first of them has it. It
-is told before installing where any of those looks, or the vocabulary's least for it, says so. **A reader may tell a trait
+**The traits of the looks** are each an answer. Each is told before installing where its look, or the
+vocabulary's least for it, says so. A kind that several looks found is there once: as the first of those that are told
+before installing has it, or else as the first has it. So where its maker and a reviewer don't agree, the person never
+reads the milder of the two. **A reader may tell a trait
 earlier than its package does, and never later.**
 
 ### 8.2 · What the package shows by itself

@@ -108,18 +108,32 @@ test('text in a detail is shown only where it is plain', () => {
     assert.strictEqual(to(odd), USAGE.what);
 });
 
-test('of two looks the first one words a trait, and either makes it early', () => {
-  const { asks, looks } = asked({
-    ...having([{ ...UPDATES }]),
-    looked: [
-      { by: 'reviewer', version: '1.2.0', found: [UPDATES] },
-      { by: 'maker', version: '1.1.0', found: [{ ...UPDATES, tell: 'before-installing' }] },
-    ],
+test('of two looks the one that tells a trait first words it, whoever wrote theirs first', () => {
+  const uses = (when: string, tell: 'page' | 'before-installing') => ({
+    ...{ kind: 'sends.usage', tell, what: 'Sends usage reports.' },
+    details: { when },
   });
-  assert.deepStrictEqual(
-    [kinds(asks), asks[0]?.look?.by, looks.length],
-    [['looks-for.updates'], 'reviewer', 2],
-  );
+  const maker = { by: 'maker', version: '1.1.0', found: [uses('if-allowed', 'page'), UPDATES] };
+  const reviewer = {
+    ...{ by: 'reviewer', version: '1.2.0' },
+    found: [uses('by-default', 'before-installing'), UPDATES],
+  };
+  for (const looked of [
+    [maker, reviewer],
+    [reviewer, maker],
+  ]) {
+    const { answers, asks } = asked({ ...having([]), looked } as KlangPackage);
+    assert.deepStrictEqual(
+      asks.map(({ says, look }) => [says, look?.by]),
+      [['Sends usage reports to its maker.', 'reviewer']],
+    );
+    // Both tell this one alike: it is there once, as the first has it.
+    const updates = answers.filter(({ kind }) => kind === 'looks-for.updates');
+    assert.deepStrictEqual(
+      updates.map(({ look }) => look?.by),
+      [looked[0]?.by],
+    );
+  }
 });
 
 describe('what the package shows by itself', () => {

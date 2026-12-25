@@ -1,5 +1,5 @@
 {
-  "says": "Two looks: a kind is there once, in the words of the first, and as early as either says",
+  "says": "Two looks: a kind is there once, as the look has it that tells it first",
   "manifest": {
     "format": "klang-package/1",
     "id": "example-audio/example-gate",
@@ -152,7 +152,7 @@
       {
         "kind": "looks-for.updates",
         "tell": "before-installing",
-        "says": "Looks for a new version of itself, once a day.",
+        "says": "Looks for a new version of itself.",
         "known": false
       },
       {

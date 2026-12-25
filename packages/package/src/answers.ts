@@ -100,7 +100,7 @@ export function answersOf(
 ): Answers {
   const order = Object.keys(vocabulary.kinds);
   const placeOf = ({ kind }: Answer) => (order.indexOf(kind) + 1 || order.length + 1) - 1;
-  const answers = [...derived(of, mac, here), ...looked(of.manifest)]
+  const answers = [...derived(of, mac, here), ...looked(of.manifest, vocabulary)]
     .map((found): Answer => {
       const { kind, details, look = null } = found;
       const says = worded(vocabulary, kind, details) ?? found.what ?? kind;
@@ -120,24 +120,22 @@ export function answersOf(
   };
 }
 
-/** What was found, each kind once: in the words of the first look that has it, and as early as any of them says. */
-function looked({ looked: looks = [] }: KlangPackage): Found[] {
-  return looks.flatMap(({ by, version, found }, index) =>
-    found
-      .filter(
-        ({ kind }) =>
-          !looks.slice(0, index).some((one) => one.found.some((it) => it.kind === kind)),
-      )
-      .map((trait) => ({
-        ...trait,
-        tell: looks
-          .slice(index + 1)
-          .flatMap((one) => one.found)
-          .filter(({ kind }) => kind === trait.kind)
-          .reduce((tell, other) => earlier(tell, other.tell), trait.tell),
-        look: { by, version },
-      })),
+/**
+ * What was found, each kind once: as the first of the looks that tell it earliest has it. Where its maker and a reviewer
+ * don't agree, the person reads what they are asked about, and never the milder of the two.
+ */
+function looked({ looked: looks = [] }: KlangPackage, vocabulary: Vocabulary): Found[] {
+  const all = looks.flatMap(({ by, version, found }) =>
+    found.map((trait) => ({
+      ...trait,
+      tell: earlier(trait.tell, leastOf(vocabulary, trait.kind, trait.details)),
+      look: { by, version },
+    })),
   );
+  return [...new Set(all.map(({ kind }) => kind))].flatMap((kind) => {
+    const its = all.filter((each) => each.kind === kind);
+    return its.find(({ tell }) => tell !== 'page') ?? its.slice(0, 1);
+  });
 }
 
 /** What the rest of the package shows. */
