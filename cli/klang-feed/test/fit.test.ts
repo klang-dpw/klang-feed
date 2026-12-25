@@ -8,7 +8,7 @@ import { ONE } from '../../../packages/package/test/examples.ts';
 import { add } from '../src/add.ts';
 import { prepare } from '../src/approve.ts';
 import { doubtsOf } from '../src/doubt.ts';
-import { fitnessOf, letItself } from '../src/fit.ts';
+import { fitnessOf as fitOver, letItself } from '../src/fit.ts';
 import { TestHost } from '../src/host.ts';
 import { type Made, make } from '../src/made.ts';
 import { Reports, validate } from '../src/validate/index.ts';
@@ -32,6 +32,9 @@ const signed = (change: (of: KlangPackage) => void = () => {}): Made => {
   change(manifest);
   return { manifest, digest: DIGEST, id: manifest.id, revision: 2 } as Made;
 };
+/** Over a revision that says the same. */
+const fitnessOf = (made: Made, of: Report | null, was: KlangPackage | null = signed().manifest) =>
+  fitOver(made, of, was);
 const plugins = [...namesIn(signed().manifest).values()];
 const bundles = signed().manifest.contents.bundles.map(({ name }) => name);
 const result = (check: string, about: string | null, outcome: Result['outcome'] = 'passes') =>
@@ -116,12 +119,12 @@ test('whatever isn’t the same, wasn’t run, or was taken as it is, makes it w
   none(signed(), { ...report(), levels: [5] }, /looked into its files/);
   none(
     signed((of) => Object.assign(of.release as object, { askFirst: 'Settings don’t open.' })),
-    ...([report(), /asks first/] as const),
+    ...([report(), /told first: Settings don’t open/] as const),
   );
   none(
     signed((of) => Object.assign(of.licence, { mustAccept: true })),
     report(),
-    /a yes/,
+    /told first: Its maker asks you to accept their licence/,
   );
   none(
     signed((of) => {
@@ -130,6 +133,21 @@ test('whatever isn’t the same, wasn’t run, or was taken as it is, makes it w
     }),
     ...([report(), /no Apple team/] as const),
   );
+});
+
+test('a release that has something to tell first waits for a person, but not over one that told them', () => {
+  const what = 'Sends usage reports to its maker.';
+  const sends = signed((of) => {
+    of.product.notes.push(what);
+    const details = { when: 'by-default' };
+    const found = [{ kind: 'sends.usage', tell: 'before-installing' as const, what, details }];
+    of.looked = [{ by: 'reviewer', version: '1.2.0', found }];
+  });
+  const news = fitnessOf(sends, report());
+  assert.deepStrictEqual([news.from, news.why], [null, [`the person is told first: ${what}`]]);
+  assert.deepStrictEqual(fitnessOf(sends, report(), sends.manifest).for, ['arm64', 'x86_64']);
+  // The folder lost that one: nobody can say what was told of it.
+  assert.strictEqual(fitnessOf(sends, report(), null).from, null);
 });
 
 const addFixture = async (studio: Studio, revision: number, bundle: string, ids: string[]) => {

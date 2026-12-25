@@ -152,6 +152,12 @@ A made-up example:
       "signing": [{ "bundle": "Example Gate.vst3", "for": ["arm64", "x86_64"], "level": "notarized", "sealed": true, "team": "ABCDE12345" }],
       "permission": { "basis": "licence", "reference": null, "source": null } }
   ],
+  "looked": [
+    { "by": "reviewer", "version": "1.2.0", "found": [
+      { "kind": "looks-for.updates", "tell": "page", "what": "Looks for a new version of itself once a day.",
+        "details": { "often": "daily" } }
+    ] }
+  ],
   "updates": { "repository": "https://github.com/example/gate", "tagPrefix": "v", "rolling": false },
   "provenance": { "origin": "human", "madeWith": { "name": "example-packer", "version": "1" }, "sources": [] }
 }
@@ -180,6 +186,7 @@ given as *at most n*; where *at least 1* isn't said, a list may be empty.
 | `release` | §3.5 \| null | Which release of the plugin; null for a package that only describes |
 | `contents` | §3.6 | What ends up on the Mac, however it is installed |
 | `install` | list of §3.7 or §3.8, at most 8 | The ways to install, the preferred first; empty for a package that only describes |
+| `looked` | optional list of §3.11, at most 4 | What somebody found that the plugin does or needs, for a person to know. Without it, nobody looked |
 | `updates` | `{ repository: address, tagPrefix: plain(180) \| null, rolling: boolean }` \| null | Where newer releases appear; `rolling`: the maker remakes one release in place |
 | `provenance` | `{ origin, madeWith: { name: plain(180), version: plain(180) }, sources: list of { title: plain(320), url: address }, at most 32 }` | Who wrote the words: `origin` is `human`, `ai-assisted` or `unknown` |
 
@@ -187,7 +194,8 @@ given as *at most n*; where *at least 1* isn't said, a list may be empty.
 
 `name`, `maker`: plain(180), at least one character. `tagline`: plain(140). `summary`: plain(600). `description`:
 prose(8000). `features`: list of plain(320), at most 16. `categories`: list of plain(100), at most 16. `notes`: what a
-person should know before installing, list of plain(320), at most 8.
+person should know before installing, list of plain(320), at most 8. Whoever shows a trait (§3.11) leaves out the note
+that is its `what`.
 
 ### 3.3 · `licence`
 
@@ -352,6 +360,44 @@ A reader refuses a manifest (`manifest`) where any of these fails:
 or as `ß` and `SS` do. Two names are one where these are equal: the name in NFD, in lowercase, then in uppercase, in
 NFD, in lowercase, in NFC, by Unicode's default mappings for whole strings and no language's own.
 
+### 3.11 · A look, and the traits it found
+
+A **look** is that somebody looked for what the plugin does or needs that a person may want to know, and what they
+found. A look that found nothing has an empty `found`, which says something else than no look at all.
+
+| Field | Type | Says |
+| --- | --- | --- |
+| `by` | `maker`, `reviewer` or `measured` (a reader may hold `null`: a word it doesn't know) | Who looked: its maker, whoever reviewed it, or a machine that tried it. Each once |
+| `version` | plain(40) | The version of the plugin they looked at, which a later package may still carry |
+| `found` | list of traits, at most 16 | |
+
+A trait:
+
+| Field | Type | Says |
+| --- | --- | --- |
+| `kind` | at most 80 characters: two parts joined by a dot, each a letter `a-z` followed by any of `a-z 0-9 -` | What it is. The first part is its group: `sends`, `looks-for`, `reads`, `needs` |
+| `tell` | `page` or `before-installing` | How early a person is told: on the plugin's page, or besides before it is installed, which takes their yes |
+| `what` | plain(320) | The trait in plain words, for a reader that doesn't know the kind or a word of its details |
+| `details` | an object of any members | What more is known of it, each as the vocabulary has it |
+
+**The vocabulary** is data, [traits.json](../../packages/package/src/traits.json), and every reader takes it as it is:
+
+- `kinds`, in the order they are shown. `says` is the kind's sentence, in which `{name}` stands for a detail: only those
+  can be said of it. `tell` is how early it is told at the least; the page is enough where every detail that `unless`
+  names is one of the words given there. A `derived` kind follows from the rest of the package (§8.2), and is never in a
+  `found`. `again`: it is asked with every release, whatever was said yes to before.
+- `details`: what stands in the sentence for each. One of `words` for a word; `text`, with the value for `{}`, for plain
+  text of at most 180 characters; `bytes`, with the value for `{}`, for a size: an integer, at least 1, written as KB below
+  999,500, as MB below 999,500,000 and else as GB, each 1,000 of the one before, rounded, with one decimal below 9.95
+  that is left out where it is 0. A detail the trait doesn't have is `unsaid`, or nothing.
+
+**The sentence of a trait** is its kind's, with its details. Where the reader's vocabulary has no such kind, or a detail
+that the sentence has a place for holds what the vocabulary has no words for, it is the trait's `what`. A detail that has
+no place in the sentence is ignored.
+
+**A new kind** is an entry in the vocabulary and a vector. It is no new version, and changes no reader: one without the
+entry shows `what`, as early as `tell` says.
+
 ## 4 · Reading what a later writer may say
 
 **Reading is tolerant.** A reader ignores fields it doesn't know. Where a field holds a word (a string) the reader
@@ -369,6 +415,8 @@ package still shows its page. The steps, in this order, over the parsed manifest
 | 7 | A media item whose `type`, or else whose `role`, it doesn't know. A role is one of its type's: a sound that is `interface` has a role the reader doesn't know | The item. Its entry is still checked by digest and size, and never used | `media:<type>` or `media:<role>` |
 | 8 | After step 7, an `example` whose `before` is a string that no item left with the role `before` has as its `sha256` | The item, as in step 7 | `media:example` |
 | 9 | A `provenance.origin` it doesn't know | Reads as `unknown` | No |
+| 10 | Of a look, a `by` it doesn't know | Nothing: it reads as `null` | No |
+| 11 | Of a trait, a `tell` it doesn't know | Nothing: it reads as `before-installing` | No |
 
 **The words of a way**, in the order they are looked for: `how`; each word of `requires` (version 1 defines none);
 for
@@ -404,6 +452,11 @@ What version 1 is written with. Raising one is not a new version: a reader's own
 | A bundle | 4,000,000,000 bytes |
 | A file of a way | 2,000,000,000 bytes |
 | Text and list lengths | as §3 gives them |
+
+A writer also refuses, of a look (§3.11): one without `by`, or two by the same; a `kind` that the vocabulary lacks or has as
+derived; a detail that has no place in its sentence, or that it has no words for; a `tell` later than the kind's least; and
+a trait told `before-installing` whose `what` isn't among `product.notes`, character for character, where readers that know
+no looks find it.
 
 A writer also refuses: a `before` that no example names, which a reader takes; a plugin with no `kind`; a field of version 1 it would drop when reading; a file's `url` that no
 reader need fetch from (§3.9), unless it is told to write for readers that do. It carries a plugin
@@ -459,6 +512,66 @@ that signed every bundle the reader places. Any failure refuses the package (`si
 made the package, never that it is good, and changes no digest. A reader that doesn't check signatures treats the
 package as unsigned.
 
+## 8 · May it go on this Mac, and what must the person know first?
+
+One question, with one answer for whoever shows a plugin, installs it, updates it or lets a release install by itself. It
+is worked out from the package as it was read, and:
+
+- **the Mac**: its processor and its macOS; or none, for what is to be known of the plugin anywhere;
+- **the version that is there**, if one is: what the person was told before it came (§8.3), and how each of its bundles was
+  signed ([the receipt](../receipt/klang-receipt-4.md) has the `level`; asked for no Mac, on each processor); or
+  null for that, where whoever offers it reviews each version for the person.
+
+What only an installer can find out isn't in it: free space, other copies, apps that have the plugin open. Nor is what a
+feed says of the package now ([klang-feed/1 §5](../feed/klang-feed-1.md)).
+
+### 8.1 · The answers
+
+Each has a `kind`, a sentence, and one of three ways to `tell` it:
+
+| `tell` | Means |
+| --- | --- |
+| `cannot` | It can't be installed on this Mac. Nothing asks for a yes to it |
+| `before-installing` | The person is told, and says yes, before anything is installed. It is on the page as well |
+| `page` | The plugin's page has it |
+
+They come in that order; within it in the vocabulary's, and kinds it lacks last, as the package has them.
+
+**The traits of the looks** are each an answer. A kind that several looks found is there as the first of them has it. It
+is told before installing where any of those looks, or the vocabulary's least for it, says so. **A reader may tell a trait
+earlier than its package does, and never later.**
+
+### 8.2 · What the package shows by itself
+
+*The way* for a processor is the first of `install` that is `ready-made`, has files for it and gives a bundle; *its
+bundles* are those it gives. Asked for no Mac, both processors' count together, and of two sizes the larger.
+
+| Kind | When | Details | `cannot` |
+| --- | --- | --- | --- |
+| `needs.newer-reader` | Every way was left out (§4) | | Always |
+| `lacks.way` | Else, no processor has a way | | Always |
+| `needs.processor` | A processor has a way | `macs`: that one, or `both`; `mac`: this Mac's, where it has none | Where this Mac's has none |
+| `needs.macos` | There are bundles: the way's, or where there is none the package's | `macos`: the newest `minimumMacos` of them; `has`: this Mac's, where that is older | Where a processor has a way, and this Mac an older macOS |
+| `needs.licence-text` | `mustAccept`, and no `texts` | | Always |
+| `asks.licence` | `mustAccept`, and `texts` | `texts` | |
+| `asks.first` | A version is there, and `release.askFirst` isn't null | `why`: that | |
+| `comes-as.formats` | There are bundles, as for `needs.macos` | `formats`: each once, joined by a comma and a space | |
+| `signed.how` | This Mac has a way | `level`: the least of its signing entries for this processor, in the order `none`, `ad-hoc`, `developer-id`, `notarized`; `bundles`: those that make it not known (§8.3) | |
+| `takes.space` | This Mac has a way | `download`: its files for this processor; `installed`: its bundles; both in bytes | |
+
+### 8.3 · Told already
+
+Of what is told before installing, an answer is **known** where the person was told the same of the version that is there.
+**The same** is the kind, a space, and the details in canonical JSON: what an installer writes down of each when it places
+the plugin. Another word in a detail is another thing to tell. A kind that is asked `again` is never known. `signed.how` is
+known where every bundle that Apple didn't check was there before, signed no better than now, on the same processor;
+and where that is null.
+
+**An installer asks for a yes to every such answer that isn't known**, in its sentence. **A release that has one never
+installs by itself.** Whoever lets releases do so ([klang-feed/1 §5.6](../feed/klang-feed-1.md)) asks this of each revision
+it may come over, as if the person had been told all of that one's.
+
 ## History
 
+- 2026-12-25: `looked` (§3.11), and §8. An older reader ignores the field.
 - 2026-12-21: first draft.

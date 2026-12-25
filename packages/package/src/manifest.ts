@@ -12,8 +12,10 @@ import * as z from 'zod/mini';
 import { canonical } from './canonical.ts';
 import { examplesOf } from './media.ts';
 import { componentKey, isNativeId } from './native-id.ts';
+import { PLAIN } from './plain.ts';
 import { PackageProblem } from './problem.ts';
 import { wrongWith } from './said.ts';
+import { LOOKERS, TELLS, VOCABULARY, type Vocabulary, wrongInLooks } from './traits.ts';
 
 const FORMAT = 'klang-package/1';
 /** The reader's too. It bounds every text and list in a manifest. */
@@ -61,11 +63,6 @@ export const isMakersFile = (value: string) =>
     .every((part) => !/^\.{1,2}$/.test(part.replace(/%2e/gi, '.'))) ??
     false);
 
-/**
- * Plain text: no control characters, none that hide or turn text around, no brackets of markup. The two joiners are
- * letters' business: Persian, Hindi and many emoji are written with them.
- */
-const PLAIN = /^(?:[^\p{Cc}\p{Cf}\p{Cs}\u2028\u2029<>]|[\u200c\u200d])+$/u;
 const PROSE = /^(?:[^\p{Cc}\p{Cf}\p{Cs}\u2028\u2029<>]|[\u200c\u200d]|\n)+$/u;
 /** Below a folder, never out of it. */
 const PATH = /^(?!.*(?:^|\/)\.{0,2}(?:\/|$))[^\p{Cc}\p{Cf}\p{Cs}\u2028\u2029<>]+$/u;
@@ -224,6 +221,25 @@ function createSchema(writing: boolean) {
     ]),
   });
 
+  /** Somebody looked for what it does that a person may want to know, and this is what they found (traits.ts). */
+  const look = z.object({
+    by: z.nullable(z.enum(LOOKERS)),
+    /** Of the plugin they looked at, which a later package may still carry. */
+    version: plain(40),
+    found: list(
+      z.object({
+        kind: z
+          .string()
+          .check(z.maxLength(80), z.regex(/^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/, 'A kind of trait')),
+        tell: z.enum(TELLS),
+        /** In plain words, for a reader that doesn't know the kind or a word of its details. */
+        what: line,
+        details: z.record(z.string(), z.unknown()),
+      }),
+      16,
+    ),
+  });
+
   return z.object({
     format: z.literal(FORMAT),
     id: z
@@ -271,6 +287,7 @@ function createSchema(writing: boolean) {
       data: list(z.object({ to: place, purpose: line }), 16),
     }),
     install: list(z.discriminatedUnion('how', [readyMade, source]), 8),
+    looked: z.optional(list(look, 4)),
     updates: z.nullable(
       z.object({ repository: address, tagPrefix: z.nullable(name), rolling: z.boolean() }),
     ),
@@ -494,6 +511,21 @@ function usable(raw: Fields): { value: Fields; left: Left[] } {
   const value: Fields = { ...raw };
   if (Array.isArray(raw.install)) value.install = install;
   if (Array.isArray(raw.media)) value.media = media;
+  // A caution is never left out for a word nobody here knows.
+  if (Array.isArray(raw.looked))
+    value.looked = items(raw.looked).map((look) => ({
+      ...look,
+      ...(unknownWord(look.by, LOOKERS) !== null ? { by: null } : {}),
+      ...(Array.isArray(look.found)
+        ? {
+            found: items(look.found).map((trait) =>
+              unknownWord(trait.tell, TELLS) !== null
+                ? { ...trait, tell: 'before-installing' }
+                : trait,
+            ),
+          }
+        : {}),
+    }));
   const { origin } = fields(raw.provenance);
   if (unknownWord(origin, ORIGINS) !== null)
     value.provenance = { ...fields(raw.provenance), origin: 'unknown' };
@@ -590,7 +622,10 @@ const hex = (bytes: ArrayBuffer) =>
   Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
 
 /** The manifest's bytes. Refuses what a reader would drop or leave out, so a typing mistake is found before it is sent. */
-export async function writeManifest(value: unknown): Promise<Uint8Array<ArrayBuffer>> {
+export async function writeManifest(
+  value: unknown,
+  vocabulary: Vocabulary = VOCABULARY,
+): Promise<Uint8Array<ArrayBuffer>> {
   let text: string;
   try {
     text = canonical(value);
@@ -622,6 +657,8 @@ export async function writeManifest(value: unknown): Promise<Uint8Array<ArrayBuf
     throw refuse('a sound is there to be heard against, and no example is');
   const within = manifestSchema().safeParse(value);
   if (!within.success) throw refuse(wrongWith(within.error));
+  const [inLooks] = wrongInLooks(manifest, vocabulary);
+  if (inLooks) throw refuse(inLooks);
   return bytes;
 }
 

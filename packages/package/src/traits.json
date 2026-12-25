@@ -1,0 +1,124 @@
+{
+  "details": {
+    "as": { "words": { "anonymous": "anonymous " } },
+    "to": { "text": "{}", "unsaid": "its maker" },
+    "often": { "words": { "daily": ", once a day", "at-start": ", each time it opens" } },
+    "when": {
+      "words": {
+        "by-default": "",
+        "if-allowed": ", if you allow it",
+        "when-asked": ", when you ask it to"
+      }
+    },
+    "off": {
+      "words": {
+        "in-settings": " You can turn this off in its settings.",
+        "hidden": " Only a hidden file turns this off, not its settings.",
+        "never": " It can’t be turned off."
+      }
+    },
+    "bytes": { "bytes": ", {}" },
+    "comes": {
+      "words": {
+        "by-itself": ", which it downloads itself",
+        "apart": ", which you get from its maker"
+      }
+    },
+    "macs": {
+      "words": {
+        "arm64": "Made for Macs with Apple silicon.",
+        "x86_64": "Made for Macs with an Intel processor.",
+        "both": "Made for every Mac, with Apple silicon or Intel."
+      }
+    },
+    "mac": {
+      "words": {
+        "arm64": " This Mac has Apple silicon.",
+        "x86_64": " This Mac has an Intel processor."
+      }
+    },
+    "macos": { "text": "{}" },
+    "has": { "text": " This Mac has {}." },
+    "formats": { "text": "{}" },
+    "download": { "bytes": "{}" },
+    "installed": { "bytes": "{}" },
+    "level": {
+      "words": {
+        "notarized": "Checked by Apple.",
+        "developer-id": "Signed by its maker. Apple has not checked it.",
+        "ad-hoc": "Not signed by anyone Apple knows, and not checked by Apple.",
+        "none": "Not signed, and not checked by Apple."
+      }
+    },
+    "why": { "text": "{}" }
+  },
+  "kinds": {
+    "needs.newer-reader": {
+      "says": "It needs a newer version of the program that installs it.",
+      "tell": "page",
+      "derived": true
+    },
+    "lacks.way": {
+      "says": "Its package describes it, and has no way to install it here.",
+      "tell": "page",
+      "derived": true
+    },
+    "needs.processor": { "says": "{macs}{mac}", "tell": "page", "derived": true },
+    "needs.macos": {
+      "says": "Needs macOS {macos} or later.{has}",
+      "tell": "page",
+      "derived": true
+    },
+    "needs.licence-text": {
+      "says": "Its maker asks for a yes to a licence, and its package doesn’t say where to read it.",
+      "tell": "page",
+      "derived": true
+    },
+    "asks.licence": {
+      "says": "Its maker asks you to accept their licence.",
+      "tell": "before-installing",
+      "derived": true,
+      "again": true
+    },
+    "asks.first": {
+      "says": "{why}",
+      "tell": "before-installing",
+      "derived": true,
+      "again": true
+    },
+    "sends.usage": {
+      "says": "Sends {as}usage reports to {to}{often}{when}.{off}",
+      "tell": "before-installing",
+      "unless": { "when": ["if-allowed", "when-asked"] }
+    },
+    "sends.crashes": {
+      "says": "Sends {as}reports to {to} when it crashes{when}.{off}",
+      "tell": "before-installing",
+      "unless": { "when": ["if-allowed", "when-asked"] }
+    },
+    "needs.content": {
+      "says": "Needs a separate sound library{bytes}{comes}.",
+      "tell": "page"
+    },
+    "reads.identity": {
+      "says": "Reads numbers that tell your Mac from others.",
+      "tell": "page"
+    },
+    "looks-for.updates": {
+      "says": "Looks for a new version of itself{often}{when}.{off}",
+      "tell": "page"
+    },
+    "signed.how": {
+      "says": "{level}",
+      "tell": "before-installing",
+      "unless": { "level": ["notarized"] },
+      "derived": true
+    },
+    "comes-as.formats": { "says": "Comes as {formats}.", "tell": "page", "derived": true },
+    "takes.space": {
+      "says": "A download of {download}, and {installed} once it is installed.",
+      "tell": "page",
+      "derived": true
+    }
+  }
+}

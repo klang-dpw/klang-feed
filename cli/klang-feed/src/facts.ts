@@ -5,11 +5,14 @@
 
 /** What tells one thing of a list from the others, so that a new one in front doesn't change all that follow. */
 function nameOf(value: object, index: number): string {
-  const { nativeId, bundle, sha256, to, name, title, how } = value as Record<string, unknown>;
+  const { nativeId, bundle, sha256, to, name, title, how, by, kind } = value as Record<
+    string,
+    unknown
+  >;
   const digest = typeof sha256 === 'string' ? sha256.slice(0, 12) : undefined;
   // The ways are tried in their order, so each goes by its place in it.
   if (typeof how === 'string') return `${index + 1} ${how}`;
-  return String(nativeId ?? bundle ?? digest ?? to ?? name ?? title ?? index + 1);
+  return String(nativeId ?? bundle ?? digest ?? to ?? name ?? title ?? by ?? kind ?? index + 1);
 }
 
 export function facts(value: unknown): Map<string, string> {

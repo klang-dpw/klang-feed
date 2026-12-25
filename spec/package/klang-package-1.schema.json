@@ -1094,6 +1094,76 @@
         ]
       }
     },
+    "looked": {
+      "minItems": 0,
+      "maxItems": 4,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "by": {
+            "type": "string",
+            "enum": [
+              "maker",
+              "reviewer",
+              "measured"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+          },
+          "found": {
+            "minItems": 0,
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "maxLength": 80,
+                  "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*$"
+                },
+                "tell": {
+                  "type": "string",
+                  "enum": [
+                    "page",
+                    "before-installing"
+                  ]
+                },
+                "what": {
+                  "type": "string",
+                  "maxLength": 320,
+                  "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                },
+                "details": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "required": [
+                "kind",
+                "tell",
+                "what",
+                "details"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "by",
+          "version",
+          "found"
+        ],
+        "additionalProperties": false
+      }
+    },
     "updates": {
       "anyOf": [
         {

@@ -2,4 +2,5 @@
 // meaning the same; commit them only when their meaning changed.
 await import('./feeds.mjs');
 await import('./packages.mjs');
+await import('./answers.mjs');
 await import('./bundles.mjs');

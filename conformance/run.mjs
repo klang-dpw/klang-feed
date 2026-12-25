@@ -1,7 +1,8 @@
 // Runs readers against the conformance vectors and prints PASS or FAIL per vector.
-//   node conformance/run.mjs [feed|package|bundle] [--readers library|reference] [--package-reader <module>]
+//   node conformance/run.mjs [feed|package|answers|bundle] [--readers library|reference] [--package-reader <module>]
 // A reader is a module: feed readers export open({ trust, root, floor, built }) -> { step(...) }; package readers export
-// read(bytes) -> { ok, digest, left } | { refused }; bundle readers export digest(folder) -> hex.
+// read(bytes) -> { ok, digest, left } | { refused }; answers readers export answer({ manifest, mac, here }) ->
+// { answers, looks }; bundle readers export digest(folder) -> hex.
 import { deepStrictEqual } from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -81,6 +82,23 @@ if ((!only || only === 'package') && existsSync(join(VECTORS, 'package'))) {
       problem = `expected ${JSON.stringify(want)}, got ${JSON.stringify(got)}`;
     }
     report(`package/${a.file}: ${a.says}`, problem);
+  }
+}
+
+if (!only || only === 'answers') {
+  const reader = await import(pathToFileURL(option('--answers-reader', ours('answers'))).href);
+  for (const name of readdirSync(join(VECTORS, 'answers')).sort()) {
+    const { says, expect, ...asks } = JSON.parse(
+      readFileSync(join(VECTORS, 'answers', name), 'utf8'),
+    );
+    const got = await reader.answer(asks);
+    let problem = null;
+    try {
+      deepStrictEqual(got, expect);
+    } catch (error) {
+      problem = error.message;
+    }
+    report(`answers/${name}: ${says}`, problem);
   }
 }
 

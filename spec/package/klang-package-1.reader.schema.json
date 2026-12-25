@@ -1016,6 +1016,77 @@
         ]
       }
     },
+    "looked": {
+      "minItems": 0,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "maker",
+                  "reviewer",
+                  "measured"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+          },
+          "found": {
+            "minItems": 0,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "maxLength": 80,
+                  "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*$"
+                },
+                "tell": {
+                  "type": "string",
+                  "enum": [
+                    "page",
+                    "before-installing"
+                  ]
+                },
+                "what": {
+                  "type": "string",
+                  "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                },
+                "details": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "required": [
+                "kind",
+                "tell",
+                "what",
+                "details"
+              ]
+            }
+          }
+        },
+        "required": [
+          "by",
+          "version",
+          "found"
+        ]
+      }
+    },
     "updates": {
       "anyOf": [
         {

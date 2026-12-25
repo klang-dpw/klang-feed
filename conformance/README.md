@@ -52,6 +52,16 @@ They are made by [make/packages.mjs](make/packages.mjs) with a packer written fr
 of 64 MiB of pictures and 4 GB for a file have no vector, as it would be as large. A signature is never checked here, as
 that takes a maker's certificate: a reader that checks them is tried with its own.
 
+## Answers
+
+`vectors/answers/*.json`: a `manifest`, a `mac` (`{ processor, macos }` or null) and what is `here` (`{ told, signing }` or
+null), with what a reader answers by [klang-package/1 §8](../spec/package/klang-package-1.md#8--may-it-go-on-this-mac-and-what-must-the-person-know-first):
+`{ answers: [{ kind, tell, says, known }], looks: [{ by, version }] }`, in its order. A reader module exports
+`answer({ manifest, mac, here })`, and reads the manifest first as it reads any. They are made by
+[make/answers.mjs](make/answers.mjs).
+
+**A new kind of trait** gets a vector `kind-<kind>.json` with its entry in the vocabulary; a test asks for it.
+
 ## Bundle digests
 
 `vectors/bundle-digest/*.json`: a `tree` (the harness plants it: files with their execute bit, links, folders), the
@@ -67,4 +77,5 @@ set that shares no code with them, so a mistake in one shows as a difference:
 | --- | --- |
 | [reference/feed.mjs](readers/reference/feed.mjs) | tuf-js, with the rules of klang-feed/1 §5 in a `FeedSource` and on the roles it holds; it opens packages with the next one |
 | [reference/package.mjs](readers/reference/package.mjs) | klang-package/1, first written by a reviewer from the specification alone |
+| [reference/answers.mjs](readers/reference/answers.mjs) | klang-package/1 §8, over the package reader above |
 | [reference/bundle.mjs](readers/reference/bundle.mjs) | The bundle digest of klang-receipt/4 §2 |

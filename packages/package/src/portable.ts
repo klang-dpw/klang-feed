@@ -1,4 +1,14 @@
 /** klang-package/1 without a disk: what a package says and what it places, for a window or a server as for a tool. */
+export {
+  type Answer,
+  type Answers,
+  answersOf,
+  firstPlacing,
+  type Here,
+  type Look,
+  type Mac,
+  notesBeside,
+} from './answers.ts';
 export { canonical } from './canonical.ts';
 export { FLAC_HEAD, flacSound, isOnlySound } from './flac.ts';
 export { pagesOf } from './links.ts';
@@ -40,4 +50,5 @@ export {
 export { plain } from './plain.ts';
 export { PackageProblem } from './problem.ts';
 export { wrongWith } from './said.ts';
+export { type Tell, VOCABULARY, type Vocabulary } from './traits.ts';
 export { isOnlyPicture, webpParts, webpSize } from './webp.ts';

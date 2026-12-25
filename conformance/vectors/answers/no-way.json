@@ -1,0 +1,73 @@
+{
+  "says": "A package that only describes",
+  "manifest": {
+    "format": "klang-package/1",
+    "id": "example-audio/example-gate",
+    "revision": 1,
+    "product": {
+      "name": "Example Gate",
+      "maker": "Example Audio",
+      "tagline": "A gate with two thresholds.",
+      "summary": "A gate that opens and closes at levels of your choosing.",
+      "description": "Set the threshold.\nThen play.",
+      "features": [
+        "Hold time up to two seconds"
+      ],
+      "categories": [
+        "Gate"
+      ],
+      "notes": []
+    },
+    "links": {
+      "website": "https://example.org/gate",
+      "manual": null,
+      "source": null
+    },
+    "licence": {
+      "plugin": null,
+      "source": null,
+      "texts": [],
+      "mustAccept": false,
+      "copyright": null,
+      "thirdParty": []
+    },
+    "media": [],
+    "release": null,
+    "contents": {
+      "plugins": [
+        {
+          "name": "Example Gate",
+          "kind": "effect"
+        }
+      ],
+      "bundles": [],
+      "data": []
+    },
+    "install": [],
+    "updates": null,
+    "provenance": {
+      "origin": "human",
+      "madeWith": {
+        "name": "conformance-maker",
+        "version": "1"
+      },
+      "sources": []
+    }
+  },
+  "mac": {
+    "processor": "arm64",
+    "macos": "15.7.1"
+  },
+  "here": null,
+  "expect": {
+    "answers": [
+      {
+        "kind": "lacks.way",
+        "tell": "cannot",
+        "says": "Its package describes it, and has no way to install it here.",
+        "known": false
+      }
+    ],
+    "looks": []
+  }
+}

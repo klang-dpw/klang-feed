@@ -17,9 +17,9 @@ import type { Made } from './made.ts';
 import { filesOf, type Offer } from './offer.ts';
 
 const list = (values: readonly string[]) => [...new Set(values)].sort().join(', ') || 'none';
-/** Whoever changes one of these changes what runs, whose it is, or what a project finds. */
+/** Whoever changes one of these changes what runs, whose it is, what a project finds, or what a person is told first. */
 const MARKED =
-  /^(?:product\.(?:name|maker)|licence\.|links\.|install|updates|release\.askFirst|contents\.(?:plugins|data)|contents\.bundles.*(?:components|name|format)|provenance\.origin)/;
+  /^(?:product\.(?:name|maker)|licence\.|links\.|install|looked|updates|release\.askFirst|contents\.(?:plugins|data)|contents\.bundles.*(?:components|name|format)|provenance\.origin)/;
 const factsOf = ({ format: _, id: _id, revision: _revision, ...says }: KlangPackage) => facts(says);
 
 /** One value that a package says otherwise than the one before; null where one of them doesn't say it. */

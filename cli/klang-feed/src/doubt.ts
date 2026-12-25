@@ -45,9 +45,11 @@ export async function doubtsOf(o: {
     doubts.push('feed.json names no “repository”, so nobody could make this approval again');
   const decisions = await folder.decisions();
   // Of one that is signed already, what was found when it was tried is all there is to go by.
-  for (const made of letting.filter((one) => !changed.includes(one)))
-    for (const why of unfounded(made, decisions, await reports.of(made.id, made.revision)))
+  for (const made of letting.filter((one) => !changed.includes(one))) {
+    const report = await reports.of(made.id, made.revision);
+    for (const why of await unfounded(folder, made, decisions, report))
       doubts.push(`${made.id} ${made.revision}: ${why}`);
+  }
   if (!changed.length) return { doubts, accepted };
   const { reports: all, failed } = await validate({
     ...{ folder, web, now, offered, token, only: changed, open: openFiles },
@@ -81,7 +83,7 @@ export async function doubtsOf(o: {
         for (const level of onMac.filter((one) => !had.includes(one)))
           found.add(`level ${level} did not run`);
     }
-    for (const why of unfounded(made, decisions, report)) found.add(why);
+    for (const why of await unfounded(folder, made, decisions, report)) found.add(why);
     doubts.push(...[...found].map((why) => `${id} ${revision}: ${why}`));
     for (const each of report?.checks ?? []) if (each.accepted) taken.set(told(each), each);
     accepted.push(...[...taken.values()].map((result) => ({ of: made, result })));

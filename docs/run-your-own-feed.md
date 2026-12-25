@@ -55,6 +55,21 @@ only its digest:
 klang-feed new acme/gate --file ~/Downloads/gate.zip --url https://github.com/acme/gate/releases/download/v1.0/gate.zip
 ```
 
+**Say what a person should know first.** Does it send usage or crash reports, look for new versions, need a sound library
+that is had elsewhere? Look, and write it into the draft as `looked`, also where you found nothing (`"found": []`):
+
+```json
+"looked": [{ "by": "reviewer", "version": "1.0", "found": [
+  { "kind": "sends.usage", "tell": "before-installing",
+    "what": "Sends usage reports to its maker until you turn that off in its settings.",
+    "details": { "when": "by-default", "off": "in-settings" } }
+] }]
+```
+
+What is told before installing goes among `product.notes` as well, word for word, for programs that don't know `looked`.
+[The kinds and their words](../packages/package/src/traits.json) are a list; `check` says what doesn't fit it. A new release
+takes the look along with the version you looked at: look again, and change it.
+
 **Let people hear it.** An example is a few seconds of music without the plugin and with it, equally loud, that a person
 switches between on its page:
 

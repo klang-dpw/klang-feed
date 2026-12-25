@@ -16,6 +16,8 @@ cli/klang-feed ───┼─→ packages/verify ─→ packages/feed ─→ pa
 | `package/media`, `/flac`, `/webp` | Which pictures and sounds a package may have, and what a file's own head says it is |
 | `package/links` | Which pages a package sends people to |
 | `package/placing` | What a way places on one Mac, and where |
+| `package/traits` | Which kinds of trait there are, in `traits.json`: how each is worded, and how early it is told at the least |
+| `package/answers` | Whether a plugin may go on a Mac, and what the person must know first. Nobody else has such a rule |
 | `feed/tuf` | TUF. The only file that knows `tuf-js` and its models |
 | `feed/feed` | What a feed offers and allows: every rule of klang-feed/1 §5, once |
 | `feed/write/approval`, `/online`, `/root` | What each role's signed body says. They compose; they hold no key and read no clock |

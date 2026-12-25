@@ -365,6 +365,50 @@ later(
   },
   [],
 );
+const LOOK = {
+  by: 'reviewer',
+  version: '1.2.0',
+  found: [
+    {
+      kind: 'sends.usage',
+      tell: 'page',
+      what: 'Sends usage reports if you allow it.',
+      details: { when: 'if-allowed' },
+    },
+  ],
+};
+const looking = (change) => (m) => {
+  m.looked = [structuredClone(LOOK)];
+  change(m.looked[0], m.looked[0].found[0]);
+};
+later(
+  'looked.klang-package',
+  'What somebody found that the plugin does',
+  looking(() => {}),
+  [],
+);
+later(
+  'later-look.klang-package',
+  "Somebody who looked, a kind, a way to tell and a detail a reader doesn't know: nothing is left out",
+  looking((look, trait) => {
+    look.by = 'an-ear';
+    Object.assign(trait, { kind: 'hums.quietly', tell: 'by-letter', details: { pitch: [50, 60] } });
+  }),
+  [],
+);
+{
+  const wrong = (file, says, change) => {
+    const m = installing();
+    looking(change)(m);
+    bad(file, says, pack(m), 'manifest');
+  };
+  wrong('look-no-words.klang-package', 'A trait without words of its own', (_, trait) => {
+    delete trait.what;
+  });
+  wrong('look-odd-kind.klang-package', 'A trait whose kind is no two words', (_, trait) => {
+    trait.kind = 'Sends usage';
+  });
+}
 later(
   'empty-origin.klang-package',
   'An empty origin is a word like any other',

@@ -5,10 +5,11 @@
  */
 import { basename } from 'node:path';
 import {
+  answersOf,
   bundlePlace,
-  byVersion,
   examplesOf,
   type KlangPackage,
+  notesBeside,
   type PackageBundle,
   type PackageFile,
   picturesOf,
@@ -42,6 +43,7 @@ const ORIGIN = {
   'ai-assisted': 'An AI, and a person who answers for it',
   unknown: 'Nobody says',
 } as const;
+const LOOKER = { maker: 'Its maker', reviewer: 'A reviewer', measured: 'A Mac' } as const;
 const KIND = { effect: 'Effect', instrument: 'Instrument', midi: 'MIDI' } as const;
 
 /** Their words, as text: what would be Markdown, HTML, a formula or an address to click in them is none here. */
@@ -153,17 +155,17 @@ export function pluginPage(shown: Shown): string {
   const { product, licence, links, release, contents, revision, id, updates, provenance } =
     manifest;
   const { bundles, plugins } = contents;
-  const oldest = bundles
-    .map(({ minimumMacos }) => minimumMacos)
-    .toSorted(byVersion)
-    .at(-1);
+  const { answers, looks } = answersOf({ manifest, needsNewer: false }, null);
+  const early = answers.filter(({ tell }) => tell === 'before-installing');
+  // What the facts below don't have.
+  const found = answers.filter(({ tell, look }) => tell === 'page' && look);
+  const known = [...found.map(({ says }) => says), ...notesBeside(manifest)];
   const facts: [string, string | false | null | undefined][] = [
     ['Maker', text(product.maker)],
     ['Offered by', publisher && publisherOf(publisher)],
     ['Type', typeOf(manifest)],
     ['Plugins in it', plugins.length > 1 && text(plugins.map(({ name }) => name).join(', '))],
     ['Licence', licenceOf(manifest)],
-    ['Before it is installed', licence.mustAccept && 'Its licence asks for a yes'],
     ['Copyright', licence.copyright && text(licence.copyright)],
     [
       'Parts under other terms',
@@ -177,7 +179,12 @@ export function pluginPage(shown: Shown): string {
     ['Source', links.source && linked(links.source)],
     ['Formats', formatsOf(bundles).join(', ')],
     ['Its maker also has', release && text(release.alsoOffers.join(', '))],
-    ['Oldest macOS', oldest],
+    [
+      'Oldest macOS',
+      answers.flatMap(({ kind, details }) =>
+        kind === 'needs.macos' ? [String(details.macos)] : [],
+      )[0],
+    ],
     [
       'It also places',
       contents.data
@@ -186,6 +193,12 @@ export function pluginPage(shown: Shown): string {
     ],
     ['This feed serves its files', servedBy(manifest)],
     ['Newer versions are looked for at', updates && linked(updates.repository)],
+    [
+      'Looked at for what it does',
+      looks
+        .map(({ by, version }) => `${by ? LOOKER[by] : 'Somebody'}, version ${text(version)}`)
+        .join('; ') || 'Nobody has yet',
+    ],
     ['Who wrote this page', ORIGIN[provenance.origin]],
     ['Size on disk', bundles.length > 0 && size(bundles.reduce((sum, one) => sum + one.bytes, 0))],
     ['Package', `${code(id)}, revision ${revision}`],
@@ -219,8 +232,9 @@ export function pluginPage(shown: Shown): string {
       ['', ''],
       facts.flatMap(([name, value]) => (value ? [[name, value]] : [])),
     )}`,
-    product.notes.length > 0 &&
-      `## Good to know\n\n${product.notes.map((one) => `- ${text(one)}`).join('\n')}`,
+    early.length > 0 &&
+      `## Before it is installed\n\n${early.map(({ says }) => `- ${text(says)}`).join('\n')}`,
+    known.length > 0 && `## Good to know\n\n${known.map((one) => `- ${text(one)}`).join('\n')}`,
     withdrawn === null &&
       `## Without an installer\n\n${
         manifest.install.map((way) => install(way, bundles)).join('\n\nOr:\n\n') ||

@@ -227,6 +227,28 @@
     "left": []
   },
   {
+    "file": "looked.klang-package",
+    "says": "What somebody found that the plugin does",
+    "digest": "3e2036f0f096a06b18b96505fd07900ec6d9b2a43fa291fd2d392bae0447f506",
+    "left": []
+  },
+  {
+    "file": "later-look.klang-package",
+    "says": "Somebody who looked, a kind, a way to tell and a detail a reader doesn't know: nothing is left out",
+    "digest": "ddbb1c7513c16a40f71c5ed05f0509fa333c167404e240c084dedaf1924ea4ce",
+    "left": []
+  },
+  {
+    "file": "look-no-words.klang-package",
+    "says": "A trait without words of its own",
+    "refused": "manifest"
+  },
+  {
+    "file": "look-odd-kind.klang-package",
+    "says": "A trait whose kind is no two words",
+    "refused": "manifest"
+  },
+  {
     "file": "empty-origin.klang-package",
     "says": "An empty origin is a word like any other",
     "digest": "ebbe7695caab34e0eb91334a3eae2834b3d5eecbe64817b38688e7f531712967",

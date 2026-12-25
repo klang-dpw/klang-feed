@@ -256,6 +256,12 @@ function leaveOut(m) {
         leave('media', 'example'),
     );
   }
+  // Step 10: a caution stays, whatever words it has.
+  for (const look of items(m.looked)) {
+    if (unknown(look.by, ['maker', 'reviewer', 'measured'])) look.by = null;
+    for (const t of items(look.found))
+      if (unknown(t.tell, ['page', 'before-installing'])) t.tell = 'before-installing';
+  }
   if (unknown(m.provenance?.origin, ['human', 'ai-assisted', 'unknown']))
     m.provenance.origin = 'unknown';
   return left;

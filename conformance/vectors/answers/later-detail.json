@@ -1,0 +1,178 @@
+{
+  "says": "A detail a reader doesn’t know is ignored",
+  "manifest": {
+    "format": "klang-package/1",
+    "id": "example-audio/example-gate",
+    "revision": 1,
+    "product": {
+      "name": "Example Gate",
+      "maker": "Example Audio",
+      "tagline": "A gate with two thresholds.",
+      "summary": "A gate that opens and closes at levels of your choosing.",
+      "description": "Set the threshold.\nThen play.",
+      "features": [
+        "Hold time up to two seconds"
+      ],
+      "categories": [
+        "Gate"
+      ],
+      "notes": []
+    },
+    "links": {
+      "website": "https://example.org/gate",
+      "manual": null,
+      "source": null
+    },
+    "licence": {
+      "plugin": "GPL-3.0-only",
+      "source": "GPL-3.0-only",
+      "texts": [
+        "https://example.org/gate/LICENSE"
+      ],
+      "mustAccept": false,
+      "copyright": null,
+      "thirdParty": []
+    },
+    "media": [],
+    "release": {
+      "version": "1.2.0",
+      "tag": "v1.2.0",
+      "publishedAt": "2026-11-02",
+      "notes": null,
+      "askFirst": null,
+      "alsoOffers": []
+    },
+    "contents": {
+      "plugins": [
+        {
+          "name": "Example Gate",
+          "kind": "effect"
+        }
+      ],
+      "bundles": [
+        {
+          "name": "Example Gate.vst3",
+          "format": "VST3",
+          "minimumMacos": "11.0",
+          "bytes": 1000,
+          "reportedVersion": "1.2.0",
+          "components": [
+            {
+              "nativeId": "abcdef019182faeb54696c7267743132",
+              "name": "Example Gate",
+              "plugin": "Example Gate"
+            }
+          ]
+        }
+      ],
+      "data": []
+    },
+    "install": [
+      {
+        "how": "ready-made",
+        "data": [],
+        "files": [
+          {
+            "for": [
+              "arm64",
+              "x86_64"
+            ],
+            "archive": "zip",
+            "bytes": 40,
+            "sha256": "26cd4ea3bd51bfacd1688433f7b4ce77adafb3222912f3d9173cdbdbcb1fc1e6",
+            "url": "https://github.com/example/gate/releases/download/v1.2.0/gate-macos.zip"
+          }
+        ],
+        "signing": [
+          {
+            "bundle": "Example Gate.vst3",
+            "for": [
+              "arm64",
+              "x86_64"
+            ],
+            "level": "notarized",
+            "sealed": true,
+            "team": "ABCDE12345"
+          }
+        ],
+        "permission": null
+      }
+    ],
+    "updates": null,
+    "provenance": {
+      "origin": "human",
+      "madeWith": {
+        "name": "conformance-maker",
+        "version": "1"
+      },
+      "sources": []
+    },
+    "looked": [
+      {
+        "by": "reviewer",
+        "version": "1.2.0",
+        "found": [
+          {
+            "kind": "reads.identity",
+            "tell": "page",
+            "what": "Its package’s own words for reads.identity.",
+            "details": {
+              "colour": "red"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "mac": {
+    "processor": "arm64",
+    "macos": "15.7.1"
+  },
+  "here": null,
+  "expect": {
+    "answers": [
+      {
+        "kind": "needs.processor",
+        "tell": "page",
+        "says": "Made for every Mac, with Apple silicon or Intel.",
+        "known": false
+      },
+      {
+        "kind": "needs.macos",
+        "tell": "page",
+        "says": "Needs macOS 11.0 or later.",
+        "known": false
+      },
+      {
+        "kind": "reads.identity",
+        "tell": "page",
+        "says": "Reads numbers that tell your Mac from others.",
+        "known": false
+      },
+      {
+        "kind": "signed.how",
+        "tell": "page",
+        "says": "Checked by Apple.",
+        "known": false
+      },
+      {
+        "kind": "comes-as.formats",
+        "tell": "page",
+        "says": "Comes as VST3.",
+        "known": false
+      },
+      {
+        "kind": "takes.space",
+        "tell": "page",
+        "says": "A download of 1 KB, and 1 KB once it is installed.",
+        "known": false
+      }
+    ],
+    "looks": [
+      {
+        "by": "reviewer",
+        "version": "1.2.0"
+      }
+    ]
+  }
+}

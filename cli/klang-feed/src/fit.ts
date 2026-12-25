@@ -3,7 +3,7 @@
  * Somebody can take a warning and publish; nobody can take one for somebody else's song. So it is answered from a report
  * alone, for each kind of Mac it was tried on, and only from the revision it was held against.
  */
-import type { Architecture } from '@klang-feed/package';
+import { type Architecture, answersOf, type Here, type KlangPackage } from '@klang-feed/package';
 import type { Decisions } from './documents.ts';
 import { type FeedFolder, Wrong } from './folder.ts';
 import { type Made, make } from './made.ts';
@@ -25,17 +25,23 @@ export interface Fitness {
   /** Why not, where it isn't on every kind of Mac it is for. */
   readonly why: readonly string[];
 }
-export function fitnessOf({ manifest, digest }: Made, report: Report | null): Fitness {
+/** `was`: the package of the revision it was held against; null: nobody has it any more, so nothing is known of it. */
+export function fitnessOf(
+  { manifest, digest }: Made,
+  report: Report | null,
+  was: KlangPackage | null,
+): Fitness {
   const never = (...why: string[]): Fitness => ({ from: null, for: [], why });
   if (report?.digest !== digest) return never('nobody has tried it as it is now');
   const from = report.before?.revision ?? null;
   if (from === null) return never('it is the first, so it installs over nothing');
   if (!report.levels.includes(4)) return never('nobody has looked into its files');
   if (!report.levels.includes(5)) return never('nobody has tried it on a Mac');
-  const { release, licence, install } = manifest;
-  const why: string[] = [];
-  if (release?.askFirst) why.push(`its maker asks first: ${release.askFirst}`);
-  if (licence.mustAccept) why.push('its maker asks for a yes to the licence');
+  const { install } = manifest;
+  // Whatever would be told somebody who has that revision, before this one comes.
+  const why = answersOf({ manifest, needsNewer: false }, null, hereOf(was)).asks.map(
+    ({ says }) => `the person is told first: ${says}`,
+  );
   const ways = install.flatMap((way) => (way.how === 'ready-made' ? [way] : []));
   if (ways.length !== install.length) why.push('it is built from source');
   if (!ways.length || ways.some(({ signing }) => signing.some(({ team }) => team === null)))
@@ -75,6 +81,27 @@ export function fitnessOf({ manifest, digest }: Made, report: Report | null): Fi
     why: found.flatMap(({ against }) => against),
   };
 }
+/** A revision as it is on the Mac of somebody who said yes to all it told them. */
+function hereOf(manifest: KlangPackage | null): Here {
+  if (!manifest) return { told: [], signing: [] };
+  return {
+    told: answersOf({ manifest, needsNewer: false }, null).asks.map(({ told }) => told),
+    signing: manifest.install.flatMap((way) => (way.how === 'ready-made' ? way.signing : [])),
+  };
+}
+/** The package a report held it against, as the folder has it. */
+async function heldAgainst(
+  folder: FeedFolder,
+  id: string,
+  report: Report | null,
+): Promise<KlangPackage | null> {
+  const before = report?.before;
+  const of = (await folder.revisions()).find(
+    (each) => each.id === id && each.revision === before?.revision,
+  );
+  const made = of && (await make(folder, of).catch(() => null));
+  return made?.digest === before?.digest ? (made?.manifest ?? null) : null;
+}
 /** What of a check wasn't found right, in words: also what was taken as it is, and what nobody could say. */
 const notRight = (check: string, all: readonly Result[]): string[] =>
   all.length
@@ -92,7 +119,9 @@ export async function letItself(
   const newest = (await folder.revisions()).filter((each) => each.id === id).at(-1);
   if (!newest) throw new Wrong(`This feed has no ${id}.`);
   const { revision } = newest;
-  const fit = fitnessOf(await make(folder, newest), await reports.of(id, revision));
+  const report = await reports.of(id, revision);
+  const was = await heldAgainst(folder, id, report);
+  const fit = fitnessOf(await make(folder, newest), report, was);
   const kinds = fit.for.map((each) => MAC[each]).join(' and ');
   const mine = (each: { id: string; revision: number }) =>
     each.id === id && each.revision === revision;
@@ -117,8 +146,13 @@ export async function letItself(
 }
 
 /** What the decisions let install by itself and no report shows to be fit for it. */
-export function unfounded(made: Made, { byItself }: Decisions, report: Report | null): string[] {
-  const fit = fitnessOf(made, report);
+export async function unfounded(
+  folder: FeedFolder,
+  made: Made,
+  { byItself }: Decisions,
+  report: Report | null,
+): Promise<string[]> {
+  const fit = fitnessOf(made, report, await heldAgainst(folder, made.id, report));
   return byItself
     .filter(({ id, revision }) => id === made.id && revision === made.revision)
     .filter(

@@ -88,7 +88,9 @@ describe('on this Mac', { concurrency: true }, () => {
     await addTo(studio, 3, NEXT);
     const over2 = await run(studio, 3, 2, { host });
     assert.deepStrictEqual([over2.report.before?.revision, over2.report.levels], [2, [1, 4, 5]]);
-    const fit = fitnessOf(await madeOf(studio, 3), over2.report);
+    const fit = fitnessOf(
+      ...([await madeOf(studio, 3), over2.report, (await madeOf(studio, 2)).manifest] as const),
+    );
     assert.deepStrictEqual([fit.from, fit.for], [2, [mac]], fit.why.join('\n'));
     for (const why of fit.why) assert.match(why, new RegExp(`, ${MAC[other]}: it was not run`));
     assert.deepStrictEqual(
@@ -113,7 +115,8 @@ describe('on this Mac', { concurrency: true }, () => {
       [gone.said('works.loads'), gone.said('works.same-sound')],
       [['passes'], ['not-run']],
     );
-    assert.strictEqual(fitnessOf(await madeOf(studio, 3), gone.report).from, null);
+    const first = (await madeOf(studio, 1)).manifest;
+    assert.strictEqual(fitnessOf(await madeOf(studio, 3), gone.report, first).from, null);
     // A person can take that nobody could compare them, and the approval then goes by it.
     const accepted = (['works.state', 'works.controls', 'works.channels'] as const).map(
       (check) => ({
