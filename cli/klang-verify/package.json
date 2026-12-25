@@ -1,8 +1,8 @@
 {
   "name": "@klang-feed/verify-cli",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "type": "module",
   "description": "klang-verify: checks the plugins on a Mac against the feeds they came from",
-  "dependencies": { "@klang-feed/feed": "0.1.4", "@klang-feed/package": "0.1.4", "@klang-feed/verify": "0.1.4" }
+  "dependencies": { "@klang-feed/feed": "0.1.5", "@klang-feed/package": "0.1.5", "@klang-feed/verify": "0.1.5" }
 }
