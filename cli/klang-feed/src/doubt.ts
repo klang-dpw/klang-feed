@@ -102,7 +102,9 @@ async function saysTheSame(
     (each) => each.id === id && each.revision === offered.get(id),
   );
   const was = out && (await make(folder, out).catch(() => null));
-  const what = ({ contents, install }: Made['manifest']) => JSON.stringify([contents, install]);
+  // The presets that a plugin brings are words of its page: the very files hold them, whether it names them or not.
+  const what = ({ contents: { plugins, ...contents }, install }: Made['manifest']) =>
+    JSON.stringify([contents, plugins.map(({ presets: _, ...one }) => one), install]);
   return was ? what(was.manifest) === what(manifest) : false;
 }
 

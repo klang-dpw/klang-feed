@@ -37,6 +37,17 @@ test('Audio Units of macOS itself, where they lie', async () => {
   assert.deepStrictEqual([low?.name, low?.maker, low?.kind], ['AULowpass', 'Apple', 'effect']);
 });
 
+test('an Audio Unit is made behind a fence too, where macOS makes none that nobody answers for', () => {
+  const fence = '(version 1)(allow default)(deny file-write* (subpath "/Library"))';
+  const low = ['/System/Library/Components/CoreAudio.component', '61756678:6c706173:6170706c'];
+  const ended = spawnSync(
+    '/usr/bin/sandbox-exec',
+    ['-p', fence, join(root, 'build/klang-test-host'), 'controls', ...low],
+    { encoding: 'utf8' },
+  );
+  assert.strictEqual(ended.status, 0, ended.stdout + ended.stderr);
+});
+
 test('a VST3 reads its settings to their end, and is told that all is well', () => {
   assert.strictEqual(
     execFileSync(join(root, 'build/test-memory'), { encoding: 'utf8' }),

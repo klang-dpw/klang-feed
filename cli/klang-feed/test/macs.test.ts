@@ -206,9 +206,20 @@ describe('on this Mac', { concurrency: true }, () => {
       ],
     }));
     assert.doesNotMatch(await doubts({ web: null, openFiles: false }), /works\.untried/);
+    // The very files of what is out were tried, whatever their page says of them now. Another plugin in them wasn't.
+    const after = async (revision: number, plugin: object) => {
+      await addTo(studio, revision, FIRST, ({ contents }) => {
+        contents.plugins = contents.plugins.map((one) => ({ ...one, ...plugin }));
+      });
+      const made = await make(folder, { id: ID, revision, folder: folder.folderOf(ID, revision) });
+      return doubts({ changed: [made], offered: new Map([[ID, 1]]) });
+    };
+    const presets = { count: 2, names: ['Slow', 'Fast'] };
+    assert.doesNotMatch(await after(2, { presets }), /level [45]/);
+    assert.match(await after(3, { kind: 'instrument' }), /level 5 did not run/);
     // One that is only described has nothing that anybody could try.
-    await addTo(studio, 2, FIRST, (of) => Object.assign(of, { install: [] }));
-    const described = await make(folder, { id: ID, revision: 2, folder: folder.folderOf(ID, 2) });
+    await addTo(studio, 4, FIRST, (of) => Object.assign(of, { install: [] }));
+    const described = await make(folder, { id: ID, revision: 4, folder: folder.folderOf(ID, 4) });
     assert.doesNotMatch(await doubts({ changed: [described] }), /level [45]/);
     // What a report says of files that can't be opened now is no answer to what is in them.
     const [way] = (await madeOf(studio, 1)).manifest.install;

@@ -330,6 +330,8 @@ class Units : public Bundle {
         default: break;
       }
       NSString* factory = [each[@"factoryFunction"] description];
+      // Behind a fence of macOS (sandbox-exec) it makes none that doesn't say this. The fence holds what is made all the same.
+      one.of.componentFlags = kAudioComponentFlag_SandboxSafe;
       auto* made = factory ? (AudioComponentFactoryFunction)functionIn(bundle_, factory.UTF8String) : nullptr;
       if (made)
         one.component = AudioComponentRegister(&one.of, (__bridge CFStringRef)(name), version, made);
