@@ -7,7 +7,7 @@ import { examplesOf, FLAC_HEAD, isOnlySound, writeManifest } from '@klang-feed/p
 import { ONE, PICTURE } from '../../../packages/package/test/examples.ts';
 import { add } from '../src/add.ts';
 import { check } from '../src/check.ts';
-import { controls, pictureOf } from '../src/examples/index.ts';
+import { controls, inWords, pictureOf } from '../src/examples/index.ts';
 import { loudness } from '../src/examples/loudness.ts';
 import { forHost, readMidi, scoreOf, textOf, writeMidi } from '../src/examples/midi.ts';
 import { flacOf, readSound, type Sound } from '../src/examples/sound.ts';
@@ -126,6 +126,12 @@ async function withPage(studio: Studio, id: string, ids: readonly string[]) {
   return { at, page, say };
 }
 const tools = { host, web: null };
+
+test('a plug-in’s own words are said without the brackets of markup, which stop a package', () => {
+  const set = [{ id: '1', name: 'Env -> Filter', value: 0.5, says: '<50%>' }];
+  const start = { program: 'Rain <- Snow', set, format: 'AU' as const, nativeId: 'aumu:abcd:efgh' };
+  assert.strictEqual(inWords(start), 'Rain ← Snow, Env → Filter ‹50%›');
+});
 
 test('a page is built from its source, and a sound made again only where what it is made of changed', async () => {
   using studio = new Studio();

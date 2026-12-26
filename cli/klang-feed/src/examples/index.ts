@@ -255,9 +255,15 @@ export async function record(
 }
 /** What the test host calls the choice of a preset, among a plug-in's controls. */
 const PROGRAM = 'program';
+/** Words with the brackets of markup in them, which a package has none of: “Env -> Filter” and “< -40 dB”. */
+const unbracketed = (words: string): string =>
+  words.replace(
+    /<-|->|[<>]/g,
+    (each) => ({ '<-': '←', '->': '→', '<': '‹', '>': '›' })[each] ?? '',
+  );
 /** What a plug-in says, as a package may say it: of so many characters at most, none of them cut in half. */
 const cut = (words: string, most: number) =>
-  plain(words)
+  unbracketed(plain(words))
     .slice(0, most)
     .replace(/[\ud800-\udbff]$/, '');
 const short = <T extends { name: string; says: string }>(one: T) => ({
