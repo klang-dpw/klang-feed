@@ -29,8 +29,8 @@ async function addTo(
   revision: number,
   bundle: string,
   by: (of: KlangPackage) => unknown = () => {},
+  zip = fixtureZip(bundle, join(studio.top, `${revision}-${Math.random()}.zip`)),
 ) {
-  const zip = fixtureZip(bundle, join(studio.top, `${revision}-${Math.random()}.zip`));
   const manifest = await fixturePackage({ id: ID, revision, bundle, ids: ['right'], zip });
   Object.assign(manifest.install[0] as object, {
     permission: { basis: 'own', reference: null, source: null },
@@ -40,6 +40,7 @@ async function addTo(
   mkdirSync(from);
   writeFileSync(join(from, 'manifest.json'), JSON.stringify(manifest));
   await add(studio.folder, from, manifest.install.length ? { files: [zip] } : {});
+  return zip;
 }
 const run = async (
   studio: Studio,
@@ -165,7 +166,7 @@ describe('on this Mac', { concurrency: true }, () => {
   test('an approval looks into the files itself, and in an open feed takes that somebody ran them', async () => {
     using studio = new Studio();
     await studio.begin();
-    await addTo(studio, 1, FIRST);
+    const zip = await addTo(studio, 1, FIRST);
     await run(studio, 1, null, { open: true });
     const { folder } = studio;
     const doubts = async (more: Partial<Parameters<typeof doubtsOf>[0]> = {}) => {
@@ -208,9 +209,11 @@ describe('on this Mac', { concurrency: true }, () => {
     assert.doesNotMatch(await doubts({ web: null, openFiles: false }), /works\.untried/);
     // The very files of what is out were tried, whatever their page says of them now. Another plugin in them wasn't.
     const after = async (revision: number, plugin: object) => {
-      await addTo(studio, revision, FIRST, ({ contents }) => {
+      const says = ({ contents }: KlangPackage) => {
         contents.plugins = contents.plugins.map((one) => ({ ...one, ...plugin }));
-      });
+      };
+      // Its very archive: one that is packed again a second later is another file.
+      await addTo(studio, revision, FIRST, says, zip);
       const made = await make(folder, { id: ID, revision, folder: folder.folderOf(ID, revision) });
       return doubts({ changed: [made], offered: new Map([[ID, 1]]) });
     };
