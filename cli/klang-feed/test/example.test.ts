@@ -7,7 +7,7 @@ import { examplesOf, FLAC_HEAD, isOnlySound, writeManifest } from '@klang-feed/p
 import { ONE, PICTURE } from '../../../packages/package/test/examples.ts';
 import { add } from '../src/add.ts';
 import { check } from '../src/check.ts';
-import { controls } from '../src/examples/index.ts';
+import { controls, pictureOf } from '../src/examples/index.ts';
 import { loudness } from '../src/examples/loudness.ts';
 import { forHost, readMidi, scoreOf, textOf, writeMidi } from '../src/examples/midi.ts';
 import { flacOf, readSound, type Sound } from '../src/examples/sound.ts';
@@ -147,6 +147,8 @@ test('a page is built from its source, and a sound made again only where what it
   assert.deepStrictEqual((await controls(folder, { id, plugin: 'slow' }, tools))[0], {
     ...{ id: '7', name: 'Gain', least: '0', usual: '1', most: '2', now: '1' },
   });
+  // Its fixture is a CLAP, and the test host shows a VST3's window.
+  await assert.rejects(pictureOf(folder, { id, plugin: 'slow' }, tools), /no VST3 that this Mac/);
   const refused = async (one: object, why: RegExp) => {
     say([{ ...sound, ...one }]);
     const [failed] = (await buildPage(folder, id, tools)).failed;

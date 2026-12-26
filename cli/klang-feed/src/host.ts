@@ -142,6 +142,15 @@ export class TestHost {
   controls(bundle: string, nativeId: string): Promise<Trial<Controls>> {
     return this.#ask(['controls', bundle, nativeId]);
   }
+  /** Its window, as `picture.png` in the folder. `sharp`: on a Retina screen, or refused. */
+  picture(
+    bundle: string,
+    nativeId: string,
+    folder: string,
+    sharp: boolean,
+  ): Promise<Trial<{ readonly scale: number }>> {
+    return this.#ask(['picture', ...(sharp ? ['--sharp'] : []), bundle, nativeId, folder]);
+  }
   /** Plays the sound or notes of the folder through it, and leaves what there is of an example there (host/src/record.h). */
   record(
     bundle: string,

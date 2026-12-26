@@ -469,7 +469,16 @@ const wordsFor = (id: string, [plugin]: readonly Plugin[], from: ReturnType<type
   },
 });
 
-/** Pictures as WebP. macOS writes none itself, so others than WebP take Google's `cwebp`. */
+/** A picture as WebP. macOS writes none itself, so it takes Google's `cwebp`. */
+export async function webpOf(path: string, into: string): Promise<Uint8Array<ArrayBuffer>> {
+  for (const cwebp of ['/opt/homebrew/bin/cwebp', '/usr/local/bin/cwebp']) {
+    if (!(await stat(cwebp).catch(() => null))) continue;
+    const { code, err } = await run(cwebp, ['-quiet', '-q', '90', '-m', '6', path, '-o', into]);
+    if (code !== 0) throw new Wrong(`${path} can’t be made a WebP: ${err.trim().slice(-300)}`);
+    return new Uint8Array(await readFile(into));
+  }
+  throw new Wrong(`${path} is no WebP. Install cwebp (brew install webp), or save it as one.`);
+}
 async function webps(paths: readonly string[], work: string): Promise<MediaFile[]> {
   const names = paths.map((path, index) => {
     const name = basename(path, extname(path))
@@ -485,14 +494,7 @@ async function webps(paths: readonly string[], work: string): Promise<MediaFile[
         throw new Wrong(`There is no picture at ${path}.`);
       if (extname(path).toLowerCase() === '.webp')
         return { name, bytes: new Uint8Array(await readFile(path)) };
-      const into = join(work, `${index}.webp`);
-      for (const cwebp of ['/opt/homebrew/bin/cwebp', '/usr/local/bin/cwebp']) {
-        if (!(await stat(cwebp).catch(() => null))) continue;
-        const { code, err } = await run(cwebp, ['-quiet', '-q', '90', '-m', '6', path, '-o', into]);
-        if (code !== 0) throw new Wrong(`${path} can’t be made a WebP: ${err.trim().slice(-300)}`);
-        return { name, bytes: new Uint8Array(await readFile(into)) };
-      }
-      throw new Wrong(`${path} is no WebP. Install cwebp (brew install webp), or save it as one.`);
+      return { name, bytes: await webpOf(path, join(work, `${index}.webp`)) };
     }),
   );
 }

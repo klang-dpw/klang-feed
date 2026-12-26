@@ -22,7 +22,7 @@ import { check, noPauses } from './check.ts';
 import { isMerged, sourceOf } from './commit.ts';
 import { decide } from './decide.ts';
 import { doubtsOf } from './doubt.ts';
-import { controls } from './examples/index.ts';
+import { controls, pictureOf } from './examples/index.ts';
 import { readMidi, scoreOf, textOf, writeMidi } from './examples/midi.ts';
 import { letItself } from './fit.ts';
 import { FeedFolder, Wrong } from './folder.ts';
@@ -80,6 +80,7 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
                                           without a page.json yet: writes it, from the page it has
              [--no-recording]                    of the sounds that there are: runs nothing
              [--controls [--plugin <name>]]      only says what its controls are, and what they say
+             [--window <file.webp> [--plugin <name>]]   only takes a picture of its window, as it opens
   klang-feed notes <file>                 the notes of a MIDI file, as text
              [--to <file.mid>]            and a text, or anybody's MIDI file, as the feed has one
   klang-feed add <package or folder>…     a package, or a new revision of one, into the feed
@@ -186,7 +187,7 @@ const parse = () =>
         'not-withdrawn': { type: 'string', multiple: true },
       },
       ...{ root: { type: 'string', multiple: true }, threshold: { type: 'string' } },
-      ...{ controls: { type: 'boolean' }, plugin: { type: 'string' } },
+      ...{ controls: { type: 'boolean' }, plugin: { type: 'string' }, window: { type: 'string' } },
       ...{ 'no-recording': { type: 'boolean' } },
       ...{ help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' } },
     },
@@ -576,6 +577,14 @@ async function run(): Promise<number> {
           say(
             `#${one.id} ${one.name}: ${one.choices?.join(' | ') ?? `${one.least} … ${one.most}`} (${one.now})`,
           );
+        return RIGHT;
+      }
+      if (values.window) {
+        const { bytes, scale } = await pictureOf(folder, { id, plugin: values.plugin }, tools);
+        await writeFile(resolve(values.window), bytes);
+        say(
+          `Its window, with ${scale === 1 ? 'one pixel' : `${scale} pixels`} to a point: ${values.window}`,
+        );
         return RIGHT;
       }
       const { at, isNew } = await beginPage(folder, id);

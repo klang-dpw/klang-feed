@@ -32,7 +32,8 @@ the same of what was `moved`.
 
 `picture` leaves `picture.png` in a folder: the window of a VST3 as it comes, shown for some seconds while a chord and a note play
 through it. Many draw nothing without sound, or where nobody could see them, so it is in front of everything for that long. It
-answers with its size and the loudest that came out. A sampler has nothing to show or play until it holds a sample: it may
+answers with its size, how many pixels it has to a point, and the loudest that came out. With `--sharp` that is two: where this Mac
+has no Retina screen it makes one that is there for as long, and where macOS makes none (as on GitHub's Apple silicon Macs) it says so. A sampler has nothing to show or play until it holds a sample: it may
 be given settings to open first, in the form `play` leaves them.
 
 ```sh

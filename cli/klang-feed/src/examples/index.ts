@@ -19,7 +19,7 @@ import { bring } from '../bring.ts';
 import type { PageSound, Recipe } from '../documents.ts';
 import { digestOf, type FeedFolder, type MediaFile, Wrong } from '../folder.ts';
 import type { Controls, TestHost, Trial } from '../host.ts';
-import { newestOf } from '../new.ts';
+import { newestOf, webpOf } from '../new.ts';
 import { eachOpened } from '../validate/opened.ts';
 import { TOOL } from '../validate/report.ts';
 import { reason, type Web } from '../validate/web.ts';
@@ -317,6 +317,38 @@ export async function controls(
   }
 }
 
+/** A picture of a plugin's window as it opens, as WebP: on a Retina screen where this Mac has or makes one. */
+export async function pictureOf(
+  folder: FeedFolder,
+  { id, plugin }: { readonly id: string; readonly plugin?: string | undefined },
+  tools: Tools,
+): Promise<{ readonly bytes: Uint8Array; readonly scale: number }> {
+  const manifest = await newestOf(folder, id);
+  const work = await workFolder('picture');
+  try {
+    return await withPlugin(
+      folder,
+      manifest,
+      // The test host shows no other format's window.
+      { plugin, work, formats: ['VST3'], ...tools },
+      async (at) => {
+        const sharp = await tools.host.picture(at.bundle, at.nativeId, work, true);
+        const { scale } = answered(
+          sharp.how === 'answered'
+            ? sharp
+            : await tools.host.picture(at.bundle, at.nativeId, work, false),
+        );
+        return {
+          bytes: await webpOf(join(work, 'picture.png'), join(work, 'picture.webp')),
+          scale,
+        };
+      },
+    );
+  } finally {
+    await leaveFolder(work);
+  }
+}
+
 function whichOf({ contents }: KlangPackage, plugin: string | undefined): string {
   const names = contents.plugins.map(({ name }) => name);
   const which = plugin ?? (names.length === 1 ? names[0] : undefined);
@@ -339,12 +371,14 @@ async function withPlugin<T>(
     plugin,
     work,
     files = work,
+    formats = ['AU', 'VST3', 'CLAP'],
     host,
     web,
   }: Tools & {
     readonly plugin?: string | undefined;
     readonly work: string;
     readonly files?: string;
+    readonly formats?: readonly PackageBundle['format'][];
   },
   use: (at: Lying) => Promise<T>,
 ): Promise<T> {
@@ -365,7 +399,7 @@ async function withPlugin<T>(
     },
     async ({ architectures, ready }) => {
       if (done.length || !architectures.includes(mac)) return;
-      for (const format of ['AU', 'VST3', 'CLAP'] as const)
+      for (const format of formats)
         for (const bundle of bundles.filter((each) => each.format === format)) {
           const its = bundle.components.find((one) => one.plugin === which);
           const at = ready.find(
@@ -381,7 +415,7 @@ async function withPlugin<T>(
   );
   const [first] = done;
   if (first) return first.with;
-  throw faults[0] ?? new Wrong(`${which} has nothing that this Mac can play.`);
+  throw faults[0] ?? new Wrong(`${which} has no ${formats.join(', ')} that this Mac can play.`);
 }
 function answered<T>(trial: Trial<T>): T {
   if (trial.how === 'answered') return trial.said;

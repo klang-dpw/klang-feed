@@ -104,7 +104,8 @@ better words cost nothing, and after a new release all of them are made anew. Wi
 `examples.json`, and the package says exactly where the controls were, so that whoever has the plugin can start from there. A plugin has 4 at most, of 15 seconds and 2 MB a side.
 
 A page may also say what the plugin is `goodFor` (`"Drum rooms that ring too long"`), and what its main `controls` do (`{ "name": "Hold", "does": "Keeps the gate open after a hit." }`). A picture may
-have a `caption`.
+have a `caption`. `klang-feed page acme/gate --window new.webp` takes one of a VST3's window as it opens, at twice its size where this Mac can.
+Look at it before it takes the old one's place: a Mac without a graphics card draws no 3D.
 
 ## 3 · Add it
 
