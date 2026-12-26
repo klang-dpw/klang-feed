@@ -71,7 +71,7 @@ export interface Recorded {
 type Presets = NonNullable<KlangPackage['contents']['plugins'][number]['presets']>;
 
 export async function materialOf(
-  { title, play }: PageSound,
+  { play }: PageSound,
   { page, work, web }: { readonly page: string; readonly work: string; readonly web: Web | null },
 ): Promise<Material> {
   try {
@@ -99,10 +99,10 @@ export async function materialOf(
     return { ...own, name: basename(path).slice(65), path, sha256 };
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
-      throw new Wrong(`“${title}” plays a file that isn’t in ${page}.`);
-    throw new Wrong(
-      `“${title}” can’t be played: ${error instanceof Wrong ? error.message : reason(error)}`,
-    );
+      throw new Wrong(`It plays a file that isn’t in ${page}.`);
+    throw error instanceof Wrong
+      ? error
+      : new Wrong(`What it plays can’t be had: ${reason(error)}`);
   }
 }
 /**
@@ -127,7 +127,18 @@ export async function record(
   folder: FeedFolder,
   manifest: KlangPackage,
   sound: PageSound,
-  { material, credit, host, web }: Tools & { readonly material: Material; readonly credit: string },
+  {
+    material,
+    credit,
+    files,
+    host,
+    web,
+  }: Tools & {
+    readonly material: Material;
+    readonly credit: string;
+    /** Where the plugin's own file is brought to, for the next sound as well. */
+    readonly files: string;
+  },
 ): Promise<Recorded> {
   const { title, listen: alt, asItIs, program, play } = sound;
   const { score, bpm, seconds } = material;
@@ -145,7 +156,7 @@ export async function record(
     return await withPlugin(
       folder,
       manifest,
-      { plugin: sound.plugin, work, host, web },
+      { plugin: sound.plugin, work, files, host, web },
       async (at) => {
         const settings = [...(program ? [`#program=${program}`] : []), ...sound.set];
         const its = answered(await host.record(at.bundle, at.nativeId, work, settings));
@@ -228,8 +239,6 @@ export async function record(
         };
       },
     );
-  } catch (error) {
-    throw error instanceof Wrong ? new Wrong(`“${title}”: ${error.message}`) : error;
   } finally {
     await leaveFolder(work);
   }
@@ -329,9 +338,14 @@ async function withPlugin<T>(
   {
     plugin,
     work,
+    files = work,
     host,
     web,
-  }: Tools & { readonly plugin?: string | undefined; readonly work: string },
+  }: Tools & {
+    readonly plugin?: string | undefined;
+    readonly work: string;
+    readonly files?: string;
+  },
   use: (at: Lying) => Promise<T>,
 ): Promise<T> {
   const { bundles } = manifest.contents;
@@ -347,7 +361,7 @@ async function withPlugin<T>(
     {
       work,
       bring: (file) =>
-        bring(folder, { ...file, from: file.url ?? addressOf(file.sha256) }, { web, work }),
+        bring(folder, { ...file, from: file.url ?? addressOf(file.sha256) }, { web, work: files }),
     },
     async ({ architectures, ready }) => {
       if (done.length || !architectures.includes(mac)) return;

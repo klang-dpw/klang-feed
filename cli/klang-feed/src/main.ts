@@ -583,15 +583,16 @@ async function run(): Promise<number> {
         );
         return RIGHT;
       }
-      const { draft, made, kept } = await buildPage(folder, id, tools);
+      const { draft, made, kept, failed } = await buildPage(folder, id, tools);
       for (const title of made) say(`Made: ${title}`);
       for (const title of kept) say(`As it was: ${title}`);
+      for (const { title, why } of failed) say(`Not made: ${title}: ${why}`);
       if (!draft) say('The feed has this page already.');
       else {
         say(`Look at it, and listen, in ${join(draft, 'media')}. Then:`);
         say(`  klang-feed add ${draft}`);
       }
-      return RIGHT;
+      return failed.length ? WRONG : RIGHT;
     }
     case 'notes': {
       const path = resolve(needs(rest[0], 'which notes: a MIDI file, or a text'));

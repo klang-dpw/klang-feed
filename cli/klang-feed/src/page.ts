@@ -82,6 +82,8 @@ export interface Built {
   /** The titles of its sounds: made now, and taken along. */
   readonly made: readonly string[];
   readonly kept: readonly string[];
+  /** Those that can't be made as its source has them, and why. The draft is there without them. */
+  readonly failed: readonly { readonly title: string; readonly why: string }[];
 }
 /** Builds the next package of a plugin from its page's source. */
 export async function buildPage(folder: FeedFolder, id: string, tools: Tools): Promise<Built> {
@@ -97,19 +99,25 @@ export async function buildPage(folder: FeedFolder, id: string, tools: Tools): P
     const its: Its[] = await picturesOf(folder, id, page);
     const recipes: Recipe[] = [];
     let { plugins } = manifest.contents;
+    const failed: Built['failed'][number][] = [];
     for (const sound of page.sounds) {
-      const material = await materialOf(sound, { page: folder.pageOf(id), work, web: tools.web });
-      const had = hadOf(draft, sound, material);
-      (had ? kept : made).push(sound.title);
-      const now = had ?? (await record(folder, manifest, sound, { ...tools, material, credit }));
-      its.push(...now.media);
-      recipes.push(now.recipe);
-      const { presets } = now;
-      const name = now.media.flatMap(({ says }) =>
-        says.role === 'example' ? [says.plugin] : [],
-      )[0];
-      if (presets)
-        plugins = plugins.map((each) => (each.name === name ? { ...each, presets } : each));
+      const { title } = sound;
+      try {
+        const material = await materialOf(sound, { page: folder.pageOf(id), work, web: tools.web });
+        const had = hadOf(draft, sound, material);
+        const at = { ...tools, material, credit, files: work };
+        const now = had ?? (await record(folder, manifest, sound, at));
+        (had ? kept : made).push(title);
+        its.push(...now.media);
+        recipes.push(now.recipe);
+        const { presets } = now;
+        const of = now.media.flatMap(({ says }) => (says.role === 'example' ? says.plugin : []))[0];
+        if (presets) plugins = plugins.map((one) => (one.name === of ? { ...one, presets } : one));
+      } catch (error) {
+        if (!(error instanceof Wrong)) throw error;
+        // What the others were made into is kept: nobody waits for them twice.
+        failed.push({ title, why: error.message });
+      }
     }
     const next: KlangPackage = {
       ...{ ...manifest, links: page.links, contents: { ...manifest.contents, plugins } },
@@ -130,7 +138,7 @@ export async function buildPage(folder: FeedFolder, id: string, tools: Tools): P
     };
     const isSame = written(was) === written(next);
     if (isSame) await rm(at, { recursive: true, force: true });
-    return { draft: isSame ? null : at, made, kept };
+    return { draft: isSame ? null : at, made, kept, failed };
   } finally {
     await leaveFolder(work);
   }

@@ -133,7 +133,9 @@ test('a page is built from its source, and a sound made again only where what it
   const stops = async () =>
     (await check(folder, new Map())).wrong.flatMap((each) => (each.stops ? [each.line] : []));
   // As it began it says what the package says.
-  assert.deepStrictEqual(await buildPage(folder, id, tools), { draft: null, made: [], kept: [] });
+  assert.deepStrictEqual(await buildPage(folder, id, tools), {
+    ...{ draft: null, made: [], kept: [], failed: [] },
+  });
   assert.deepStrictEqual(await stops(), []);
 
   const tones = { ...{ sound: 'tones.flac', seconds: 1 }, credit: 'Nobody (CC0)' };
@@ -147,16 +149,22 @@ test('a page is built from its source, and a sound made again only where what it
   });
   const refused = async (one: object, why: RegExp) => {
     say([{ ...sound, ...one }]);
-    await assert.rejects(buildPage(folder, id, tools), why);
+    const [failed] = (await buildPage(folder, id, tools)).failed;
+    assert.match(failed?.why ?? '', why);
   };
   await refused({ plugin: undefined }, /Say which plugin: slow, right/);
   await refused({ plugin: 'right', set: [] }, /changes nothing/);
-  await refused({ play: { ...tones, sound: 'lost.flac' } }, /plays a file that isn’t in/);
+  await refused({ play: { ...tones, sound: 'lost.flac' } }, /It plays a file that isn’t in/);
   assert.match((await stops())[0] ?? '', /its sounds aren’t those/);
 
-  say([sound, { ...sound, title: 'Two tones?', set: ['Gain=1.5'] }]);
+  // One that can't be made loses nobody theirs.
+  const loud = { ...sound, title: 'Two tones?', set: ['Gain=1.5'] };
+  say([sound, { ...loud, title: 'Lost', set: ['Gain=9'] }, loud]);
+  const partly = await buildPage(folder, id, tools);
+  assert.deepStrictEqual([partly.made.length, partly.failed[0]?.title], [2, 'Lost']);
+  say([sound, loud]);
   const first = await buildPage(folder, id, tools);
-  assert.deepStrictEqual(first.made, ['Two tones!', 'Two tones?']);
+  assert.deepStrictEqual(first.kept, ['Two tones!', 'Two tones?']);
   await add(folder, first.draft ?? assert.fail());
   assert.deepStrictEqual(await stops(), []);
   const newest = async () => {
