@@ -5,6 +5,7 @@ import type { PluginFile } from '@klang-feed/feed/write';
 import {
   ENDINGS,
   inMemory,
+  isNotes,
   isRecording,
   type KlangPackage,
   type PackageFile,
@@ -63,20 +64,21 @@ export async function make(folder: FeedFolder, of: Revision): Promise<Made> {
     const media = new Map<string, Uint8Array<ArrayBuffer>>();
     const pictures: Uint8Array<ArrayBuffer>[] = [];
     const sounds: Uint8Array<ArrayBuffer>[] = [];
+    const notes: Uint8Array<ArrayBuffer>[] = [];
     for (const { name, bytes } of await folder.media(of)) {
       const its = manifest.media.find((each) => each.sha256 === sha256(bytes));
       if (!its)
         throw new Wrong(
-          `media/${name} is nothing that its manifest names. Delete it, or make a draft with --picture or “klang-feed example”`,
+          `media/${name} is nothing that its manifest names. Delete it, or say it in its page/page.json and build that with “klang-feed page”`,
         );
       media.set(mediaPath(of.id, its.sha256, ENDINGS[its.type]), bytes);
-      (isRecording(its) ? sounds : pictures).push(bytes);
+      (isNotes(its) ? notes : isRecording(its) ? sounds : pictures).push(bytes);
     }
     for (const { sha256: example } of await folder.recipes(of))
       if (!manifest.media.some((each) => each.role === 'example' && each.sha256 === example))
         throw new Wrong(`examples.json says how ${example} was made, which its manifest hasn’t`);
     const parts: Uint8Array[] = [];
-    for await (const part of pack(text, { pictures, sounds: sounds.map(inMemory) }, SUMS))
+    for await (const part of pack(text, { pictures, sounds: sounds.map(inMemory), notes }, SUMS))
       parts.push(part);
     const bytes = new Uint8Array(Buffer.concat(parts));
 

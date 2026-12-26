@@ -10,7 +10,7 @@
 #include <unistd.h>
 
 enum { RIGHT, FORGETS, BROKEN, CRASHES, HANGS, REFUSES, EMPTY, LATE, MIDI, SILENT, LOUDER, RENAMED, DELAYED, NARROW, UPSET,
-  DRIVEN, ENDLESS, STATELESS, STALE, SLOW, GONE, COUNT };
+  DRIVEN, ENDLESS, STATELESS, STALE, SLOW, TUNED, GONE, COUNT };
 #ifdef NEXT
 static const bool next = true;
 #else
@@ -25,13 +25,13 @@ static const char* const effect[] = {CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUG
 #define ONE(id) {CLAP_VERSION_INIT, "org.example." id, "Example " id, "Acme", "", "", "", "1.2.3", "", effect}
 static const clap_plugin_descriptor_t each[COUNT] = {ONE("right"), ONE("forgets"), ONE("broken"), ONE("crashes"), ONE("hangs"), ONE("refuses"),
   ONE("empty"), ONE("late"), ONE("midi"), ONE("silent"), ONE("louder"), ONE("renamed"), ONE("delayed"), ONE("narrow"), ONE("upset"),
-  ONE("driven"), ONE("endless"), ONE("stateless"), ONE("stale"), ONE("slow"), ONE("gone")};
+  ONE("driven"), ONE("endless"), ONE("stateless"), ONE("stale"), ONE("slow"), ONE("tuned"), ONE("gone")};
 
 // SLOW is right for a host that is one: its gain counts once the main thread came by; it holds sound back by 64 frames once it
 // was started anew, for which it asks; and it adds what it played half a second before.
 enum { HELD = 64, ECHO = 24000, ROOM = ECHO + 2 * HELD };
 typedef struct { clap_plugin_t plugin; int kind; double gain, later, shown; bool held; const clap_host_t* host;
-  int started, at; float past[2][ROOM]; } Self;
+  int started, at; float past[2][ROOM]; double loud, turns; int key; } Self;
 static Self* of(const clap_plugin_t* plugin) { return plugin->plugin_data; }
 
 static uint32_t ports(const clap_plugin_t* p, bool in) { return (void)p, (void)in, 1; }
@@ -120,6 +120,27 @@ static clap_process_status process(const clap_plugin_t* p, const clap_process_t*
     return CLAP_PROCESS_CONTINUE;
   }
   // One that plays notes, told in MIDI alone, and breaks when its control moves under one.
+  // One in tune plays each key from the very frame it was asked for, and half as loud where nobody says which beat it is.
+  if (of(p)->kind == TUNED) {
+    const clap_event_transport_t* music = block->transport;
+    const double beat = music ? (double)music->song_pos_beats / CLAP_BEATTIME_FACTOR : -1;
+    const bool in_time = music && fabs(beat - (double)music->song_pos_seconds / CLAP_SECTIME_FACTOR * music->tempo / 60) < 1e-6;
+    for (uint32_t i = 0, next_one = 0; i < block->frames_count; i++) {
+      for (; next_one < block->in_events->size(block->in_events); next_one++) {
+        const clap_event_midi_t* event = (const clap_event_midi_t*)block->in_events->get(block->in_events, next_one);
+        if (event->header.time > i) break;
+        if (event->header.type != CLAP_EVENT_MIDI) continue;
+        const bool on = event->data[0] >> 4 == 9;
+        if (on) of(p)->key = event->data[1], of(p)->loud = event->data[2] / 127.0, of(p)->turns = 0;
+        else if (event->data[1] == of(p)->key) of(p)->loud = 0;
+      }
+      const double heard = of(p)->loud * (in_time ? 1 : 0.5) * of(p)->gain * 0.5;
+      for (uint32_t channel = 0; channel < 2; channel++)
+        block->audio_outputs[0].data32[channel][i] = (float)(heard * cos(6.283185307179586 * of(p)->turns));
+      of(p)->turns += 440 * pow(2, (of(p)->key - 69) / 12.0) / 48000;
+    }
+    return CLAP_PROCESS_CONTINUE;
+  }
   const float tone = !of(p)->held ? 0 : of(p)->gain == 2 ? NAN : 0.5f;
   // Louder at once, or only once somebody moved its control.
   const float also = of(p)->kind == SILENT ? 0 : !next ? 1 : of(p)->kind == LOUDER ? 1.1f :
@@ -135,7 +156,7 @@ static const void* extension(const clap_plugin_t* p, const char* id) {
   if (!strcmp(id, CLAP_EXT_AUDIO_PORTS)) return &audio;
   if (!strcmp(id, CLAP_EXT_PARAMS)) return &params;
   if (!strcmp(id, CLAP_EXT_LATENCY)) return &latency;
-  if (!strcmp(id, CLAP_EXT_NOTE_PORTS) && of(p)->kind == MIDI) return &note_ports;
+  if (!strcmp(id, CLAP_EXT_NOTE_PORTS) && (of(p)->kind == MIDI || of(p)->kind == TUNED)) return &note_ports;
   return strcmp(id, CLAP_EXT_STATE) || of(p)->kind == STATELESS ? NULL : &state;
 }
 static uint32_t plugins(const clap_plugin_factory_t* f) { return (void)f, alone ? 1 : next ? GONE : COUNT; }

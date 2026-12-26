@@ -104,14 +104,14 @@ export async function outOfPackage(
 ): Promise<Given & { readonly carried: readonly string[] }> {
   // The whole of it before any of it is used.
   await checkPackage(path);
-  return withPackage(path, async ({ manifest, pictures, sounds, carried }) => {
+  return withPackage(path, async ({ manifest, pictures, notes, sounds, carried }) => {
     const files: string[] = [];
     for (const each of carried) {
       const into = join(work, `${each.sha256}.${each.archive}`);
       await takeOut(each, into);
       files.push(into);
     }
-    const all = new Map(pictures);
+    const all = new Map([...pictures, ...notes]);
     for (const { sha256, parts } of sounds)
       all.set(sha256, new Uint8Array(Buffer.concat(await Array.fromAsync(parts()))));
     const media = manifest.media.map(({ sha256, role, type }, index) => ({

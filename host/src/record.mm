@@ -304,5 +304,9 @@ NSDictionary* recorded(Bundle& bundle, const std::string& nativeId, const std::s
   const size_t channels = size_t(std::max(given ? one->inputs : 1, one->outputs));
   if (given) leave(in, 0, length, channels, soundAt(folder, @"before"));
   leave(out, begins, length, channels, soundAt(folder, @"example"));
-  return @{@"channels" : @(channels), @"frames" : @(length), @"delay" : number(delay), @"set" : set};
+  NSMutableArray* programs = [NSMutableArray array];
+  for (const auto& each : one->programs()) [programs addObject:text(each)];
+  return @{
+    @"channels" : @(channels), @"frames" : @(length), @"delay" : number(delay), @"set" : set, @"programs" : programs
+  };
 }

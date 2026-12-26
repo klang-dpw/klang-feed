@@ -169,6 +169,8 @@ function wrongNames(
   }
   return wrong;
 }
+/** What a page may be made of, beside its page.json. */
+const SOURCE = /^[a-z0-9][a-z0-9-]{0,63}\.(?:webp|flac|wav|mid)$/;
 /** A list that somebody else than the tool wrote in. That it lags behind the packages is no proposal's doing. */
 async function wrongInList(folder: FeedFolder): Promise<string[]> {
   const [list, { list: made }] = [await folder.text(LIST), await folder.settings()];
@@ -299,7 +301,14 @@ async function lyingIn(folder: FeedFolder) {
       isName,
     )) {
       const at = `${top}/${name}/${plugin}`;
-      const revisions = await walk(at, (file) => file === 'README.md', isRevision);
+      const all = await walk(
+        at,
+        (file) => file === 'README.md',
+        (one) => isRevision(one) || one === 'page',
+      );
+      const revisions = all.filter(isRevision);
+      if (all.length > revisions.length)
+        await walk(`${at}/page`, (file) => file === 'page.json' || SOURCE.test(file), null);
       if (!revisions.length) wrong.push(`${at} holds no package. Delete it`);
       for (const revision of revisions) {
         const its = (file: string) =>
@@ -307,7 +316,7 @@ async function lyingIn(folder: FeedFolder) {
         for (const media of await walk(`${at}/${revision}`, its, (one) => one === 'media'))
           await walk(
             `${at}/${revision}/${media}`,
-            (file) => /^[A-Za-z0-9][\w-]*\.(?:webp|flac)$/.test(file),
+            (file) => /^[A-Za-z0-9][\w-]*\.(?:webp|flac|mid)$/.test(file),
             null,
           );
       }

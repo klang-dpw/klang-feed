@@ -7,7 +7,8 @@
  *     feed/approvals/<n>/                           each approval: the roles it signed, and its policy to read
  *     publishers/<publisher>/publisher.json         who that is, where others send packages (open.ts)
  *     publishers/<publisher>/<plugin>/README.md     the plugin's page, made from its newest revision (pages.ts)
- *     publishers/<publisher>/<plugin>/<revision>/   manifest.json, media/, and hosted.json
+ *     publishers/<publisher>/<plugin>/page/         page.json, what its page is made of, and the files that names (page.ts)
+ *     publishers/<publisher>/<plugin>/<revision>/   manifest.json, media/, hosted.json, and examples.json
  *     files/<sha256>.<archive>                      plugins' files the feed serves itself
  */
 import { createHash, randomUUID } from 'node:crypto';
@@ -34,7 +35,9 @@ import {
   decisions,
   type Hosted,
   hosted,
+  type Page,
   type Publisher,
+  page,
   publisher,
   type Recipe,
   recipes,
@@ -65,6 +68,8 @@ export interface Approval {
   readonly policy: Uint8Array;
 }
 
+/** Beside a plugin's revisions, which are numbers. */
+const PAGE = 'page';
 const ROOT = /^([1-9]\d*)\.root\.json$/;
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 const orNull = <T>(work: Promise<T>): Promise<T | null> =>
@@ -373,6 +378,7 @@ export class FeedFolder {
     for (const publisher of await foldersIn(top))
       for (const plugin of await foldersIn(join(top, publisher)))
         for (const name of await foldersIn(join(top, publisher, plugin))) {
+          if (name === PAGE) continue;
           const id = `${publisher}/${plugin}`;
           const folder = join(top, id, name);
           if (!ID.test(id) || !/^[1-9]\d{0,9}$/.test(name))
@@ -399,6 +405,22 @@ export class FeedFolder {
     this.#json(`publishers/${name}/publisher.json`, publisher);
   /** A plugin's page as it lies there; null: it has none. */
   page = (id: string): Promise<string | null> => this.text(`publishers/${id}/README.md`);
+  // What a plugin's page is made of.
+
+  pageOf = (id: string): string => join(this.path, 'publishers', id, PAGE);
+  source = (id: string): Promise<Page | null> =>
+    this.#json(`publishers/${id}/${PAGE}/page.json`, page);
+  /** The pictures and music beside it. */
+  async sourceFiles(id: string): Promise<MediaFile[]> {
+    const names = (await namesIn(this.pageOf(id))).filter((name) => name !== 'page.json');
+    return Promise.all(
+      names.map(async (name) => ({ name, bytes: await bytesAt(join(this.pageOf(id), name)) })),
+    );
+  }
+  async keepSource(id: string, says: Page, files: readonly MediaFile[]): Promise<void> {
+    for (const { name, bytes } of files) await place(join(this.pageOf(id), name), bytes);
+    await place(join(this.pageOf(id), 'page.json'), written(says));
+  }
   /** What a file for people says; null: there is none. */
   text = (path: string): Promise<string | null> => orNull(textAt(join(this.path, path)));
   async hosted(of: Revision): Promise<Hosted['files']> {

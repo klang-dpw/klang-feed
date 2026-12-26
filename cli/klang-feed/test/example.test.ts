@@ -1,23 +1,18 @@
 import assert from 'node:assert/strict';
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { examplesOf, FLAC_HEAD, isOnlySound, writeManifest } from '@klang-feed/package';
 import { ONE, PICTURE } from '../../../packages/package/test/examples.ts';
 import { add } from '../src/add.ts';
-import { again, controls, example } from '../src/examples/index.ts';
+import { check } from '../src/check.ts';
+import { controls } from '../src/examples/index.ts';
 import { loudness } from '../src/examples/loudness.ts';
+import { forHost, readMidi, scoreOf, textOf, writeMidi } from '../src/examples/midi.ts';
 import { flacOf, readSound, type Sound } from '../src/examples/sound.ts';
 import { make } from '../src/made.ts';
+import { beginPage, buildPage } from '../src/page.ts';
 import { recover } from '../src/recover.ts';
 import { sounds } from '../src/validate/sounds.ts';
 import { fixturePackage, fixtureZip, host, makeFixture, root } from './fixture.ts';
@@ -53,7 +48,7 @@ test('it is recorded as a DAW plays it: settled, without its delay, and with its
     said: {
       ...{ host: 'klang-test-host/1', format: 'CLAP', processor: await host.mac() },
       ...{ channels: 2, frames: RATE, delay: 64 },
-      set: [{ id: '7', name: 'Gain', value: 0.5, says: '0.5' }],
+      ...{ programs: [], set: [{ id: '7', name: 'Gain', value: 0.5, says: '0.5' }] },
     },
   });
   assert.deepStrictEqual(floats(join(folder, 'before.f32')), samples);
@@ -105,105 +100,202 @@ test('a FLAC holds the sound to its last bit, and nothing beside it', async () =
   );
 });
 
-test('an example goes into the plugin’s draft with how it was made, and is made again from that', async () => {
-  using studio = new Studio();
+/** A maker’s folder with a plugin of the fixture’s, whose page has a source, and what it says. */
+async function withPage(studio: Studio, id: string, ids: readonly string[]) {
   await studio.begin();
   const zip = fixtureZip('build/Fixture.clap', join(studio.top, 'fixture.zip'));
-  const id = 'acme/slow';
-  const said = await fixturePackage({
-    ...{ id, revision: 1, bundle: 'build/Fixture.clap', ids: ['slow', 'right'], zip },
-  });
+  const said = await fixturePackage({ id, revision: 1, bundle: 'build/Fixture.clap', ids, zip });
   const from = join(studio.top, 'theirs');
   mkdirSync(join(from, 'media'), { recursive: true });
   writeFileSync(join(from, 'media/window.webp'), PICTURE);
   const permission = { basis: 'own', reference: null, source: null } as const;
-  const manifest = {
-    ...{ ...said, media: ONE.media },
-    install: said.install.map((way) => ({ ...way, permission })),
-  };
-  writeFileSync(join(from, 'manifest.json'), await writeManifest(manifest));
+  const install = said.install.map((way) => ({ ...way, permission }));
+  writeFileSync(
+    join(from, 'manifest.json'),
+    await writeManifest({ ...said, media: ONE.media, install }),
+  );
   await add(studio.folder, from, { files: [zip] });
+  assert.ok((await beginPage(studio.folder, id)).isNew);
+  assert.ok(!(await beginPage(studio.folder, id)).isNew);
+  const at = studio.folder.pageOf(id);
+  const page = (await studio.folder.source(id)) ?? assert.fail();
+  const say = (sounds: readonly object[], more: object = {}) =>
+    writeFileSync(join(at, 'page.json'), JSON.stringify({ ...page, ...more, sounds }));
+  return { at, page, say };
+}
+const tools = { host, web: null };
 
-  const sound = join(studio.top, 'tones.flac');
-  writeFileSync(sound, await flacOf(music(), 0, studio.top));
-  const asked = {
-    ...{ id, plugin: 'slow', sound, from: 0, seconds: 1, title: 'Two tones!', set: ['Gain=0.5'] },
-    ...{ alt: 'They come back half a second later', credit: 'Nobody (CC0)', asItIs: false },
+test('a page is built from its source, and a sound made again only where what it is made of changed', async () => {
+  using studio = new Studio();
+  const { folder } = studio;
+  const id = 'acme/slow';
+  const { at, page, say } = await withPage(studio, id, ['slow', 'right']);
+  const stops = async () =>
+    (await check(folder, new Map())).wrong.flatMap((each) => (each.stops ? [each.line] : []));
+  // As it began it says what the package says.
+  assert.deepStrictEqual(await buildPage(folder, id, tools), { draft: null, made: [], kept: [] });
+  assert.deepStrictEqual(await stops(), []);
+
+  const tones = { ...{ sound: 'tones.flac', seconds: 1 }, credit: 'Nobody (CC0)' };
+  writeFileSync(join(at, 'tones.flac'), await flacOf(music(), 0, studio.top));
+  const sound = {
+    ...{ title: 'Two tones!', listen: 'They come back half a second later' },
+    ...{ plugin: 'slow', play: tones, set: ['Gain=0.5'] },
   };
-  const tools = { host, web: null };
-  assert.deepStrictEqual((await controls(studio.folder, { id, plugin: 'slow' }, tools))[0], {
+  assert.deepStrictEqual((await controls(folder, { id, plugin: 'slow' }, tools))[0], {
     ...{ id: '7', name: 'Gain', least: '0', usual: '1', most: '2', now: '1' },
   });
-  await assert.rejects(
-    example(studio.folder, { ...asked, plugin: undefined }, tools),
-    /--plugin: slow, right/,
-  );
-  await assert.rejects(
-    example(studio.folder, { ...asked, plugin: 'right', set: [] }, tools),
-    /changes nothing/,
-  );
-  const drafted = await example(studio.folder, asked, tools);
-  const [{ example: one, before: dry } = assert.fail()] = examplesOf(drafted.manifest);
-  assert.deepStrictEqual(
-    [one.title, one.settings, one.version, one.matched, one.credit, dry?.credit],
-    ['Two tones!', 'Gain 0.5', '1.1.0', true, 'Example Audio', 'Nobody (CC0)'],
-  );
-  const heard = async (name: string) =>
-    loudness(
-      await readSound(join(drafted.folder, 'media', name), { from: 0, seconds: 1 }, studio.top),
-    );
-  const [wet, was] = [await heard('two-tones.flac'), await heard('two-tones-before.flac')];
-  assert.ok(
-    Math.abs((wet as number) - (was as number)) < 0.1 && Math.abs((was as number) + 18) < 0.1,
-  );
+  const refused = async (one: object, why: RegExp) => {
+    say([{ ...sound, ...one }]);
+    await assert.rejects(buildPage(folder, id, tools), why);
+  };
+  await refused({ plugin: undefined }, /Say which plugin: slow, right/);
+  await refused({ plugin: 'right', set: [] }, /changes nothing/);
+  await refused({ play: { ...tones, sound: 'lost.flac' } }, /plays a file that isn’t in/);
+  assert.match((await stops())[0] ?? '', /its sounds aren’t those/);
 
-  // One whose title comes to the same name takes nothing of the first away.
-  const aside = join(studio.top, 'aside');
-  cpSync(drafted.folder, aside, { recursive: true });
-  const other = { ...asked, title: 'Two tones?', set: ['Gain=1.5'] };
-  const both = await example(studio.folder, other, tools);
-  assert.strictEqual(examplesOf(both.manifest).length, 2);
-  assert.strictEqual(
-    readdirSync(join(both.folder, 'media')).length,
-    new Set(both.manifest.media.map(({ sha256 }) => sha256)).size,
-  );
-  rmSync(both.folder, { recursive: true });
-  cpSync(aside, drafted.folder, { recursive: true });
-
-  // Another of the same title takes its place, with what it was heard against.
-  const later = await example(studio.folder, { ...asked, set: ['Gain=0.5'], asItIs: true }, tools);
+  say([sound, { ...sound, title: 'Two tones?', set: ['Gain=1.5'] }]);
+  const first = await buildPage(folder, id, tools);
+  assert.deepStrictEqual(first.made, ['Two tones!', 'Two tones?']);
+  await add(folder, first.draft ?? assert.fail());
+  assert.deepStrictEqual(await stops(), []);
+  const newest = async () => {
+    const of = (await folder.revisions()).at(-1) ?? assert.fail();
+    return { of, made: await make(folder, of), recipes: await folder.recipes(of) };
+  };
+  const { made, recipes } = await newest();
+  const [one = assert.fail(), two = assert.fail()] = examplesOf(made.manifest);
+  // What both are heard against is there once, and the two files have names of their own.
   assert.deepStrictEqual(
-    later.manifest.media.map(({ role }) => role),
-    ['interface', 'before', 'example'],
+    [made.media.size, recipes.length, one.before?.sha256 === two.before?.sha256],
+    [4, 2, true],
   );
-  await add(studio.folder, later.folder);
-  const of = (await studio.folder.revisions()).at(-1) ?? assert.fail();
-  assert.strictEqual((await studio.folder.recipes(of)).length, 1);
-  assert.strictEqual((await make(studio.folder, of)).media.size, 3);
-  // Whoever says that both are equally loud is held to it.
-  const made = await make(studio.folder, of);
-  const saying = (matched: boolean) => ({
-    ...made.manifest,
-    media: made.manifest.media.map((each) =>
-      each.role === 'example' ? { ...each, matched } : each,
-    ),
+  assert.deepStrictEqual(
+    [one.example.settings, one.example.version, one.example.matched, one.example.credit],
+    ['Gain 0.5', '1.1.0', true, 'Example Audio'],
+  );
+  assert.deepStrictEqual(one.example.start, {
+    ...{ program: null, set: [{ id: '7', name: 'Gain', value: 0.5, says: '0.5' }] },
+    ...{ format: 'CLAP', nativeId: 'org.example.slow' },
   });
+  assert.strictEqual(one.before?.credit, 'Nobody (CC0)');
+  const heard = async (sha256: string) => {
+    const path = join(studio.top, `${sha256}.flac`);
+    writeFileSync(path, made.media.get(`media/${id}/${sha256}.flac`) ?? assert.fail());
+    return loudness(await readSound(path, { from: 0, seconds: 1 }, studio.top)) as number;
+  };
+  const [wet, dry] = [await heard(one.example.sha256), await heard(one.before.sha256)];
+  assert.ok(Math.abs(wet - dry) < 0.1 && Math.abs(dry + 18) < 0.1);
+
+  // Other words make no other sound, and another setting makes one of them.
+  const tagline = 'A better line.';
+  const product = { ...page.product, tagline, goodFor: ['Tones that come back'] };
+  say(
+    [
+      { ...sound, listen: 'Louder first' },
+      { ...sound, title: 'Two tones?', set: ['Gain=1.2'] },
+    ],
+    {
+      product,
+    },
+  );
+  const second = await buildPage(folder, id, tools);
+  assert.deepStrictEqual([second.made, second.kept], [['Two tones?'], ['Two tones!']]);
+  await add(folder, second.draft ?? assert.fail());
+  const later = await newest();
+  const [again = assert.fail()] = examplesOf(later.made.manifest);
+  assert.deepStrictEqual(
+    [again.example.sha256, again.example.alt, later.made.manifest.product.tagline],
+    [one.example.sha256, 'Louder first', tagline],
+  );
+  assert.strictEqual((await buildPage(folder, id, tools)).draft, null);
+
+  // Whoever says that both are equally loud is held to it.
+  say([{ ...sound, asItIs: true }]);
+  await add(folder, (await buildPage(folder, id, tools)).draft ?? assert.fail());
+  const asItIs = await newest();
   const heardOf = async (matched: boolean) => {
-    const [look] = await sounds({ ...made, manifest: saying(matched) }, studio.top);
+    const media = asItIs.made.manifest.media.map((each) =>
+      each.role === 'example' ? { ...each, matched } : each,
+    );
+    const manifest = { ...asItIs.made.manifest, media };
+    const [look] = await sounds({ ...asItIs.made, manifest }, studio.top);
     return look?.found ?? look?.saw;
   };
   assert.strictEqual(await heardOf(false), 'right');
   assert.match((await heardOf(true)) ?? '', /equally loud, and it is 1\.\d dB quieter/);
-  await assert.rejects(again(studio.folder, { id, sounds: [zip] }, tools), /made of tones.flac/);
-  const anew = await again(studio.folder, { id, sounds: [sound] }, tools);
-  assert.deepStrictEqual(anew.manifest.media, later.manifest.media);
 
   // How they were made is nowhere but in the folder: whoever lost it is told, and held up by nothing.
   await studio.approve();
   await studio.publish();
   for (const lost of ['publishers', 'drafts'])
-    rmSync(join(studio.folder.path, lost), { recursive: true });
-  const { notes } = await recover(studio.folder, studio.place.source);
+    rmSync(join(folder.path, lost), { recursive: true, force: true });
+  const { notes } = await recover(folder, studio.place.source);
   assert.match(notes.join(), /sound examples of acme\/slow/);
-  assert.strictEqual((await studio.folder.recipes(of)).length, 0);
+});
+
+test('an instrument plays its notes, from the very frame, in time', async () => {
+  using studio = new Studio();
+  const { folder } = studio;
+  const id = 'acme/tuned';
+  const { at, say } = await withPage(studio, id, ['tuned']);
+  const score = scoreOf('bpm 120\nbeats 4\n0 A3 1 127\n1.5 A4 E5 0.5 64 # two keys\n');
+  writeFileSync(join(at, 'phrase.mid'), writeMidi(score));
+  say([
+    {
+      ...{ title: 'A phrase', listen: 'Two notes', set: [] },
+      play: { notes: 'phrase.mid', credit: 'Nobody (CC0)' },
+    },
+  ]);
+  const { draft } = await buildPage(folder, id, tools);
+  await add(folder, draft ?? assert.fail());
+  const { manifest, media } = await make(
+    folder,
+    (await folder.revisions()).at(-1) ?? assert.fail(),
+  );
+  const [{ example, before, notes } = assert.fail()] = examplesOf(manifest);
+  assert.deepStrictEqual([before, example.frames, example.matched], [null, 2 * RATE, true]);
+  const file = media.get(`media/${id}/${notes?.sha256}.mid`) ?? assert.fail();
+  assert.deepStrictEqual(readMidi(file), score);
+
+  // Raw, as the host plays it: silent before each note, at its full loudness only where the beat is told.
+  const raw = join(studio.top, 'raw');
+  mkdirSync(raw);
+  writeFileSync(join(raw, 'in.notes'), forHost(score, 2 * RATE, RATE));
+  assert.strictEqual((await host.record(fixture, 'org.example.tuned', raw, [])).how, 'answered');
+  const heard = floats(join(raw, 'example.f32'));
+  const peak = (from: number, to: number) =>
+    heard.slice(from * 2, to * 2).reduce((most, each) => Math.max(most, Math.abs(each)), 0);
+  assert.ok(Math.abs(peak(0, 480) - 0.5) < 1e-3);
+  assert.strictEqual(peak(RATE / 2, RATE * 0.75), 0);
+  assert.ok(Math.abs((heard[RATE * 1.5] as number) - (0.5 * 64) / 127) < 1e-3);
+});
+
+test('notes are read from any MIDI file, and written one way, as a file and as text', () => {
+  const text = 'bpm 96\nbeats 8\n0 C2 1.5 100\n1.5 C3 Eb3 G3 0.5 70\n2 @10 C2 0.25 110\n';
+  const score = scoreOf(text);
+  assert.strictEqual(textOf(score), text);
+  assert.deepStrictEqual(readMidi(writeMidi(score)), score);
+  assert.deepStrictEqual(writeMidi(readMidi(writeMidi(score))), writeMidi(score));
+  // Two tracks, a name, a note that ends by a silent one with no kind of its own, and another kind of event.
+  const track = (...bytes: number[]) => [0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, bytes.length, ...bytes];
+  const theirs = Uint8Array.from([
+    ...[0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 2, 0, 96],
+    ...track(0, 0xff, 0x03, 2, 0x48, 0x69, 0, 0xff, 0x51, 3, 0x09, 0x27, 0xc0, 0, 0xff, 0x2f, 0),
+    ...track(0, 0xc0, 5, 0, 0x90, 60, 90, 96, 60, 0, 0x81, 0x40, 0xff, 0x2f, 0),
+  ]);
+  assert.deepStrictEqual(readMidi(theirs), {
+    ...{ bpm: 100, beats: 3 },
+    notes: [{ at: 0, length: 1, key: 60, velocity: 90, channel: 1 }],
+  });
+  for (const [wrong, why] of [
+    ['0 C3 1 90', /it begins after the end|Say how long/],
+    ['bpm 96\nbeats 4\n5 C3 1 90', /begins after the end/],
+    ['bpm 96\nbeats 4\n0 H3 1 90', /“H3” is no key/],
+    ['bpm 96\nbeats 4\n0 C3 1 190', /from 1 to 127/],
+    ['bpm 900\nbeats 4\n0 C3 1 90', /A tempo is from/],
+    ['bpm 96\nbeats 4', /no note in it/],
+  ] as const)
+    assert.throws(() => scoreOf(wrong), why);
+  assert.throws(() => readMidi(theirs.slice(0, 50)), /breaks off/);
 });

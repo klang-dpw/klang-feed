@@ -177,14 +177,95 @@ export const hosted = z.strictObject({
 });
 export type Hosted = z.infer<typeof hosted>;
 
-/** `<revision>/examples.json`: how each of its sound examples was made, for whoever makes it again. */
+/**
+ * `page/page.json` of a plugin: what its page says, shows and plays, which people and agents write. A package's page is made
+ * of it (page.ts), so that it can be made again, changed and made better, whatever release it is of.
+ */
+const words = (most: number) =>
+  z
+    .string()
+    .check(z.minLength(1), z.maxLength(most), z.regex(PLAIN, 'is no plain text on one line'));
+const address = z.nullable(z.string().check(z.refine(isAddress, 'is no https address')));
+/** A file beside it. */
+const beside = (ending: string) =>
+  z
+    .string()
+    .check(
+      z.regex(
+        new RegExp(`^[a-z0-9][a-z0-9-]{0,63}\\.${ending}$`),
+        `is no name of a file here, as window.${ending}`,
+      ),
+    );
+export const page = z.strictObject({
+  format: z.literal('klang-page/1'),
+  product: z.strictObject({
+    ...{ name: words(180), maker: words(180), tagline: words(140), summary: words(600) },
+    description: z.string().check(z.minLength(1), z.maxLength(8000)),
+    features: z.array(words(320)),
+    categories: z.array(words(100)),
+    notes: z.array(words(320)),
+    goodFor: z.optional(z.array(words(120))),
+    controls: z.optional(z.array(z.strictObject({ name: words(80), does: words(200) }))),
+  }),
+  links: z.strictObject({ website: address, manual: address, source: address }),
+  pictures: z.array(
+    z.strictObject({
+      file: beside('webp'),
+      role: z._default(z.enum(['interface', 'artwork']), 'interface'),
+      alt: words(320),
+      caption: z.optional(words(200)),
+      credit: words(180),
+    }),
+  ),
+  sounds: z.array(
+    z.strictObject({
+      title: words(80),
+      /** What to listen for. */
+      listen: words(320),
+      /** Which of the package's plugins; without it, its only one. */
+      plugin: z.optional(words(180)),
+      play: z.union([
+        z.strictObject({
+          /** Sound to put through it: a file beside this, or one at an address, by its digest. */
+          sound: z.union([
+            z.string().check(z.regex(/^[a-z0-9][a-z0-9-]{0,63}\.(?:flac|wav)$/)),
+            z.strictObject({
+              url: z.string().check(z.refine(isAddress, 'is no https address')),
+              sha256: digest,
+            }),
+          ]),
+          from: z._default(z.number().check(z.minimum(0)), 0),
+          seconds: z.number().check(z.positive()),
+          /** Its tempo, for an echo or a gate that keeps time. */
+          bpm: z.optional(z.number().check(z.positive())),
+          credit: words(180),
+        }),
+        z.strictObject({ notes: beside('mid'), credit: words(180) }),
+      ]),
+      /** A preset of the plugin's own, chosen before anything else is set. */
+      program: z.optional(words(180)),
+      /** `<control>=<words>`, in the plug-in's own, or `<control>:=<number>`; a control is its name, or `#<id>`. */
+      set: z._default(z.array(words(320)), []),
+      /** Where its controls are, in a person's words; without it, in the plug-in's. */
+      settings: z.optional(words(320)),
+      /** The change in level is what the plugin does: it stays. */
+      asItIs: z._default(z.boolean(), false),
+    }),
+  ),
+});
+export type Page = z.infer<typeof page>;
+export type PageSound = Page['sounds'][number];
+
+/** `<revision>/examples.json`: how each of its sound examples was made, as nobody can tell it from the sound. */
 export const recipes = z.strictObject({
   format: z.literal('klang-examples/1'),
   examples: z.array(
     z.strictObject({
       /** The example, as its package names it. */
       sha256: digest,
-      /** The sound that was played: the file as it was given, and which part of it. */
+      /** Of all that it was made from. Whatever would be made of the same is this one. */
+      key: digest,
+      /** What was played, sound or notes: the file as it was given, and which part of it. */
       material: z.strictObject({
         name: say,
         sha256: digest,
@@ -195,15 +276,10 @@ export const recipes = z.strictObject({
       format: z.enum(['AU', 'VST3', 'CLAP']),
       nativeId: z.string(),
       processor: z.enum(['arm64', 'x86_64']),
-      /** The controls that were set: each by its ID, with its value as the format has it, and what the plug-in calls that. */
-      set: z.array(
-        z.strictObject({ id: z.string(), name: z.string(), value: z.number(), says: z.string() }),
-      ),
-      /** By how much each side was made louder, in dB. */
-      gains: z.strictObject({ before: z.number(), example: z.number() }),
+      /** By how much each side was made louder, in dB; null: there is none before it. */
+      gains: z.strictObject({ before: z.nullable(z.number()), example: z.number() }),
       madeWith: say,
     }),
   ),
 });
-export type Recipes = z.infer<typeof recipes>;
-export type Recipe = Recipes['examples'][number];
+export type Recipe = z.infer<typeof recipes>['examples'][number];

@@ -13,7 +13,7 @@ cli/klang-feed ───┼─→ packages/verify ─→ packages/feed ─→ pa
 | Owner | What it alone knows |
 | --- | --- |
 | `package/manifest`, `package/file` | What a package may say, and how it lies in its ZIP |
-| `package/media`, `/flac`, `/webp` | Which pictures and sounds a package may have, and what a file's own head says it is |
+| `package/media`, `/flac`, `/webp`, `/midi` | Which pictures, sounds and notes a package may have, and what a file's own head says it is |
 | `package/links` | Which pages a package sends people to |
 | `package/placing` | What a way places on one Mac, and where |
 | `package/traits` | Which kinds of trait there are, in `traits.json`: how each is worded, and how early it is told at the least |
@@ -39,7 +39,9 @@ cli/klang-feed ───┼─→ packages/verify ─→ packages/feed ─→ pa
 | `klang-feed/gate`, `/review`, `/verdict` | One proposal held against the feed without it; how closely a person has to look; what is said of it |
 | `klang-feed/bot` | New releases: found by what may write nothing, taken by what believes little of that |
 | `klang-feed/bring` | Where a plugin's file comes from: the folder, or its address |
-| `klang-feed/examples` | How a sound example is made: the music through the plugin, both sides equally loud, and the recipe beside them |
+| `klang-feed/page` | What a plugin's page is made from, and which of its sounds have to be made anew |
+| `klang-feed/examples` | How a sound example is made: music or notes through the plugin, both sides equally loud |
+| `klang-feed/examples/midi` | Notes: from any MIDI file, as the feed has them, and as text |
 | `klang-feed/new` | A plugin's draft: begun, taken along to a new release, added to and kept |
 | `klang-feed/host` | The test host: what it is asked, and how it can fail |
 | `klang-feed/approve` | What an approval is made of, and making one again |
@@ -62,7 +64,7 @@ never trusted: what they give is checked by signature and digest.
   then code. A rule in the code alone is a bug.
 - **Two readers.** `conformance/readers/reference/` shares no code with `packages/`. A change to what is accepted
   changes both.
-- **Nothing downloaded is run**, but by `klang-feed new`, `newer`, `example`, `validate --try` and `gate --try`, in the test host. They say so.
+- **Nothing downloaded is run**, but by `klang-feed new`, `newer`, `page`, `validate --try` and `gate --try`, in the test host. They say so.
 - **What ran beside a stranger's code is that code's word**: it can speak against a plugin, and never for it.
 - **Fail closed.** What can't be checked is refused, and says why with one of the kinds the specification lists.
 - **The same input gives the same bytes**: packages, approvals and vectors can be made again by anyone.

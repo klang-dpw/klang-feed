@@ -212,22 +212,31 @@ export function pluginPage(shown: Shown): string {
     withdrawn !== null &&
       `> **Version ${text(release?.version ?? String(revision))} was withdrawn, and nobody should have it.** ${text(withdrawn)}\n>\n> *What is placed*, below, names what to remove.`,
     `**${text(product.tagline)}**`,
-    ...picturesOf(manifest).flatMap(({ sha256, alt }) => {
+    ...picturesOf(manifest).flatMap(({ sha256, alt, caption }) => {
       const name = names.get(sha256);
-      return name ? [`![${text(alt)}](<${revision}/media/${name}>)`] : [];
+      return name
+        ? [`![${text(alt)}](<${revision}/media/${name}>)${caption ? `\n\n*${text(caption)}*` : ''}`]
+        : [];
     }),
     text(product.summary),
     text(product.description),
     examples.length > 0 &&
       `## Hear it\n\n${examples
-        .map(({ example, before }) => {
+        .map(({ example, before, notes }) => {
           const link = (what: string, sha256: string) =>
             `[${what}](<${revision}/media/${names.get(sha256)}>)`;
-          return `- **${text(example.title)}**: ${before ? `${link('without it', before.sha256)}, ` : ''}${link(before ? 'with it' : 'listen', example.sha256)}. ${text(example.alt)}${example.settings ? ` Set to: ${text(example.settings)}.` : ''}${before && !example.matched ? ' It is not made equally loud.' : ''}${example.version === release?.version ? '' : ` Recorded with version ${text(example.version)}.`}`;
+          return `- **${text(example.title)}**: ${before ? `${link('without it', before.sha256)}, ` : ''}${link(before ? 'with it' : 'listen', example.sha256)}${notes ? `, ${link('the notes', notes.sha256)}` : ''}. ${text(example.alt)}${example.settings ? ` Set to: ${text(example.settings)}.` : ''}${before && !example.matched ? ' It is not made equally loud.' : ''}${example.version === release?.version ? '' : ` Recorded with version ${text(example.version)}.`}`;
         })
         .join('\n')}`,
+    (product.goodFor?.length ?? 0) > 0 &&
+      `## Good for\n\n${product.goodFor?.map((one) => `- ${text(one)}`).join('\n')}`,
     product.features.length > 0 &&
       `## What it offers\n\n${product.features.map((one) => `- ${text(one)}`).join('\n')}`,
+    (product.controls?.length ?? 0) > 0 &&
+      `## Its main controls\n\n${table(
+        ['Control', 'What it does'],
+        (product.controls ?? []).map(({ name, does }) => [text(name), text(does)]),
+      )}`,
     `## Facts\n\n${table(
       ['', ''],
       facts.flatMap(([name, value]) => (value ? [[name, value]] : [])),

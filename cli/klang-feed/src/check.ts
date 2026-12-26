@@ -1,9 +1,11 @@
 /** What is wrong in a feed's folder, as far as the folder itself can tell. */
 import { NotWritten } from '@klang-feed/feed/write';
+import type { KlangPackage } from '@klang-feed/package';
 import { prepare } from './approve.ts';
 import { servedWrongly } from './doubt.ts';
 import type { FeedFolder } from './folder.ts';
 import { wrongInOpen } from './open.ts';
+import { strayed } from './page.ts';
 import { validate } from './validate/index.ts';
 import { isWrong, toldOf } from './validate/report.ts';
 
@@ -35,6 +37,11 @@ export async function check(
       })),
     ),
   );
+  const newest = new Map((await folder.revisions()).map((each) => [each.id, each]));
+  for (const [id, of] of newest) {
+    const line = await strayed(folder, id, (await folder.manifest(of)) as KlangPackage);
+    if (line) wrong.push({ stops: true, line: `${id} ${of.revision}: ${line}` });
+  }
   for (const line of await wrongInOpen(folder)) wrong.push({ stops: true, line });
   for (const line of await noPauses(folder)) wrong.push({ stops: false, line });
   // An approval would find these as well: revisions that were changed, or don't rise.

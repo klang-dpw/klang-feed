@@ -1,33 +1,38 @@
 /**
- * Sound examples: a few seconds of music without a plugin and with it, equally loud, made so that anyone can make them again
- * from what is written beside them. They go into the plugin's draft, as a person listens before the feed has them.
+ * Sound examples: a few seconds of music without a plugin and with it, equally loud, or a phrase that an instrument plays,
+ * made so that anyone can make them again from what the plugin's page says (page.ts).
  *
  * This opens the plugin's files and runs it, as you.
  */
+import { createHash } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import {
+  canonical,
   type Example,
-  examplesOf,
   type KlangPackage,
+  type Media,
   type PackageBundle,
+  plain,
 } from '@klang-feed/package';
-import { fileDigest } from '@klang-feed/verify';
 import { bring } from '../bring.ts';
-import type { Recipe } from '../documents.ts';
+import type { PageSound, Recipe } from '../documents.ts';
 import { digestOf, type FeedFolder, type MediaFile, Wrong } from '../folder.ts';
 import type { Controls, TestHost, Trial } from '../host.ts';
-import { type Draft, type Drafted, keepDraft, newestOf, openDraft } from '../new.ts';
+import { newestOf } from '../new.ts';
 import { eachOpened } from '../validate/opened.ts';
 import { TOOL } from '../validate/report.ts';
-import type { Web } from '../validate/web.ts';
+import { reason, type Web } from '../validate/web.ts';
 import { leaveFolder, workFolder } from '../work.ts';
 import { loudness } from './loudness.ts';
+import { forHost, readMidi, type Score, writeMidi } from './midi.ts';
 import {
   faded,
   flacOf,
   inDecibels,
   leaveSound,
   peakOf,
+  RATE,
   readSound,
   type Sound,
   takeSound,
@@ -38,66 +43,251 @@ const LOUDNESS = -18;
 const HIGHEST = -1;
 /** In dB: nearer than this to what it was given, a plug-in did nothing. */
 const NOTHING = -70;
+/** Rises when the same recipe would sound otherwise than before, and every example is made anew then. */
+const RECORDER = 1;
+const MOST_MUSIC = 64 * 1024 * 1024;
 
-export interface ExampleOptions {
-  readonly id: string;
-  /** Which of the package's plugins; without it, its only one. */
-  readonly plugin?: string | undefined;
-  readonly sound: string;
-  readonly from: number;
-  readonly seconds: number;
-  readonly title: string;
-  /** What to listen for. */
-  readonly alt: string;
-  /** Whose the music is, with its terms. */
-  readonly credit: string;
-  /** `<control>=<words>`, in the plug-in's own, or `<control>:=<number>`; a control is its name, or `#<id>`. */
-  readonly set: readonly string[];
-  /** Where its controls are, in a person's words; without it, in the plug-in's. */
-  readonly settings?: string | undefined;
-  /** The change in level is what the plugin does: it stays. */
-  readonly asItIs: boolean;
-}
 export interface Tools {
   readonly host: TestHost;
   readonly web: Web | null;
 }
-/** Makes one, and puts it into the plugin's draft in the place of any of the same title. */
-export async function example(folder: FeedFolder, o: ExampleOptions, tools: Tools): Promise<Draft> {
-  const draft = await openDraft(folder, o.id, tools.host);
-  return keepDraft(draft, await withExample(folder, draft, o, tools));
+/** What an example plays, brought here. */
+export interface Material {
+  readonly name: string;
+  readonly path: string;
+  readonly sha256: string;
+  readonly from: number;
+  readonly seconds: number;
+  readonly bpm: number | null;
+  /** Notes, as the feed has them; null: it is sound. */
+  readonly score: Score | null;
 }
-/** Makes those of a draft again whose music is among these files, with the release the draft is of. */
-export async function again(
-  folder: FeedFolder,
-  { id, sounds }: { readonly id: string; readonly sounds: readonly string[] },
-  tools: Tools,
-): Promise<Draft> {
-  const draft = await openDraft(folder, id, tools.host);
-  const files = new Map(
-    await Promise.all(sounds.map(async (path) => [await fileDigest(path), path] as const)),
-  );
-  let now: Drafted = draft;
-  for (const { example: was, before } of examplesOf(draft.manifest)) {
-    const recipe = draft.recipes.find(({ sha256 }) => sha256 === was.sha256);
-    if (!recipe) throw new Wrong(`Nothing says how “${was.title}” was made.`);
-    const { name, sha256, from, seconds } = recipe.material;
-    const sound = files.get(sha256);
-    if (!sound) throw new Wrong(`“${was.title}” is made of ${name}: give it with --sound.`);
-    now = await withExample(
-      folder,
-      now,
-      {
-        ...{ id, sound, from, seconds, plugin: was.plugin, title: was.title, alt: was.alt },
-        ...{ credit: before?.credit ?? was.credit, asItIs: !was.matched },
-        settings: was.settings ?? undefined,
-        set: recipe.set.map((one) => `#${one.id}:=${one.value}`),
-      },
-      tools,
+/** What it was made into: what the manifest says of it, and the files. */
+export interface Recorded {
+  readonly media: readonly { readonly says: Media; readonly file: MediaFile }[];
+  readonly recipe: Recipe;
+  readonly presets: Presets | null;
+}
+type Presets = NonNullable<KlangPackage['contents']['plugins'][number]['presets']>;
+
+export async function materialOf(
+  { title, play }: PageSound,
+  { page, work, web }: { readonly page: string; readonly work: string; readonly web: Web | null },
+): Promise<Material> {
+  try {
+    if ('notes' in play) {
+      const path = join(page, play.notes);
+      const score = readMidi(await readFile(path));
+      const seconds = (score.beats * 60) / score.bpm;
+      const own = { name: play.notes, path, from: 0, seconds, bpm: score.bpm, score };
+      return { ...own, sha256: digestOf(writeMidi(score)) };
+    }
+    const { sound, from, seconds, bpm = null } = play;
+    const own = { from, seconds, bpm, score: null };
+    if (typeof sound === 'string') {
+      const path = join(page, sound);
+      return { ...own, name: sound, path, sha256: digestOf(await readFile(path)) };
+    }
+    const { url, sha256 } = sound;
+    const path = join(work, `${sha256}-${basename(new URL(url).pathname)}`);
+    if (!web) throw new Wrong(`it plays ${url}, and the web isn’t asked`);
+    const is = await readFile(path).then(
+      (bytes) => digestOf(bytes),
+      () => web.digest(url, MOST_MUSIC, path),
+    );
+    if (is !== sha256) throw new Wrong(`${url} is another file than its page says`);
+    return { ...own, name: basename(path).slice(65), path, sha256 };
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
+      throw new Wrong(`“${title}” plays a file that isn’t in ${page}.`);
+    throw new Wrong(
+      `“${title}” can’t be played: ${error instanceof Wrong ? error.message : reason(error)}`,
     );
   }
-  return keepDraft(draft, now);
 }
+/**
+ * Which example this would be: the same only of the same recipe, music and plugin. By this and never by its sound, as many a
+ * plugin plays a little otherwise each time.
+ */
+export function keyOf(sound: PageSound, material: Material, manifest: KlangPackage): string {
+  const { sha256, from, seconds, bpm } = material;
+  const files = manifest.install.flatMap((way) =>
+    way.how === 'ready-made' ? way.files.map((each) => each.sha256) : [],
+  );
+  const { program = null, set, asItIs } = sound;
+  const all = {
+    ...{ recorder: RECORDER, files: files.sort(), plugin: whichOf(manifest, sound.plugin) },
+    ...{ material: { sha256, from, seconds, bpm }, program, set, asItIs },
+  };
+  return createHash('sha256').update(canonical(all)).digest('hex');
+}
+
+/** Plays it through the plugin, and makes of it what a package has. `credit`: who made the recording. */
+export async function record(
+  folder: FeedFolder,
+  manifest: KlangPackage,
+  sound: PageSound,
+  { material, credit, host, web }: Tools & { readonly material: Material; readonly credit: string },
+): Promise<Recorded> {
+  const { title, listen: alt, asItIs, program, play } = sound;
+  const { score, bpm, seconds } = material;
+  const work = await workFolder('example');
+  try {
+    if (score && asItIs) throw new Wrong('it has nothing to be as loud as: leave out asItIs');
+    const frames = Math.round(seconds * RATE);
+    if (!score)
+      await leaveSound(faded(await readSound(material.path, material, work)), join(work, 'in.f32'));
+    if (bpm)
+      await writeFile(
+        join(work, 'in.notes'),
+        forHost({ bpm, notes: score?.notes ?? [] }, frames, RATE),
+      );
+    return await withPlugin(
+      folder,
+      manifest,
+      { plugin: sound.plugin, work, host, web },
+      async (at) => {
+        const settings = [...(program ? [`#program=${program}`] : []), ...sound.set];
+        const its = answered(await host.record(at.bundle, at.nativeId, work, settings));
+        const { channels } = its;
+        const side = (name: string) => takeSound(join(work, `${name}.f32`), channels);
+        const [dry, wet] = [score ? null : await side('before'), await side('example')];
+        const gains = evened(dry, wet, asItIs);
+        const before = dry && (await flacOf(dry, gains.before as number, work));
+        const example = await flacOf(wet, gains.example, work);
+        const notes = score && writeMidi(score);
+        const chosen = its.set.find(({ id }) => id === PROGRAM)?.says ?? null;
+        const set = its.set.filter(({ id }) => id !== PROGRAM);
+        const said = [
+          ...(chosen ? [chosen] : []),
+          ...set.map(({ name, says }) => `${name} ${says}`),
+        ].join(', ');
+        const form = {
+          type: 'audio/flac',
+          rate: RATE,
+          channels,
+          frames: wet.samples.length / channels,
+        } as const;
+        const of = (bytes: Uint8Array) => ({ bytes: bytes.length, sha256: digestOf(bytes) });
+        const made: Example = {
+          ...{ ...form, ...of(example), role: 'example', title, alt, credit },
+          ...{ plugin: at.plugin, version: manifest.release?.version ?? '' },
+          ...{ settings: (sound.settings ?? plain(said).slice(0, 320)) || null, matched: !asItIs },
+          before: before && digestOf(before),
+          ...(notes ? { notes: digestOf(notes) } : {}),
+          ...(settings.length
+            ? {
+                start: {
+                  program: chosen,
+                  set: set.map(short),
+                  format: at.format,
+                  nativeId: at.nativeId,
+                },
+              }
+            : {}),
+        };
+        const name = nameOf(title);
+        const file = (as: string, bytes: Uint8Array<ArrayBuffer>) => ({ name: as, bytes });
+        return {
+          media: [
+            ...(before
+              ? [
+                  {
+                    says: { ...form, ...of(before), role: 'before', credit: play.credit } as const,
+                    file: file(`${name}-before.flac`, before),
+                  },
+                ]
+              : []),
+            { says: made, file: file(`${name}.flac`, example) },
+            ...(notes
+              ? [
+                  {
+                    says: {
+                      ...of(notes),
+                      type: 'audio/midi',
+                      role: 'notes',
+                      credit: play.credit,
+                    } as const,
+                    file: file(`${name}.mid`, notes),
+                  },
+                ]
+              : []),
+          ],
+          presets: presetsOf(its.programs),
+          recipe: {
+            ...{ sha256: made.sha256, key: keyOf(sound, material, manifest) },
+            material: {
+              name: material.name,
+              sha256: material.sha256,
+              from: material.from,
+              seconds,
+            },
+            ...{ format: at.format, nativeId: at.nativeId, processor: await host.mac() },
+            ...{ gains, madeWith: `${TOOL.name} ${TOOL.version}` },
+          },
+        };
+      },
+    );
+  } catch (error) {
+    throw error instanceof Wrong ? new Wrong(`“${title}”: ${error.message}`) : error;
+  } finally {
+    await leaveFolder(work);
+  }
+}
+/** What the test host calls the choice of a preset, among a plug-in's controls. */
+const PROGRAM = 'program';
+const short = <T extends { name: string; says: string }>(one: T) => ({
+  ...one,
+  ...{ name: plain(one.name).slice(0, 180), says: plain(one.says).slice(0, 180) || '-' },
+});
+/** What it brings, where it says more than numbers: a synthesizer that calls them “Program 1” has none to speak of. */
+function presetsOf(programs: readonly string[]): Presets | null {
+  const names = programs
+    .map((each) => plain(each).trim().slice(0, 80))
+    .filter(
+      (each) =>
+        each &&
+        !/^(?:(?:program|preset|patch|bank)\s*)?[\d\s:.-]*$|^(?:init|default|empty)\b/i.test(each),
+    );
+  return names.length > 1 ? { count: programs.length, names: names.slice(0, 24) } : null;
+}
+/** By how much each side is made louder. */
+function evened(dry: Sound | null, wet: Sound, asItIs: boolean): Recipe['gains'] {
+  const rounded = (gain: number) => Math.round(gain * 1000) / 1000;
+  const becomes = loudness(wet);
+  if (!dry) {
+    if (becomes === null) throw new Wrong('What it plays is too quiet to be heard.');
+    const gain = LOUDNESS - becomes;
+    const over = Math.max(0, inDecibels(peakOf(wet)) + gain - HIGHEST);
+    return { before: null, example: rounded(gain - over) };
+  }
+  const is = loudness(dry);
+  if (is === null) throw new Wrong('The music is too quiet, or too short, to say how loud it is.');
+  if (becomes === null) throw new Wrong('What comes out of the plugin is too quiet to be heard.');
+  const before = LOUDNESS - is;
+  const after = asItIs ? before : LOUDNESS - becomes;
+  // Both alike: one that has to be lower takes the other along.
+  const over = Math.max(inDecibels(peakOf(dry)) + before, inDecibels(peakOf(wet)) + after, HIGHEST);
+  const gains = {
+    before: rounded(before - over + HIGHEST),
+    example: rounded(after - over + HIGHEST),
+  };
+  const [one, other] = [10 ** (gains.before / 20), 10 ** (gains.example / 20)];
+  const apart = dry.samples.reduce(
+    (most, value, index) =>
+      Math.max(most, Math.abs(value * one - (wet.samples[index] as number) * other)),
+    0,
+  );
+  if (inDecibels(apart) < NOTHING)
+    throw new Wrong('The plugin changes nothing that could be heard with these settings.');
+  return gains;
+}
+const nameOf = (title: string) =>
+  title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'example';
+
 /** What a plugin's controls are, and what they say, for whoever writes an example. */
 export async function controls(
   folder: FeedFolder,
@@ -118,128 +308,13 @@ export async function controls(
   }
 }
 
-async function withExample(
-  folder: FeedFolder,
-  draft: Drafted,
-  o: ExampleOptions,
-  { host, web }: Tools,
-): Promise<Drafted> {
-  const { manifest } = draft;
-  const credit =
-    (await folder.publisher(o.id.split('/')[0] as string))?.name ?? manifest.product.maker;
-  const work = await workFolder('example');
-  try {
-    const material = faded(await readSound(o.sound, o, work));
-    await leaveSound(material, join(work, 'in.f32'));
-    return await withPlugin(folder, manifest, { plugin: o.plugin, work, host, web }, async (at) => {
-      const { channels, set } = answered(await host.record(at.bundle, at.nativeId, work, o.set));
-      const [dry, wet] = await Promise.all(
-        ['before', 'example'].map((side) => takeSound(join(work, `${side}.f32`), channels)),
-      );
-      const gains = evened(dry as Sound, wet as Sound, o.asItIs);
-      const sides = {
-        before: await flacOf(dry as Sound, gains.before, work),
-        example: await flacOf(wet as Sound, gains.example, work),
-      };
-      const said = set.map(({ name, says }) => `${name} ${says}`).join(', ');
-      const form = { type: 'audio/flac', rate: 48_000, channels } as const;
-      const frames = (dry as Sound).samples.length / channels;
-      const its = (bytes: Uint8Array) => ({
-        ...{ ...form, frames, bytes: bytes.length, sha256: digestOf(bytes) },
-      });
-      const made: Example = {
-        ...{ ...its(sides.example), role: 'example', title: o.title, alt: o.alt },
-        ...{ plugin: at.plugin, version: manifest.release?.version ?? '', credit },
-        ...{ settings: (o.settings ?? said) || null, matched: !o.asItIs },
-        before: digestOf(sides.before),
-      };
-      const recipe: Recipe = {
-        sha256: made.sha256,
-        material: {
-          ...{ name: basename(o.sound), sha256: await fileDigest(o.sound) },
-          ...{ from: o.from, seconds: o.seconds },
-        },
-        ...{ format: at.format, nativeId: at.nativeId, processor: await host.mac() },
-        ...{ set: [...set], gains, madeWith: `${TOOL.name} ${TOOL.version}` },
-      };
-      return placed(draft, { made, sides, recipe, credit: o.credit });
-    });
-  } finally {
-    await leaveFolder(work);
-  }
+function whichOf({ contents }: KlangPackage, plugin: string | undefined): string {
+  const names = contents.plugins.map(({ name }) => name);
+  const which = plugin ?? (names.length === 1 ? names[0] : undefined);
+  if (which === undefined || !names.includes(which))
+    throw new Wrong(`Say which plugin: ${names.join(', ')}.`);
+  return which;
 }
-/** By how much each side is made louder. */
-function evened(dry: Sound, wet: Sound, asItIs: boolean): Recipe['gains'] {
-  const [is, becomes] = [loudness(dry), loudness(wet)];
-  if (is === null) throw new Wrong('The music is too quiet, or too short, to say how loud it is.');
-  if (becomes === null) throw new Wrong('What comes out of the plugin is too quiet to be heard.');
-  const before = LOUDNESS - is;
-  const after = asItIs ? before : LOUDNESS - becomes;
-  // Both alike: one that has to be lower takes the other along.
-  const over = Math.max(inDecibels(peakOf(dry)) + before, inDecibels(peakOf(wet)) + after, HIGHEST);
-  const rounded = (gain: number) => Math.round((gain - over + HIGHEST) * 1000) / 1000;
-  const gains = { before: rounded(before), example: rounded(after) };
-  const [one, other] = [10 ** (gains.before / 20), 10 ** (gains.example / 20)];
-  const apart = dry.samples.reduce(
-    (most, value, index) =>
-      Math.max(most, Math.abs(value * one - (wet.samples[index] as number) * other)),
-    0,
-  );
-  if (inDecibels(apart) < NOTHING)
-    throw new Wrong('The plugin changes nothing that could be heard with these settings.');
-  return gains;
-}
-/** A draft with this example in it, and without one of the same title, or a sound that nothing is heard against any more. */
-function placed(
-  { folder, manifest, media, recipes }: Drafted,
-  o: {
-    readonly made: Example;
-    readonly sides: Readonly<Record<'before' | 'example', Uint8Array<ArrayBuffer>>>;
-    readonly recipe: Recipe;
-    readonly credit: string;
-  },
-): Drafted {
-  const { made } = o;
-  const { sha256, bytes, type, rate, channels, frames } = {
-    ...made,
-    ...{ sha256: made.before as string, bytes: o.sides.before.length },
-  };
-  const before = { sha256, bytes, type, rate, channels, frames, credit: o.credit } as const;
-  const others = manifest.media.filter(
-    (each) => !(each.role === 'example' && each.title === made.title) && each.sha256 !== sha256,
-  );
-  const all = [...others, { ...before, role: 'before' as const }, made];
-  const heard = new Set(all.flatMap((each) => (each.role === 'example' ? [each.before] : [])));
-  const kept = all.filter((each) => each.role !== 'before' || heard.has(each.sha256));
-  const digests = new Set(kept.map((each) => each.sha256));
-  const files = media.filter(({ bytes }) => {
-    const digest = digestOf(bytes);
-    return digests.has(digest) && digest !== sha256 && digest !== made.sha256;
-  });
-  const name = nameOf(made.title);
-  for (const [as, bytes] of [
-    [`${name}-before`, o.sides.before],
-    [name, o.sides.example],
-  ] as const) {
-    // Two titles may well come to one name, and a disk may not tell large letters from small.
-    const taken = files.some((each) => each.name.toLowerCase() === `${as}.flac`);
-    files.push({ name: `${as}${taken ? `-${digestOf(bytes).slice(0, 12)}` : ''}.flac`, bytes });
-  }
-  return {
-    folder,
-    manifest: { ...manifest, media: kept },
-    media: files,
-    recipes: [
-      ...recipes.filter((each) => digests.has(each.sha256) && each.sha256 !== made.sha256),
-      o.recipe,
-    ],
-  };
-}
-const nameOf = (title: string) =>
-  title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '') || 'example';
 
 interface Lying {
   readonly bundle: string;
@@ -259,11 +334,8 @@ async function withPlugin<T>(
   }: Tools & { readonly plugin?: string | undefined; readonly work: string },
   use: (at: Lying) => Promise<T>,
 ): Promise<T> {
-  const { plugins, bundles } = manifest.contents;
-  const names = plugins.map(({ name }) => name);
-  const which = plugin ?? (names.length === 1 ? names[0] : undefined);
-  if (which === undefined || !names.includes(which))
-    throw new Wrong(`Say which plugin, with --plugin: ${names.join(', ')}.`);
+  const { bundles } = manifest.contents;
+  const which = whichOf(manifest, plugin);
   const mac = await host.mac();
   const last = (await folder.revisions()).filter(({ id }) => id === manifest.id).at(-1);
   const hosted = last ? await folder.hosted(last) : [];

@@ -11,7 +11,7 @@
 //   klang-test-host controls <bundle> <native ID>
 //                                                its controls, in its own words
 //   klang-test-host record <bundle> <native ID> <folder> [<control>=<words>…]
-//                                                plays the folder's in.f32 through it as a DAW would (record.mm)
+//                                                plays the folder's sound or notes through it, as a DAW would (record.h)
 //   klang-test-host picture <bundle> <native ID> <folder> [<settings>]
 //                                                its window while it plays, as picture.png in the folder (picture.mm)
 #include "picture.h"

@@ -92,6 +92,8 @@ export interface Recorded {
   readonly channels: number;
   readonly frames: number;
   readonly delay: number;
+  /** The presets it brings, by name. */
+  readonly programs: readonly string[];
   readonly set: readonly {
     readonly id: string;
     readonly name: string;
@@ -140,7 +142,7 @@ export class TestHost {
   controls(bundle: string, nativeId: string): Promise<Trial<Controls>> {
     return this.#ask(['controls', bundle, nativeId]);
   }
-  /** Plays `in.f32` of the folder through it, and leaves both sides of an example there (host/src/record.h). */
+  /** Plays the sound or notes of the folder through it, and leaves what there is of an example there (host/src/record.h). */
   record(
     bundle: string,
     nativeId: string,

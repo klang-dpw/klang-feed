@@ -70,21 +70,41 @@ What is told before installing goes among `product.notes` as well, word for word
 [The kinds and their words](../packages/package/src/traits.json) are a list; `check` says what doesn't fit it. A new release
 takes the look along with the version you looked at: look again, and change it.
 
-**Let people hear it.** An example is a few seconds of music without the plugin and with it, equally loud, that a person
-switches between on its page:
+### Its page
+
+A package's page is made from a source of its own, so that you can make it better at any time without touching a package:
 
 ```sh
-klang-feed example acme/gate --controls
-klang-feed example acme/gate --sound ~/Music/drums.flac --seconds 9 --title "Drums, gated" \
-  --listen "The hiss between the hits is gone." --credit "Ann Example (CC0)" --set "Threshold=-24 dB"
+klang-feed page acme/gate
 ```
 
-The first says what the plugin's controls are and what they say. The second **runs the plugin** and plays the music
-through it at the pace a DAW does, sets each control in the plugin's own words, and puts both sides into the draft (a new
-one, where there is none), with how they were made in `examples.json`. **Take music that anyone may pass on**, and say
-whose it is. A loop is best: the tail of a reverb runs from its end into its beginning. Listen to both in the draft's
-`media/` before you add it. A new release takes its examples along, and the page says which version is heard;
-`klang-feed example acme/gate --again --sound ~/Music/drums.flac` makes them anew. A plugin has 4 at most, of 15 seconds and 2 MB a side.
+The first time, this writes `publishers/acme/gate/page/page.json` from the page the plugin has, with its pictures beside it. Change what you like in it, and say the same again: a draft of the
+next package is built, with its words, pictures and sounds. `klang-feed check` tells where a package and its page's source went apart.
+
+**Let people hear it.** An example is a few seconds of music without the plugin and with it, equally loud, that a person switches between; or, for an instrument, a phrase it plays:
+
+```json
+"sounds": [
+  { "title": "Drums, gated", "listen": "The hiss between the hits is gone.",
+    "play": { "sound": "drums.flac", "from": 0, "seconds": 9, "bpm": 96, "credit": "Ann Example (CC0)" },
+    "set": ["Threshold=-24 dB"] },
+  { "title": "Night drive", "listen": "A slow bass that opens with each bar.",
+    "play": { "notes": "night-drive.mid", "credit": "Acme (CC0)" },
+    "program": "Warm Bass", "set": ["Cutoff=420 Hz"] }
+]
+```
+
+- **Music and notes lie beside `page.json`**, or a sound is `{ "url": "https://…", "sha256": "…" }`. Take what anyone may pass on, and say whose it is.
+- **Notes are any MIDI file with one tempo.** `klang-feed notes phrase.mid` shows one as text, and `klang-feed notes phrase.txt --to phrase.mid` makes one of it.
+- **`program` is a preset the plugin brings**, chosen first. `set` moves its controls, each in the plugin's own words. `klang-feed page acme/gate --controls` says what there is.
+- `"plugin"` says which, where a package has several; `"asItIs": true` leaves a change in level that is what the plugin does; `"settings"` says in your words where its controls are.
+
+Building **runs the plugin** and plays through it at the pace a DAW does. **A sound is made only where nothing was made of the same before**: the same music or notes, settings and plugin's file. So
+better words cost nothing, and after a new release all of them are made anew. A loop is best: the tail of a reverb runs from its end into its beginning. How each was made lies beside the package, in
+`examples.json`, and the package says exactly where the controls were, so that whoever has the plugin can start from there. A plugin has 4 at most, of 15 seconds and 2 MB a side.
+
+A page may also say what the plugin is `goodFor` (`"Drum rooms that ring too long"`), and what its main `controls` do (`{ "name": "Hold", "does": "Keeps the gate open after a hit." }`). A picture may
+have a `caption`.
 
 ## 3 · Add it
 
