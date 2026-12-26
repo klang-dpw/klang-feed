@@ -39,6 +39,10 @@ be given settings to open first, in the form `play` leaves them.
 host/build/klang-test-host picture Gate.vst3 abcdef019182faeb54696c7267743132 pictures/
 ```
 
+`controls` lists what it can be set to: each control with its number, its name and what it says at its ends or at each of its
+choices, and the presets that it opens by itself. `record` sets some of them, plays a sound or notes through it, and leaves
+what came out in a folder. `klang-feed page` makes the sounds of a plugin's page with the two.
+
 **It reports, and judges nothing.** What stops a plug-in from being offered is for whoever asks. And it finds
 accidents, never malice: a plug-in runs in the process that writes the answer, so one that wants to can write it itself.
 
