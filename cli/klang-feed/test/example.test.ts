@@ -285,6 +285,11 @@ test('a page is built from its source, and a sound made again only where what it
   // How they were made is nowhere but in the folder: whoever lost it is told, and held up by nothing.
   await studio.approve();
   await studio.publish();
+  // Nor does a draft that was begun before keep the number that was approved since.
+  say([{ ...sound, asItIs: true, listen: 'Said better' }]);
+  const { draft: better } = await buildPage(folder, id, { ...tools, records: false });
+  const numbered = JSON.parse(readFileSync(join(better ?? assert.fail(), 'manifest.json'), 'utf8'));
+  assert.strictEqual(numbered.revision, 5);
   for (const lost of ['publishers', 'drafts'])
     rmSync(join(folder.path, lost), { recursive: true, force: true });
   const { notes } = await recover(folder, studio.place.source);

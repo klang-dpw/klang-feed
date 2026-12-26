@@ -277,7 +277,7 @@ manifests. They are for whoever looks at the folder, on GitHub say; no Mac reads
 **Others send you packages.** With `"open": true` in `feed/feed.json`, `check` and `approve` ask more: each publisher has
 a `publishers/<publisher>/publisher.json` that says who that is; a maker's package names that maker, and is signed by the
 maker's own teams; every plugin has its page (`add` writes it, and `approve` the list), a picture, a category and a link
-to its licence; its pictures take 2 MB at most and its sounds 3 MB, and hold nothing but
+to its licence; its pictures take 2 MB at most and its sounds 4 MB, and hold nothing but
 the picture or the sound; how each example was made lies beside it; one revision at a time waits for an
 approval; a file that the feed serves is named in `hosted.json` by the address publishing takes it from (`from`), as no
 proposal carries it; and nothing lies among the packages that is no part of one. `reserved` in `feed.json` lists names

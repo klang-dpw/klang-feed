@@ -25,7 +25,7 @@ import { listPage, pluginPage, type Shown } from './pages.ts';
 
 /** Of one revision's pictures together, and of its sounds: they are kept for ever, and everyone who clones the feed gets them. */
 const MOST_PICTURES = 2_000_000;
-const MOST_SOUNDS = 3_000_000;
+const MOST_SOUNDS = 4_000_000;
 const LIST = 'publishers/README.md';
 const pageOf = (id: string) => `publishers/${id}/README.md`;
 const words = (error: unknown) => {

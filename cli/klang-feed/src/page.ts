@@ -23,6 +23,7 @@ import {
 } from './examples/index.ts';
 import { digestOf, type FeedFolder, type MediaFile, type Revision, Wrong } from './folder.ts';
 import { type Drafted, keepDraft, openDraft } from './new.ts';
+import { nextOf } from './offer.ts';
 import { leaveFolder, workFolder } from './work.ts';
 
 type Its = Recorded['media'][number];
@@ -113,7 +114,8 @@ export async function buildPage(
   const page = await folder.source(id);
   if (!page) throw new Wrong(`${id} has no ${folder.pageOf(id)} yet.`);
   const draft = await openDraft(folder, id, tools.host);
-  const { manifest } = draft;
+  // One that was begun before the last approval would be a revision that is out already.
+  const manifest = { ...draft.manifest, revision: await nextOf(folder, id) };
   const credit =
     (await folder.publisher(id.split('/')[0] as string))?.name ?? manifest.product.maker;
   const its: Its[] = await picturesOf(folder, id, page);
@@ -250,8 +252,9 @@ export async function strayed(folder: FeedFolder, of: Revision): Promise<string 
   );
   const { sounds, ...told } = page;
   const is = pageOf(manifest, (sha256) => names.get(sha256) ?? sha256);
-  const parts = ['product', 'links', 'pictures'] as const;
-  const other = parts.find((part) => written(is[part]) !== written(told[part]));
+  const parts = { product: 'words', links: 'links', pictures: 'pictures' } as const;
+  const keys = Object.keys(parts) as (keyof typeof parts)[];
+  const other = keys.find((part) => written(is[part]) !== written(told[part]));
   const recipes = new Map((await folder.recipes(of)).map((each) => [each.sha256, each]));
   const heard = examplesOf(manifest);
   const isTold = async (sound: PageSound, index: number) => {
@@ -272,7 +275,8 @@ export async function strayed(folder: FeedFolder, of: Revision): Promise<string 
     if (error instanceof Wrong) return [false];
     throw error;
   });
-  const what = other ?? (heard.length === sounds.length && all.every(Boolean) ? null : 'sounds');
+  const isHeard = heard.length === sounds.length && all.every(Boolean);
+  const what = other ? parts[other] : isHeard ? null : 'sounds';
   return (
     what && `its ${what} aren’t those of its page/page.json. Build it: “klang-feed page ${id}”`
   );
