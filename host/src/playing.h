@@ -2,6 +2,7 @@
 #pragma once
 #include "host.h"
 #import <Foundation/Foundation.h>
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <thread>
@@ -47,4 +48,6 @@ inline NSString* text(const std::string& of) {
   NSString* made = [NSString stringWithUTF8String:of.c_str()];
   return made ? made : @"?";
 }
+/** As MIDI has it. A note that begins is never silent: that would end it. */
+inline uint8_t velocityOf(const Note& note) { return uint8_t(std::clamp(int(std::lround(note.velocity * 127)), 1, 127)); }
 inline NSNumber* number(double value) { return std::isfinite(value) ? @(value) : @0; }

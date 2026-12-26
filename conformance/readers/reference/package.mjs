@@ -150,7 +150,16 @@ function flacForm(b) {
   const frames = Number(bits & 0xfffffffffn);
   return frames ? [Number(bits >> 44n), Number((bits >> 41n) & 7n) + 1, frames] : null;
 }
-const ENDING = { 'image/webp': 'webp', 'audio/flac': 'flac' };
+/** §1.4: whether these bytes begin as a MIDI file of one track that tells time in parts of a quarter. */
+const isMidi = (b) =>
+  b.length >= 14 &&
+  b.toString('latin1', 0, 4) === 'MThd' &&
+  b.readUInt32BE(4) === 6 &&
+  b.readUInt16BE(8) === 0 &&
+  b.readUInt16BE(10) === 1 &&
+  b.readInt16BE(12) > 0;
+const ENDING = { 'image/webp': 'webp', 'audio/flac': 'flac', 'audio/midi': 'mid' };
+const MOST = { 'image/webp': 64 << 20, 'audio/flac': 64 << 20, 'audio/midi': 1 << 20 };
 
 const PLAIN = /^(?:[^\p{Cc}\p{Cf}\p{Cs}\u2028\u2029<>]|[\u200c\u200d])+$/u;
 const shown = (w) => (PLAIN.test(w) ? w.slice(0, 80) : 'something unreadable');
@@ -241,7 +250,11 @@ function leaveOut(m) {
       return some;
     });
   if (isArr(m.media)) {
-    const roles = { 'image/webp': ['interface', 'artwork'], 'audio/flac': ['before', 'example'] };
+    const roles = {
+      'image/webp': ['interface', 'artwork'],
+      'audio/flac': ['before', 'example'],
+      'audio/midi': ['notes'],
+    };
     m.media = m.media.filter((x) => {
       if (unknown(x?.type, Object.keys(roles))) return leave('media', x.type);
       return !unknown(x?.role, roles[x?.type] ?? []) || leave('media', x.role);
@@ -255,6 +268,8 @@ function leaveOut(m) {
         sides.includes(x.before) ||
         leave('media', 'example'),
     );
+    // Step 12: where an example starts from, in a format nobody here knows.
+    for (const x of m.media) if (unknown(x?.start?.format, FORMATS)) delete x.start;
   }
   // Step 10: a caution stays, whatever words it has.
   for (const look of items(m.looked)) {
@@ -319,6 +334,7 @@ function rules(m) {
     const side = m.media.find((y) => y.role === 'before' && y.sha256 === x.before);
     if (side && (side.rate !== x.rate || side.channels !== x.channels || side.frames !== x.frames))
       bad('two sides that differ');
+    if (x.start && !NATIVE[x.start.format].test(x.start.nativeId)) bad('a start of no component');
   }
   // 6
   const own = new Set(
@@ -424,7 +440,7 @@ export function open(bytes) {
     const its = rest.filter(
       (x) => x.name.startsWith('media/') && kept.get(x.name.slice(6).split('.')[0])?.type === type,
     );
-    if (its.reduce((sum, x) => sum + x.size, 0) > 64 * 1024 * 1024) no('too-large', type);
+    if (its.reduce((sum, x) => sum + x.size, 0) > MOST[type]) no('too-large', type);
   }
   const seen = new Set();
   for (const x of rest) {
@@ -452,7 +468,9 @@ export function open(bytes) {
     const b = body(f, x);
     if (sha(b) !== digest) no('digest', x.name);
     const its = folder === 'media' && kept.get(digest);
-    if (its) {
+    if (its?.type === 'audio/midi') {
+      if (!isMidi(b)) no('digest', 'what its header says');
+    } else if (its) {
       const sound = its.type === 'audio/flac';
       const says = sound ? [its.rate, its.channels, its.frames] : [its.width, its.height];
       const is = sound ? flacForm(b) : webpSize(b);

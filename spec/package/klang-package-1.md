@@ -84,6 +84,7 @@ A reader refuses before reading further, with the kind §6 gives:
 | `signature.json` | 65,536 bytes |
 | Pictures together | 64 MiB (a writer: 32 MiB) |
 | Sounds together | 64 MiB (a writer: 32 MiB) |
+| Notes together | 1 MiB |
 | A picture's side | 8,192 points |
 | Nesting in JSON | level 32 ([conventions](../README.md#conventions)) |
 
@@ -98,7 +99,8 @@ a WebP whose header gives exactly the `width` and `height` the manifest states (
 entry's size; `VP8X`, `VP8L` or `VP8 ` chunk as WebP defines), else `digest`. A sound is a FLAC whose first 42 bytes
 (`fLaC`; a first metadata block of type 0 and 34 bytes, `STREAMINFO`, whether or not others follow) give exactly the
 `rate`, `channels` and `frames` the manifest states, else `digest`; a length of 0, FLAC's word for unknown, is
-refused alike. A reader needn't hold a sound to check it. A media item of a type the reader doesn't
+refused alike. A reader needn't hold a sound to check it. Notes are a Standard MIDI File whose first 14 bytes (`MThd`, a length of 6, format 0, one track, and a
+division from 1 to 32,767) say so, else `digest`. A media item of a type the reader doesn't
 know is still checked against its digest, and never used.
 
 ## 2 · The manifest
@@ -182,7 +184,7 @@ given as *at most n*; where *at least 1* isn't said, a list may be empty.
 | `product` | §3.2 | What the plugin is |
 | `links` | `{ website, manual, source }`, each address \| null | Where to read more. Nothing is fetched from them to show the page |
 | `licence` | §3.3 | Its terms |
-| `media` | list of §3.4, at most 12 | Pictures and sounds in the file |
+| `media` | list of §3.4, at most 16 | Pictures, sounds and notes in the file |
 | `release` | §3.5 \| null | Which release of the plugin; null for a package that only describes |
 | `contents` | §3.6 | What ends up on the Mac, however it is installed |
 | `install` | list of §3.7 or §3.8, at most 8 | The ways to install, the preferred first; empty for a package that only describes |
@@ -196,6 +198,9 @@ given as *at most n*; where *at least 1* isn't said, a list may be empty.
 prose(8000). `features`: list of plain(320), at most 16. `categories`: list of plain(100), at most 16. `notes`: what a
 person should know before installing, list of plain(320), at most 8. Whoever shows a trait (§3.11) leaves out the note
 that is its `what`.
+
+`goodFor`, optional: what it is good for, each a source and what the plugin does for it, list of plain(120), at most 6. `controls`, optional: what its main
+controls do to the sound, list of `{ name: plain(80), does: plain(200) }`, at most 12.
 
 ### 3.3 · `licence`
 
@@ -214,9 +219,9 @@ that is its `what`.
 | --- | --- |
 | `sha256` | digest of the entry |
 | `bytes` | integer, at least 1 (a writer: §5) |
-| `type` | `image/webp` or `audio/flac` |
-| `role` | of a picture `interface` (the plugin's window) or `artwork`, of a sound `before` or `example` |
-| `credit` | plain(180): who made it, and for a `before` its terms |
+| `type` | `image/webp`, `audio/flac` or `audio/midi` |
+| `role` | of a picture `interface` (the plugin's window) or `artwork`, of a sound `before` or `example`, of a MIDI file `notes` |
+| `credit` | plain(180): who made it, and for a `before` and `notes` its terms |
 
 A picture has besides:
 
@@ -224,6 +229,7 @@ A picture has besides:
 | --- | --- |
 | `width`, `height` | integer 1 to 8,192 |
 | `alt` | plain(320): what the picture shows, for a person who can't see it |
+| `caption` | optional plain(200): what to see in it, to show under it |
 
 **A sound example** lets a person hear what the plugin does: the item with the role `example`, and the item it is heard
 against, with the role `before`. A player switches between them in the middle, so they are the same music from the same moment on.
@@ -246,8 +252,16 @@ An `example` has besides:
 | `settings` | plain(320) \| null: where the plugin's controls were; null: as it comes |
 | `matched` | boolean: both sides were made equally loud. `false` where the change in level is the plugin's work |
 | `before` | digest \| null: the `sha256` of the item it is heard against; null for a plugin that makes its sound itself |
+| `notes` | optional digest: the `sha256` of the item with the role `notes` that the plugin plays. One that no item has reads as if it weren't there |
+| `start` | optional: where its controls were, exactly, so that whoever has the plugin can start from there |
 
-Several examples may name one `before`.
+Several examples may name one `before`, or the same `notes`.
+
+`start` is `{ program: plain(180) | null, set, format, nativeId }`. `program` is the preset of the plugin's own that is chosen first, by its name. `set` is a list, at most 64, of
+`{ id, name: plain(180), value: number, says: plain(180) }` in the order they are set: `id` the parameter's number in decimal digits (at most 20) and `value` its value, both as the component `nativeId` in
+`format` has them (a VST3's from 0 to 1), and `says` what the plugin calls that value. Through a component of another format, `name` and `says` lead there.
+
+**Notes** are a Standard MIDI File of format 0, so any music program opens them. A writer's hold a tempo, the notes and their end, and nothing else: no name, no text, nothing of a maker's.
 
 ### 3.5 · `release`
 
@@ -259,7 +273,7 @@ the maker has beside these, to show.
 
 | Field | Type | Says |
 | --- | --- | --- |
-| `plugins` | list of `{ name: plain(180), kind }`, at least 1, at most 32 | The plugins of the package; `kind` is `effect`, `instrument` or `midi` (a reader may hold `null`: a kind it doesn't know) |
+| `plugins` | list of `{ name: plain(180), kind, presets: optional }`, at least 1, at most 32 | The plugins of the package; `presets` is `{ count: integer 1 to 100,000, names: list of plain(80), at most 24 }`, the presets it brings as a host sees them and the names of some; `kind` is `effect`, `instrument` or `midi` (a reader may hold `null`: a kind it doesn't know) |
 | `bundles` | list, at most 32 | The plugin bundles placed |
 | `data` | list of `{ to: own folder, purpose: plain(320), bytes: optional integer, at least 1 (a writer: at most 4,000,000,000) }`, at most 16 | The plugin's own folders, below the person's `Library`; `bytes`: the lengths of all that is placed in one, together |
 
@@ -417,6 +431,7 @@ package still shows its page. The steps, in this order, over the parsed manifest
 | 9 | A `provenance.origin` it doesn't know | Reads as `unknown` | No |
 | 10 | Of a look, a `by` it doesn't know | Nothing: it reads as `null` | No |
 | 11 | Of a trait, a `tell` it doesn't know | Nothing: it reads as `before-installing` | No |
+| 12 | Of an example, a `start.format` it doesn't know | Its `start` | No |
 
 **The words of a way**, in the order they are looked for: `how`; each word of `requires` (version 1 defines none);
 for
@@ -449,6 +464,7 @@ What version 1 is written with. Raising one is not a new version: a reader's own
 | --- | --- |
 | Pictures | 4 MiB each, 32 MiB together |
 | Sounds | 2 MiB each, 32 MiB together; 48,000 Hz, 1 or 2 channels, 15 seconds; 4 examples |
+| Notes | 32 KiB each |
 | A bundle | 4,000,000,000 bytes |
 | A file of a way | 2,000,000,000 bytes |
 | Text and list lengths | as §3 gives them |
@@ -458,7 +474,7 @@ derived; a detail that has no place in its sentence, or that it has no words for
 a trait told `before-installing` whose `what` isn't among `product.notes`, character for character, where readers that know
 no looks find it.
 
-A writer also refuses: a `before` that no example names, which a reader takes; a plugin with no `kind`; a field of version 1 it would drop when reading; a file's `url` that no
+A writer also refuses: a `before` or `notes` that no example names, which a reader takes; an example's `notes` that no item has; a plugin with no `kind`; a field of version 1 it would drop when reading; a file's `url` that no
 reader need fetch from (§3.9), unless it is told to write for readers that do. It carries a plugin
 file only where the way naming it has a `permission`.
 

@@ -1,6 +1,6 @@
 /**
  * A `.klang-package` read and written (spec/package/klang-package-1.md §1). Over parts of a file and never a disk:
- * whoever calls has one. Pictures are held, as they are small. Sounds and a carried plugin go through in parts, and are
+ * whoever calls has one. Pictures and notes are held, as they are small. Sounds and a carried plugin go through in parts, and are
  * checked as they go.
  */
 import {
@@ -17,11 +17,13 @@ import { MAX_MANIFEST_BYTES, type NamedFile, type ReadManifest, readManifest } f
 import {
   ENDINGS,
   endingOf,
+  isNotes,
   isRecording,
   type Picture,
   picturesOf,
   type Recording,
 } from './media.ts';
+import { midiDivision } from './midi.ts';
 import { PackageProblem } from './problem.ts';
 import { webpSize } from './webp.ts';
 
@@ -31,6 +33,8 @@ const MAX_SIGNATURE_BYTES = 64 * 1024;
 /** All pictures together, and all sounds: what a package is written with, and the most a reader ever takes. */
 const WRITTEN = 32 * 1024 * 1024;
 const READ = 2 * WRITTEN;
+/** Notes, which are read whole: for a writer and a reader alike. */
+const NOTES = 1024 * 1024;
 const PART = 1024 * 1024;
 
 /** A file in the package that nobody holds whole. */
@@ -49,6 +53,7 @@ export interface OpenedPackage extends ReadManifest {
   readonly bytes: Uint8Array<ArrayBuffer>;
   /** By their digest, each checked. */
   readonly pictures: ReadonlyMap<string, Uint8Array<ArrayBuffer>>;
+  readonly notes: ReadonlyMap<string, Uint8Array<ArrayBuffer>>;
   /** Each checked as well, and still in the file. */
   readonly sounds: readonly Inside[];
   readonly carried: readonly Carried[];
@@ -73,6 +78,10 @@ function soundFits(head: Uint8Array, { rate, channels, frames }: Recording) {
   const sound = flacSound(head);
   if (sound?.rate !== rate || sound.channels !== channels || sound.frames !== frames)
     throw notAsSaid('A sound is not the FLAC');
+}
+/** And notes, before anything reads them. */
+function notesFit(bytes: Uint8Array) {
+  if (midiDivision(bytes) === null) throw notAsSaid('Notes are not the MIDI file');
 }
 function fits(what: string, all: readonly { size: number }[], most: number) {
   if (all.reduce((sum, { size }) => sum + size, 0) > most)
@@ -117,7 +126,9 @@ export async function openPackage(file: Source, sums: Sums): Promise<OpenedPacka
     rest.filter(({ name }) => media.get(/^media\/([^.]*)/.exec(name)?.[1] ?? '')?.type === type);
   fits('pictures', ofType('image/webp'), READ);
   fits('sounds', ofType('audio/flac'), READ);
+  fits('notes', ofType('audio/midi'), NOTES);
   const pictures = new Map<string, Uint8Array<ArrayBuffer>>();
+  const notes = new Map<string, Uint8Array<ArrayBuffer>>();
   const seen = new Set<string>();
   const sounds: Inside[] = [];
   const carried: Carried[] = [];
@@ -155,8 +166,9 @@ export async function openPackage(file: Source, sums: Sums): Promise<OpenedPacka
     const known = media.get(sha256);
     if (known && !isRecording(known)) {
       const bytes = await whole(file, entry, sums, sha256);
-      pictureFits(bytes, known);
-      pictures.set(sha256, bytes);
+      if (isNotes(known)) notesFit(bytes);
+      else pictureFits(bytes, known);
+      (isNotes(known) ? notes : pictures).set(sha256, bytes);
       continue;
     }
     // A sound, or of a kind this reader doesn't know: checked, and never held.
@@ -166,12 +178,12 @@ export async function openPackage(file: Source, sums: Sums): Promise<OpenedPacka
     soundFits(head ?? new Uint8Array(), known);
     sounds.push({ sha256, bytes: entry.size, parts: () => parts(file, entry, sums, sha256) });
   }
-  if (pictures.size + sounds.length !== media.size)
+  if (pictures.size + sounds.length + notes.size !== media.size)
     throw new PackageProblem(
       'missing',
       'A picture or sound its manifest names is not in this package.',
     );
-  return { ...read, bytes: text, pictures, sounds, carried, signature };
+  return { ...read, bytes: text, pictures, notes, sounds, carried, signature };
 }
 
 async function* parts(file: Source, entry: Placed, sums: Sums, sha256?: string) {
@@ -208,6 +220,7 @@ export const inMemory = (bytes: Uint8Array<ArrayBuffer>): Source => ({
 export interface Contents {
   readonly pictures: readonly Uint8Array<ArrayBuffer>[];
   readonly sounds?: readonly Source[];
+  readonly notes?: readonly Uint8Array<ArrayBuffer>[];
   /** The plugin's own files, to carry along. */
   readonly files?: readonly Source[];
   readonly signature?: Uint8Array<ArrayBuffer>;
@@ -254,6 +267,16 @@ export async function* pack(
     put(`media/${sound.sha256}.${ENDINGS[its.type]}`, sound);
   }
   fits('sounds', [...inside.values()].slice(pictures), WRITTEN);
+  const played = inside.size;
+  for (const bytes of contents.notes ?? []) {
+    const its = await measured(inMemory(bytes));
+    const named = read.manifest.media.filter(isNotes);
+    if (named.find((each) => each.sha256 === its.sha256)?.bytes !== its.size)
+      throw new PackageProblem('unnamed', 'Notes are not some its manifest names.');
+    notesFit(bytes);
+    put(`media/${its.sha256}.${ENDINGS['audio/midi']}`, its);
+  }
+  fits('notes', [...inside.values()].slice(played), NOTES);
   if (inside.size !== read.manifest.media.length)
     throw new PackageProblem('missing', 'A picture or sound its manifest names was not given.');
   for (const source of contents.files ?? []) {

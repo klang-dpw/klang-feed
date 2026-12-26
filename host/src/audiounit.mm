@@ -1,6 +1,8 @@
 // Audio Units, version 2. The bundle names its components and their factories; each is registered in this process
 // alone, so a plug-in is tried without lying in any folder that a DAW reads.
 #include "host.h"
+#include "playing.h"
+#include <cmath>
 #include <map>
 #import <AudioToolbox/AudioToolbox.h>
 #import <Foundation/Foundation.h>
@@ -115,7 +117,31 @@ class Unit : public Instance {
     value = asks.outValue;
     return did;
   }
-  void note(bool on) override { MusicDeviceMIDIEvent(unit_, on ? 0x90 : 0x80, 60, on ? 100 : 0, 0); }
+  void play(const Note& note) override {
+    MusicDeviceMIDIEvent(unit_, UInt32((note.on ? 0x90 : 0x80) | note.channel), UInt32(note.key),
+                         note.on ? velocityOf(note) : 0, UInt32(note.at));
+  }
+  void begin(double bpm) override {
+    began_ = at_;
+    if (!bpm_) {
+      HostCallbackInfo tells = {this, beat, bar, moving, nullptr};
+      AudioUnitSetProperty(unit_, kAudioUnitProperty_HostCallbacks, kAudioUnitScope_Global, 0, &tells, sizeof tells);
+    }
+    bpm_ = bpm;
+  }
+  std::vector<std::string> programs() override {
+    std::vector<std::string> all;
+    for (const auto& [number, name] : presets()) all.push_back(name);
+    return all;
+  }
+  void program(size_t which) override {
+    const auto [number, name] = presets().at(which);
+    AUPreset preset = {number, (__bridge CFStringRef)text(name)};
+    check(AudioUnitSetProperty(unit_, kAudioUnitProperty_PresentPreset, kAudioUnitScope_Global, 0, &preset, sizeof preset),
+          "Choosing its preset");
+    AudioUnitParameter all = {unit_, kAUParameterListener_AnyParameter, kAudioUnitScope_Global, 0};
+    AUParameterListenerNotify(nullptr, nullptr, &all);
+  }
   void process(const std::vector<std::vector<float>>& in, std::vector<std::vector<float>>& out, int frames) override {
     in_ = &in;
     AudioBufferList* list = lists(out, frames);
@@ -156,7 +182,8 @@ class Unit : public Instance {
   AudioUnit unit_ = nullptr;
   OSType type_;
   double rate_ = 0;
-  Float64 at_ = 0;
+  Float64 at_ = 0, began_ = 0;
+  double bpm_ = 0;  // 0: no music plays
   const std::vector<std::vector<float>>* in_ = nullptr;
   std::map<UInt32, std::vector<float>> room_;
   std::vector<uint8_t> list_;
@@ -180,6 +207,45 @@ class Unit : public Instance {
       ids_.resize(size / sizeof(AudioUnitParameterID));
     }
     return ids_;
+  }
+  std::vector<std::pair<SInt32, std::string>> presets() {
+    CFArrayRef given = nullptr;
+    UInt32 size = sizeof given;
+    if (AudioUnitGetProperty(unit_, kAudioUnitProperty_FactoryPresets, kAudioUnitScope_Global, 0, &given, &size) != noErr ||
+        !given)
+      return {};
+    std::vector<std::pair<SInt32, std::string>> all;
+    for (CFIndex i = 0; i < CFArrayGetCount(given); i++) {
+      // The array holds bare structures, which nobody may retain.
+      const auto* each = (const AUPreset*)CFArrayGetValueAtIndex(given, i);
+      if (each && each->presetName) all.push_back({each->presetNumber, ((__bridge NSString*)each->presetName).UTF8String ?: ""});
+    }
+    CFRelease(given);
+    return all;
+  }
+  // Where the music is, for whoever asks: an arpeggiator, an echo in time.
+  double beats() const { return (at_ - began_) / rate_ * bpm_ / 60; }
+  static OSStatus beat(void* self, Float64* beat, Float64* bpm) {
+    if (beat) *beat = static_cast<Unit*>(self)->beats();
+    if (bpm) *bpm = static_cast<Unit*>(self)->bpm_;
+    return noErr;
+  }
+  static OSStatus bar(void* self, UInt32* toNext, Float32* over, UInt32* under, Float64* downbeat) {
+    const double beats = static_cast<Unit*>(self)->beats();
+    if (toNext) *toNext = UInt32((std::ceil(beats) - beats) * 60 / static_cast<Unit*>(self)->bpm_ * static_cast<Unit*>(self)->rate_);
+    if (over) *over = 4;
+    if (under) *under = 4;
+    if (downbeat) *downbeat = std::floor(beats / 4) * 4;
+    return noErr;
+  }
+  static OSStatus moving(void* self, Boolean* plays, Boolean* changed, Float64* sample, Boolean* loops, Float64* from, Float64* to) {
+    if (plays) *plays = true;
+    if (changed) *changed = false;
+    if (sample) *sample = static_cast<Unit*>(self)->at_ - static_cast<Unit*>(self)->began_;
+    if (loops) *loops = false;
+    if (from) *from = 0;
+    if (to) *to = 0;
+    return noErr;
   }
   static OSStatus pull(void* self, AudioUnitRenderActionFlags*, const AudioTimeStamp*, UInt32 bus, UInt32 frames,
                        AudioBufferList* list) {

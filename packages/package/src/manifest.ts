@@ -26,6 +26,7 @@ const MAX_SOUND_BYTES = 2 * 1024 * 1024;
 const SOUND_RATE = 48_000;
 const MAX_SOUND_SECONDS = 15;
 const MAX_EXAMPLES = 4;
+const MAX_NOTES_BYTES = 32 * 1024;
 /** The reader's too: what a picture may take up once it is drawn. */
 const MAX_SIDE = 8192;
 
@@ -42,6 +43,7 @@ const CAN: readonly string[] = [];
 const ROLES = {
   'image/webp': ['interface', 'artwork'],
   'audio/flac': ['before', 'example'],
+  'audio/midi': ['notes'],
 } as const;
 const MEDIA = Object.keys(ROLES);
 const ORIGINS = ['human', 'ai-assisted', 'unknown'] as const;
@@ -115,6 +117,8 @@ function createSchema(writing: boolean) {
     width: whole(MAX_SIDE),
     height: whole(MAX_SIDE),
     alt: line,
+    /** Shown under it: one sentence, where `alt` is for who can't see it. */
+    caption: z.optional(plain(200)),
     credit: name,
   });
   const recording = {
@@ -144,6 +148,37 @@ function createSchema(writing: boolean) {
     /** Whether both sides were made equally loud. */
     matched: z.boolean(),
     before: z.nullable(digest),
+    /** The MIDI file it plays. */
+    notes: z.optional(digest),
+    /** Where its controls were, exactly: whoever has the plugin can start from there. */
+    start: z.optional(
+      z.object({
+        /** The preset of the plugin's own that was chosen first. */
+        program: z.nullable(name),
+        set: list(
+          z.object({
+            /** As the format of `component` has it: a number of an Audio Unit, a VST3 or a CLAP. */
+            id: z.string().check(z.regex(/^\d{1,20}$/)),
+            name,
+            /** In the control's own range, as that format has it. */
+            value: z.number(),
+            says: name,
+          }),
+          64,
+        ),
+        /** Which of the package's components those numbers are of. */
+        format: z.enum(FORMATS),
+        nativeId: z.string(),
+      }),
+    ),
+  });
+  const notes = z.object({
+    sha256: digest,
+    bytes: bytes(MAX_NOTES_BYTES),
+    type: z.literal('audio/midi'),
+    role: z.literal('notes'),
+    /** Whose the music is, with its terms. */
+    credit: name,
   });
 
   const bundle = z
@@ -255,6 +290,10 @@ function createSchema(writing: boolean) {
       features: list(line, 16),
       categories: list(plain(100), 16),
       notes: list(line, 8),
+      /** What it is good for: a source and what it does for it. */
+      goodFor: z.optional(list(plain(120), 6)),
+      /** What its main controls do to the sound, in a person's words. */
+      controls: z.optional(list(z.object({ name: plain(80), does: plain(200) }), 12)),
     }),
     links: z.object({
       website: z.nullable(address),
@@ -270,7 +309,7 @@ function createSchema(writing: boolean) {
       /** Parts under terms of their own. Without a licence: the project says which. */
       thirdParty: list(z.object({ name: line, licence: z.nullable(name) }), 16),
     }),
-    media: list(z.discriminatedUnion('role', [picture, before, example]), 12),
+    media: list(z.discriminatedUnion('role', [picture, before, example, notes]), 16),
     release: z.nullable(
       z.object({
         version: plain(40),
@@ -282,7 +321,16 @@ function createSchema(writing: boolean) {
       }),
     ),
     contents: z.object({
-      plugins: list(z.object({ name, kind: z.nullable(z.enum(KINDS)) }), 32, 1),
+      plugins: list(
+        z.object({
+          name,
+          kind: z.nullable(z.enum(KINDS)),
+          /** The presets it brings, as a host sees them: how many, and what some are called. */
+          presets: z.optional(z.object({ count: whole(100_000), names: list(plain(80), 24) })),
+        }),
+        32,
+        1,
+      ),
       bundles: list(bundle, 32),
       data: list(
         z.object({
@@ -370,6 +418,9 @@ function disagreements(of: KlangPackage): string[] {
       wrong.push(`an example is of ${example.plugin}, which is no plugin`);
     if (before && LIKE.some((field) => before[field] !== example[field]))
       wrong.push(`${example.title} and what it is heard against are not alike in length and form`);
+    const { start } = example;
+    if (start && !isNativeId(start.format, start.nativeId))
+      wrong.push(`${example.title} starts from a plugin that is none of ${start.format}`);
   }
   for (const { plugin } of contents.bundles.flatMap(({ components }) => components))
     if (!plugins.has(plugin)) wrong.push(`a component belongs to ${plugin}, which is no plugin`);
@@ -500,11 +551,13 @@ function usable(raw: Fields): { value: Fields; left: Left[] } {
       ? [next]
       : [];
   });
-  const known = items(raw.media).filter(
-    ({ type, role }) =>
-      !leave('media', unknownWord(type, MEDIA)) &&
-      !leave('media', unknownWord(role, ROLES[type as keyof typeof ROLES] ?? [])),
-  );
+  const known = items(raw.media)
+    .map((each) => ({ ...each }) as Fields)
+    .filter(
+      ({ type, role }) =>
+        !leave('media', unknownWord(type, MEDIA)) &&
+        !leave('media', unknownWord(role, ROLES[type as keyof typeof ROLES] ?? [])),
+    );
   const heardAgainst = new Set(
     known.filter(({ role }) => role === 'before').map(({ sha256 }) => sha256),
   );
@@ -516,6 +569,9 @@ function usable(raw: Fields): { value: Fields; left: Left[] } {
         role === 'example' && typeof before === 'string' && !heardAgainst.has(before) ? role : null,
       ),
   );
+  // Heard as before; only where it starts from is of a kind nobody here can set.
+  for (const each of media)
+    if (unknownWord(fields(each.start).format, FORMATS) !== null) delete each.start;
   const value: Fields = { ...raw };
   if (Array.isArray(raw.install)) value.install = install;
   if (Array.isArray(raw.media)) value.media = media;
@@ -663,6 +719,11 @@ export async function writeManifest(
   const heard = new Set(examples.map(({ before }) => before));
   if (manifest.media.some((each) => each.role === 'before' && !heard.has(each)))
     throw refuse('a sound is there to be heard against, and no example is');
+  const played = new Set(examples.map(({ notes }) => notes));
+  if (manifest.media.some((each) => each.role === 'notes' && !played.has(each)))
+    throw refuse('it has notes that no example plays');
+  if (examples.some(({ example, notes }) => example.notes && !notes))
+    throw refuse('an example plays notes it doesn’t have');
   const within = manifestSchema().safeParse(value);
   if (!within.success) throw refuse(wrongWith(within.error));
   const [inLooks] = wrongInLooks(manifest, vocabulary);

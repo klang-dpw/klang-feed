@@ -1,5 +1,4 @@
 {
-  "title": "The manifest of a .klang-package, version 1, as a reader holds it: after leaving out words it does not know, without the writer's limits",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
@@ -61,6 +60,35 @@
           "items": {
             "type": "string",
             "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+          }
+        },
+        "goodFor": {
+          "minItems": 0,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+          }
+        },
+        "controls": {
+          "minItems": 0,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              },
+              "does": {
+                "type": "string",
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              }
+            },
+            "required": [
+              "name",
+              "does"
+            ]
           }
         }
       },
@@ -249,6 +277,10 @@
                 "type": "string",
                 "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
               },
+              "caption": {
+                "type": "string",
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              },
               "credit": {
                 "type": "string",
                 "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
@@ -395,6 +427,73 @@
                     "type": "null"
                   }
                 ]
+              },
+              "notes": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "start": {
+                "type": "object",
+                "properties": {
+                  "program": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "set": {
+                    "minItems": 0,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^\\d{1,20}$"
+                        },
+                        "name": {
+                          "type": "string",
+                          "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                        },
+                        "value": {
+                          "type": "number"
+                        },
+                        "says": {
+                          "type": "string",
+                          "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "value",
+                        "says"
+                      ]
+                    }
+                  },
+                  "format": {
+                    "type": "string",
+                    "enum": [
+                      "AU",
+                      "VST3",
+                      "CLAP"
+                    ]
+                  },
+                  "nativeId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "program",
+                  "set",
+                  "format",
+                  "nativeId"
+                ]
               }
             },
             "required": [
@@ -413,6 +512,39 @@
               "settings",
               "matched",
               "before"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "type": {
+                "type": "string",
+                "const": "audio/midi"
+              },
+              "role": {
+                "type": "string",
+                "const": "notes"
+              },
+              "credit": {
+                "type": "string",
+                "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+              }
+            },
+            "required": [
+              "sha256",
+              "bytes",
+              "type",
+              "role",
+              "credit"
             ]
           }
         ]
@@ -514,6 +646,28 @@
                   {
                     "type": "null"
                   }
+                ]
+              },
+              "presets": {
+                "type": "object",
+                "properties": {
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000
+                  },
+                  "names": {
+                    "minItems": 0,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Cs}\\u2028\\u2029<>]|[\\u200c\\u200d])+$"
+                    }
+                  }
+                },
+                "required": [
+                  "count",
+                  "names"
                 ]
               }
             },

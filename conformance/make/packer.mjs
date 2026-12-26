@@ -41,6 +41,19 @@ export function flac({
   );
   return b;
 }
+/** A MIDI file's head with an end of its track after it: all a reader looks at is the head. */
+export function midi({ format = 0, tracks = 1, division = 480, fill = 0 } = {}) {
+  const b = Buffer.alloc(26);
+  b.write('MThd', 0, 'latin1');
+  b.writeUInt32BE(6, 4);
+  b.writeUInt16BE(format, 8);
+  b.writeUInt16BE(tracks, 10);
+  b.writeUInt16BE(division, 12);
+  b.write('MTrk', 14, 'latin1');
+  b.writeUInt32BE(4, 18);
+  Buffer.from([fill, 0xff, 0x2f, 0]).copy(b, 22);
+  return b;
+}
 function u16(n) {
   const b = Buffer.alloc(2);
   b.writeUInt16LE(n);

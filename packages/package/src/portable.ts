@@ -30,13 +30,16 @@ export {
   ENDINGS,
   type Example,
   examplesOf,
+  isNotes,
   isPicture,
   isRecording,
   type Media,
+  type Notes,
   type Picture,
   picturesOf,
   type Recording,
 } from './media.ts';
+export { MIDI_HEAD, midiDivision } from './midi.ts';
 export { componentKey, type Format, isNativeId } from './native-id.ts';
 export {
   type Architecture,

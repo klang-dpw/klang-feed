@@ -14,6 +14,7 @@
     "test": "node --conditions=source --test 'packages/*/test/*.test.ts' 'cli/*/test/*.test.ts'",
     "conformance": "node --conditions=source conformance/run.mjs --readers reference && node --conditions=source conformance/run.mjs --readers library",
     "vectors": "node conformance/make/all.mjs",
+    "schemas": "node --conditions=source tools/schemas.ts && biome check --write spec/package",
     "typecheck": "tsc -b && tsc -p tsconfig.test.json"
   },
   "devDependencies": {

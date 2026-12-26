@@ -23,6 +23,14 @@ struct Parameter {
   bool moves = true;  // a person or a host may move it: not a reading, and not hidden
 };
 
+/** A note that begins or ends, so many samples into the next block. */
+struct Note {
+  int at = 0;
+  bool on = true;
+  int channel = 0, key = 60;
+  double velocity = 0.8;  // of 1
+};
+
 class Instance {
  public:
   virtual ~Instance() = default;
@@ -37,7 +45,13 @@ class Instance {
   virtual bool valueOf(size_t index, const std::string& words, double& value) = 0;
   /** Starts it anew where it asked for that since. Not while it plays. */
   virtual bool restart() { return false; }
-  virtual void note(bool on) = 0;                      // middle C, heard from the next block on
+  virtual void play(const Note& note) = 0;
+  void note(bool on) { play({0, on}); }  // middle C, heard from the next block on
+  /** From the next block on, music of this tempo plays, in four quarters, from its beginning. Until then there is none. */
+  virtual void begin(double bpm) = 0;
+  /** Whole sets of settings it brings: what a synthesizer calls its presets. */
+  virtual std::vector<std::string> programs() { return {}; }
+  virtual void program(size_t /*which*/) {}
   virtual void idle() {}  // what waits for the main thread, on it
   virtual void process(const std::vector<std::vector<float>>& in, std::vector<std::vector<float>>& out,
                        int frames) = 0;

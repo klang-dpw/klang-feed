@@ -1,5 +1,5 @@
 // CLAP. A plug-in is made, asked and saved on the main thread, and plays on another, as the format says.
-#include "host.h"
+#include "playing.h"
 #include <atomic>
 #include <clap/clap.h>
 #include <cstring>
@@ -99,22 +99,28 @@ class Clap : public Instance {
     if (!(active_ = plugin_->activate(plugin_, rate_, 1, most_))) throw Problem("It did not wake again.");
     return true;
   }
-  void note(bool on) override {
+  void play(const Note& note) override {
     Event event = {};
     if (midi_) {
-      event.midi.header = {sizeof(clap_event_midi_t), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, 0};
-      event.midi.data[0] = on ? 0x90 : 0x80;
-      event.midi.data[1] = 60;
-      event.midi.data[2] = on ? 100 : 0;
+      event.midi.header = {sizeof(clap_event_midi_t), uint32_t(note.at), CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, 0};
+      event.midi.data[0] = uint8_t((note.on ? 0x90 : 0x80) | note.channel);
+      event.midi.data[1] = uint8_t(note.key);
+      event.midi.data[2] = note.on ? velocityOf(note) : 0;
       events_.push_back(event);
       return;
     }
-    const uint16_t type = on ? CLAP_EVENT_NOTE_ON : CLAP_EVENT_NOTE_OFF;
-    event.note.header = {sizeof(clap_event_note_t), 0, CLAP_CORE_EVENT_SPACE_ID, type, 0};
-    event.note.note_id = 1;
-    event.note.key = 60;
-    event.note.velocity = 0.8;
+    const uint16_t type = note.on ? CLAP_EVENT_NOTE_ON : CLAP_EVENT_NOTE_OFF;
+    event.note.header = {sizeof(clap_event_note_t), uint32_t(note.at), CLAP_CORE_EVENT_SPACE_ID, type, 0};
+    // Told apart by its key alone, as no two of one key sound at once.
+    event.note.note_id = -1;
+    event.note.channel = int16_t(note.channel);
+    event.note.key = int16_t(note.key);
+    event.note.velocity = note.velocity;
     events_.push_back(event);
+  }
+  void begin(double bpm) override {
+    began_ = at_;
+    bpm_ = bpm;
   }
   void process(const std::vector<std::vector<float>>& in, std::vector<std::vector<float>>& out, int frames) override {
     if (!playing_ && !(playing_ = plugin_->start_processing(plugin_))) throw Problem("It did not begin to play.");
@@ -146,6 +152,20 @@ class Clap : public Instance {
     const clap_output_events_t taken = {nullptr, [](const clap_output_events_t*, const clap_event_header_t*) { return true; }};
     clap_process_t block = {};
     block.steady_time = at_;
+    clap_event_transport_t music = {};
+    if (bpm_) {
+      const double seconds = double(at_ - began_) / rate_, beats = seconds * bpm_ / 60;
+      music.header = {sizeof music, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_TRANSPORT, 0};
+      music.flags = CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_BEATS_TIMELINE | CLAP_TRANSPORT_HAS_SECONDS_TIMELINE |
+                    CLAP_TRANSPORT_HAS_TIME_SIGNATURE | CLAP_TRANSPORT_IS_PLAYING;
+      music.tempo = bpm_;
+      music.song_pos_beats = clap_beattime(std::llround(beats * CLAP_BEATTIME_FACTOR));
+      music.song_pos_seconds = clap_sectime(std::llround(seconds * CLAP_SECTIME_FACTOR));
+      music.bar_number = int32_t(beats / 4);
+      music.bar_start = clap_beattime(music.bar_number) * 4 * CLAP_BEATTIME_FACTOR;
+      music.tsig_num = music.tsig_denom = 4;
+      block.transport = &music;
+    }
     block.frames_count = uint32_t(frames);
     block.audio_inputs = from.data();
     block.audio_outputs = to.data();
@@ -202,7 +222,8 @@ class Clap : public Instance {
   uint32_t most_ = 0;
   Asked asked_;
   const clap_host_t host_ = {CLAP_VERSION, &asked_, "klang-test-host", "klang-feed", "", "1", nothing, askedAnew, quiet, askedMain};
-  int64_t at_ = 0;
+  int64_t at_ = 0, began_ = 0;
+  double bpm_ = 0;  // 0: no music plays
 
   template <class T>
   const T* extension(const char* name) {

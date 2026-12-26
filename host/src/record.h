@@ -6,9 +6,11 @@
 /** Its controls, each with what it says of its values. */
 NSArray* controlsOf(Bundle& bundle, const std::string& nativeId);
 /**
- * Plays `in.f32` of the folder (two channels in turn, at 48 kHz) through it, and leaves `before.f32`, what it was given, and
- * `example.f32`, what came out, alike in length and channels. `settings` are `<control>=<words>`, in the plug-in's own,
- * or `<control>:=<number>`; a control is its name, or `#<id>`.
+ * Plays through it what the folder has: `in.f32`, two channels in turn at 48 kHz, or the notes of `in.notes`, or both, which
+ * then has the tempo of the music. Leaves `example.f32`, what came out, and of sound `before.f32`, what it was given, alike
+ * in length and channels. `settings` are `<control>=<words>`, in the plug-in's own,
+ * or `<control>:=<number>`; a control is its name, or `#<id>`; `#program`, first, is which
+ * of the programs that it brings.
  */
 NSDictionary* recorded(Bundle& bundle, const std::string& nativeId, const std::string& folder,
                        const std::vector<std::string>& settings);

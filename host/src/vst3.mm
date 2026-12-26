@@ -1,5 +1,5 @@
 // VST3, by Steinberg's published interfaces alone.
-#include "host.h"
+#include "playing.h"
 #include "vst3-memory.h"
 #import <Foundation/Foundation.h>
 #include <map>
@@ -268,13 +268,27 @@ class Vst3 : public Instance {
     processor_->setProcessing(true);
     return true;
   }
-  void note(bool on) override {
+  void play(const Note& note) override {
     Vst::Event event = {};
-    event.type = on ? Vst::Event::kNoteOnEvent : Vst::Event::kNoteOffEvent;
-    if (on) event.noteOn = {0, 60, 0, 0.8f, 0, 1};
-    else event.noteOff = {0, 60, 0, 1, 0};
+    event.sampleOffset = note.at;
+    event.type = note.on ? Vst::Event::kNoteOnEvent : Vst::Event::kNoteOffEvent;
+    // Told apart by its key alone, as no two of one key sound at once.
+    if (note.on) event.noteOn = {int16(note.channel), int16(note.key), 0, float(note.velocity), 0, -1};
+    else event.noteOff = {int16(note.channel), int16(note.key), 0, -1, 0};
     events_->all.push_back(event);
   }
+  void begin(double bpm) override {
+    began_ = at_;
+    bpm_ = bpm;
+  }
+  std::vector<std::string> programs() override {
+    std::vector<std::string> all;
+    const size_t index = programsAt();
+    if (index == ids_.size()) return all;
+    for (int32 i = 0; i <= steps_; i++) all.push_back(says(index, double(i) / std::max(1, steps_)));
+    return all;
+  }
+  void program(size_t which) override { set(programsAt(), double(which) / std::max(1, steps_)); }
   void process(const std::vector<std::vector<float>>& in, std::vector<std::vector<float>>& out, int frames) override {
     fill(from_buses_, in_, [&](size_t channel) { return const_cast<float*>(in[channel].data()); }, silence_);
     fill(to_buses_, out_, [&](size_t channel) { return out[channel].data(); }, spare_);
@@ -282,8 +296,14 @@ class Vst3 : public Instance {
     now.state = Vst::ProcessContext::kPlaying | Vst::ProcessContext::kTempoValid | Vst::ProcessContext::kTimeSigValid;
     now.sampleRate = rate_;
     now.projectTimeSamples = at_;
-    now.tempo = 120;
+    now.tempo = bpm_ ? bpm_ : 120;
     now.timeSigNumerator = now.timeSigDenominator = 4;
+    if (bpm_) {
+      now.state |= Vst::ProcessContext::kProjectTimeMusicValid | Vst::ProcessContext::kBarPositionValid;
+      now.projectTimeSamples = at_ - began_;
+      now.projectTimeMusic = double(at_ - began_) / rate_ * bpm_ / 60;
+      now.barPositionMusic = std::floor(now.projectTimeMusic / 4) * 4;
+    }
     Vst::ProcessData data;
     data.processMode = Vst::kRealtime;
     data.symbolicSampleSize = Vst::kSample32;
@@ -367,7 +387,23 @@ class Vst3 : public Instance {
   std::vector<float> silence_, spare_;
   bool apart_ = false;  // the controller is an object of its own
   double rate_ = 0;
-  int64 at_ = 0;
+  int64 at_ = 0, began_ = 0;
+  double bpm_ = 0;  // 0: no music plays
+  int32 steps_ = 0;  // of the control that chooses a program
+
+  /** Which control chooses a program: one past the last where none does. */
+  size_t programsAt() {
+    if (ids_.empty()) parameters();
+    for (size_t i = 0; i < ids_.size(); i++) {
+      Vst::ParameterInfo info = {};
+      if (controller_->getParameterInfo(int32(i), info) == kResultOk && info.flags & Vst::ParameterInfo::kIsProgramChange &&
+          info.stepCount > 0) {
+        steps_ = info.stepCount;
+        return i;
+      }
+    }
+    return ids_.size();
+  }
 
   void connect(IPluginFactory* factory, FUnknown* host) {
     controller_ = FUnknownPtr<Vst::IEditController>(component_);

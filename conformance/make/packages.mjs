@@ -9,6 +9,7 @@ import {
   describing,
   flac,
   installing,
+  midi,
   pack,
   readyMade,
   sha256,
@@ -1004,6 +1005,55 @@ later(
     'digest',
     [entry(webp(4, 4))],
   );
+  const phrase = midi();
+  const notes = {
+    ...{ sha256: sha256(phrase), bytes: phrase.length, type: 'audio/midi', role: 'notes' },
+    credit: 'Example Audio (CC0)',
+  };
+  const start = {
+    ...{ program: 'Night', format: 'VST3', nativeId: 'abcdef019182faeb54696c7267743132' },
+    set: [{ id: '7', name: 'Threshold', value: 0.25, says: '-24 dB' }],
+  };
+  const played = (over = {}) =>
+    example(wet, { before: null, notes: sha256(phrase), start, ...over });
+  good(
+    'example-notes.klang-package',
+    'An example that plays notes, and says where its controls were',
+    heard([played(), notes], [entry(wet), entry(phrase, 'mid')]),
+  );
+  good(
+    'example-notes-lost.klang-package',
+    'An example whose notes are not there: it is heard all the same',
+    heard([played()], [entry(wet)]),
+  );
+  good(
+    'example-start-later.klang-package',
+    'A start in a format this version has not, with an ID of its own form: the start alone goes',
+    heard(
+      [played({ start: { ...start, format: 'LV2', nativeId: '' } }), notes],
+      [entry(wet), entry(phrase, 'mid')],
+    ),
+  );
+  wrong(
+    'example-start-no-id.klang-package',
+    'A start of a component whose native ID is none of its format',
+    [played({ start: { ...start, nativeId: 'gate' } }), notes],
+    'manifest',
+    [entry(wet), entry(phrase, 'mid')],
+  );
+  for (const [name, says, over] of [
+    ['notes-of-two-tracks', 'A MIDI file of more than one track', { format: 1, tracks: 2 }],
+    ['notes-in-film-time', 'A MIDI file that tells time in frames of film', { division: 0xe728 }],
+  ]) {
+    const other = midi(over);
+    wrong(
+      `${name}.klang-package`,
+      says,
+      [{ ...notes, sha256: sha256(other), bytes: other.length }],
+      'digest',
+      [entry(other, 'mid')],
+    );
+  }
   const endless = flac({ frames: 0 });
   wrong(
     'sound-endless.klang-package',

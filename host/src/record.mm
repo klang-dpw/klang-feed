@@ -2,6 +2,7 @@
 #include "playing.h"
 #include <atomic>
 #include <chrono>
+#include <fstream>
 
 namespace {
 constexpr int kSteps = 4000;    // a control is looked through in as many, for a value it can't be asked for
@@ -39,8 +40,39 @@ bool meets(const Said& asked, const Said& said) {
   return apart(asked, said) <= 0.005 * std::max(1.0, std::fabs(asked.number));
 }
 
+/** What can be set of a plug-in: its controls and, where it brings programs, which of them, as one more. */
+class Controls {
+ public:
+  explicit Controls(Instance& of) : of_(of), all_(of.parameters()), own_(all_.size()), programs_(of.programs()) {
+    if (programs_.size() > 1) all_.push_back({"program", "Program", 0, double(programs_.size() - 1), 0, true});
+  }
+  const std::vector<Parameter>& all() const { return all_; }
+  bool isProgram(size_t index) const { return index == own_; }
+  double get(size_t index) { return isProgram(index) ? double(chosen_) : of_.get(index); }
+  std::string says(size_t index, double value) {
+    return isProgram(index) ? programs_[std::min(size_t(std::lround(value)), programs_.size() - 1)] : of_.says(index, value);
+  }
+  bool valueOf(size_t index, const std::string& words, double& value) {
+    if (!isProgram(index)) return of_.valueOf(index, words, value);
+    for (size_t i = 0; i < programs_.size(); i++)
+      if ([plainly(programs_[i]) isEqualToString:plainly(words)]) return value = double(i), true;
+    return false;
+  }
+  void set(size_t index, double value) {
+    if (isProgram(index)) of_.program(chosen_ = size_t(std::lround(value)));
+    else of_.set(index, value);
+  }
+
+ private:
+  Instance& of_;
+  std::vector<Parameter> all_;
+  size_t own_;
+  std::vector<std::string> programs_;
+  size_t chosen_ = 0;
+};
+
 /** The value at which a control says this: as the plug-in answers, or else found by going through all it says. */
-double valueSaying(Instance& of, size_t index, const Parameter& control, const std::string& wanted) {
+double valueSaying(Controls& of, size_t index, const Parameter& control, const std::string& wanted) {
   const Said asked(wanted);
   double answer = 0;
   if (of.valueOf(index, wanted, answer) && answer >= control.least && answer <= control.most &&
@@ -77,7 +109,8 @@ struct Set {
   double value;
   std::string says;
 };
-Set wantedBy(Instance& of, const std::vector<Parameter>& controls, const std::string& setting) {
+Set wantedBy(Controls& of, const std::string& setting) {
+  const auto& controls = of.all();
   const size_t equals = setting.find('=');
   if (equals == std::string::npos || !equals) throw Problem("\"" + setting + "\" is no <control>=<value>.");
   const bool plain = equals > 1 && setting[equals - 1] == ':';
@@ -124,11 +157,27 @@ void served(Instance& of, const std::function<void()>& work) {
   sound.join();
   if (fault) std::rethrow_exception(fault);
 }
+/** Notes to play, and how fast the music is: what a sequencer says. */
+struct Score {
+  double bpm = 0;
+  size_t length = 0;
+  std::vector<Note> notes;  // in their order, each `at` its place in the whole
+};
+/** The first line has the tempo and the length, each other a note: where, on or off, its channel, key and velocity. */
+Score scoreAt(NSString* path) {
+  Score all;
+  std::ifstream file(path.UTF8String);
+  if (!(file >> all.bpm >> all.length) || !(all.bpm > 0) || !all.length) throw Problem("Its notes can't be read.");
+  Note note;
+  while (file >> note.at >> note.on >> note.channel >> note.key >> note.velocity) all.notes.push_back(note);
+  if (!file.eof()) throw Problem("Its notes can't be read.");
+  return all;
+}
 /**
  * Plays this over and over for so many frames, no faster than it sounds: some plug-ins load what they need in the
  * background meanwhile. Answers with what came out.
  */
-Sound looped(Instance& of, const Sound& in, size_t length, size_t frames) {
+Sound looped(Instance& of, const Sound& in, size_t length, size_t frames, const std::vector<Note>& notes = {}) {
   Sound all(size_t(of.outputs), std::vector<float>(frames));
   served(of, [&] {
     Block block(of);
@@ -137,6 +186,14 @@ Sound looped(Instance& of, const Sound& in, size_t length, size_t frames) {
       std::this_thread::sleep_until(began + std::chrono::duration<double>(double(at) / kRate));
       for (size_t channel = 0; channel < in.size(); channel++)
         for (size_t i = 0; i < size_t(kFrames); i++) block.in[channel][i] = in[channel][(at + i) % length];
+      // Those of this block. It may hold the end and the beginning; what comes after the last frame would sound twice.
+      std::vector<Note> now;
+      for (Note note : notes) {
+        note.at = int((size_t(note.at) + length - at % length) % length);
+        if (note.at < kFrames && at + size_t(note.at) < frames) now.push_back(note);
+      }
+      std::stable_sort(now.begin(), now.end(), [](const Note& one, const Note& other) { return one.at < other.at; });
+      for (const Note& note : now) of.play(note);
       of.process(block.in, block.out, kFrames);
       for (size_t channel = 0; channel < all.size(); channel++)
         std::copy_n(block.out[channel].begin(), std::min(size_t(kFrames), frames - at), all[channel].begin() + long(at));
@@ -163,7 +220,8 @@ void leave(const Sound& sound, size_t at, size_t count, size_t channels, NSStrin
 
 NSArray* controlsOf(Bundle& bundle, const std::string& nativeId) {
   auto one = bundle.make(nativeId, kRate, kFrames);
-  const auto controls = one->parameters();
+  Controls of(*one);
+  const auto& controls = of.all();
   breathe(*one, 0.5);
   NSMutableArray* all = [NSMutableArray array];
   for (size_t i = 0; i < controls.size(); i++) {
@@ -171,13 +229,15 @@ NSArray* controlsOf(Bundle& bundle, const std::string& nativeId) {
     if (!each.moves) continue;
     NSMutableDictionary* said = [@{
       @"id" : text(each.id), @"name" : text(each.name),
-      @"least" : text(one->says(i, each.least)), @"usual" : text(one->says(i, each.usual)),
-      @"most" : text(one->says(i, each.most)), @"now" : text(one->says(i, one->get(i)))
+      @"least" : text(of.says(i, each.least)), @"usual" : text(of.says(i, each.usual)),
+      @"most" : text(of.says(i, each.most)), @"now" : text(of.says(i, of.get(i)))
     } mutableCopy];
     NSMutableOrderedSet* choices = [NSMutableOrderedSet orderedSet];
-    for (int step = 0; step <= 1000 && choices.count <= kChoices; step++)
-      [choices addObject:text(one->says(i, each.least + (each.most - each.least) * step / 1000))];
-    if (choices.count <= kChoices) said[@"choices"] = choices.array;
+    // Its programs are a list however many there are, each on a value of its own.
+    const int steps = of.isProgram(i) ? int(each.most) : 1000;
+    for (int step = 0; step <= steps && (of.isProgram(i) || choices.count <= kChoices); step++)
+      [choices addObject:text(of.says(i, each.least + (each.most - each.least) * step / steps))];
+    if (of.isProgram(i) || choices.count <= kChoices) said[@"choices"] = choices.array;
     [all addObject:said];
   }
   return all;
@@ -186,16 +246,18 @@ NSArray* controlsOf(Bundle& bundle, const std::string& nativeId) {
 NSDictionary* recorded(Bundle& bundle, const std::string& nativeId, const std::string& folder,
                        const std::vector<std::string>& settings) {
   NSData* given = [NSData dataWithContentsOfFile:soundAt(folder, @"in")];
-  const size_t length = given.length / sizeof(float) / 2;
+  NSString* notes = [text(folder) stringByAppendingPathComponent:@"in.notes"];
+  const Score score = [NSFileManager.defaultManager fileExistsAtPath:notes] ? scoreAt(notes) : Score();
+  const size_t length = given ? given.length / sizeof(float) / 2 : score.length;
   if (!length) throw Problem("There is nothing to play.");
   auto one = bundle.make(nativeId, kRate, kFrames);
-  const auto controls = one->parameters();
-  if (one->inputs < 1) throw Problem("It takes no sound in: an example of an instrument needs notes.");
+  Controls controls(*one);
+  if (given && one->inputs < 1) throw Problem("It takes no sound in: give it notes, as a MIDI file.");
   if (one->inputs > 2 || one->outputs > 2 || one->outputs < 1) throw Problem("It is neither mono nor stereo.");
   // One that takes one channel is given both in one, and is held against just that.
   Sound in(size_t(one->inputs), std::vector<float>(length));
   const float* from = (const float*)given.bytes;
-  for (size_t i = 0; i < length; i++)
+  for (size_t i = 0; given && i < length; i++)
     if (in.size() == 1) in[0][i] = (from[i * 2] + from[i * 2 + 1]) / 2;
     else in[0][i] = from[i * 2], in[1][i] = from[i * 2 + 1];
 
@@ -208,32 +270,39 @@ NSDictionary* recorded(Bundle& bundle, const std::string& nativeId, const std::s
   // One after the other: one control may change what another one means.
   std::vector<Set> all;
   for (const auto& each : settings) {
-    all.push_back(wantedBy(*one, controls, each));
-    one->set(all.back().index, all.back().value);
+    all.push_back(wantedBy(controls, each));
+    if (controls.isProgram(all.back().index) && all.size() > 1)
+      throw Problem("Choose its program first: it moves every other control.");
+    controls.set(all.back().index, all.back().value);
     settle();
   }
   NSMutableArray* set = [NSMutableArray array];
   for (const auto& each : all) {
-    const std::string now = one->says(each.index, one->get(each.index));
+    const std::string now = controls.says(each.index, controls.get(each.index));
     if (!meets(Said(each.says), Said(now)))
       throw Problem(each.control.name + " was set to \"" + each.says + "\", and says \"" + now + "\".");
     [set addObject:@{
       @"id" : text(each.control.id), @"name" : text(each.control.name), @"value" : @(each.value), @"says" : text(now)
     }];
   }
+  const auto play = [&](size_t frames) {
+    if (score.bpm) one->begin(score.bpm);
+    return looped(*one, in, length, frames, score.notes);
+  };
   // Once through with the music: some ask to be started anew, or say another delay, only then.
-  looped(*one, in, length, length);
+  play(length);
   breathe(*one, 0.25);
   if (one->restart()) settle();
   const double delay = one->latency();
   if (!(delay >= 0 && delay <= kRate * 10)) throw Problem("It says that it holds sound back by no time there is.");
   // The second time is kept: what went before runs into its beginning, as in a loop. And as much of a third as it holds back.
   const size_t begins = length + size_t(std::lround(delay));
-  const Sound out = looped(*one, in, length, begins + length);
+  const Sound out = play(begins + length);
   breathe(*one);
   if (one->latency() != delay) throw Problem("It changed by how much it holds sound back while it played.");
-  const size_t channels = size_t(std::max(one->inputs, one->outputs));
-  leave(in, 0, length, channels, soundAt(folder, @"before"));
+  // Without sound to go in there is nothing before it, whatever else the plug-in could take.
+  const size_t channels = size_t(std::max(given ? one->inputs : 1, one->outputs));
+  if (given) leave(in, 0, length, channels, soundAt(folder, @"before"));
   leave(out, begins, length, channels, soundAt(folder, @"example"));
   return @{@"channels" : @(channels), @"frames" : @(length), @"delay" : number(delay), @"set" : set};
 }

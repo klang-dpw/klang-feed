@@ -734,6 +734,39 @@
     "refused": "digest"
   },
   {
+    "file": "example-notes.klang-package",
+    "says": "An example that plays notes, and says where its controls were",
+    "digest": "4857acbd51ea42c8e8d60b31e17c26f816828aa3e4b5cb6536bac62430203af3",
+    "left": []
+  },
+  {
+    "file": "example-notes-lost.klang-package",
+    "says": "An example whose notes are not there: it is heard all the same",
+    "digest": "a676818c0f6b74ed4f34afb5763ee84d730aab9fc9822dced04b68b71e6f6974",
+    "left": []
+  },
+  {
+    "file": "example-start-later.klang-package",
+    "says": "A start in a format this version has not, with an ID of its own form: the start alone goes",
+    "digest": "4d25a0f1785b5576f78ffdfebe74b323076ee49eb4314c49bc0ffb93685359f5",
+    "left": []
+  },
+  {
+    "file": "example-start-no-id.klang-package",
+    "says": "A start of a component whose native ID is none of its format",
+    "refused": "manifest"
+  },
+  {
+    "file": "notes-of-two-tracks.klang-package",
+    "says": "A MIDI file of more than one track",
+    "refused": "digest"
+  },
+  {
+    "file": "notes-in-film-time.klang-package",
+    "says": "A MIDI file that tells time in frames of film",
+    "refused": "digest"
+  },
+  {
     "file": "sound-endless.klang-package",
     "says": "A FLAC that doesn't know its length",
     "refused": "digest"
