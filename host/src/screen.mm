@@ -32,7 +32,15 @@ NSScreen* screenOf(CGDirectDisplayID display) {
     if ([screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue] == display) return screen;
   return nil;
 }
-void wait(double seconds) { [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]]; }
+/** An app hears of a new screen as of a key that is pressed: only while it takes its events. */
+void wait(double seconds) {
+  NSDate* end = [NSDate dateWithTimeIntervalSinceNow:seconds];
+  while (NSEvent* event = [NSApp nextEventMatchingMask:NSEventMaskAny
+                                             untilDate:end
+                                                inMode:NSDefaultRunLoopMode
+                                               dequeue:YES])
+    [NSApp sendEvent:event];
+}
 /** Of its modes, the one as large as ours with two pixels to a point: a new screen may begin with another. */
 void sharpen(CGDirectDisplayID display) {
   NSDictionary* all = @{(__bridge NSString*)kCGDisplayShowDuplicateLowResolutionModes : @YES};
