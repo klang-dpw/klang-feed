@@ -5,6 +5,7 @@
 #import <AppKit/AppKit.h>
 #include <dlfcn.h>
 #include "playing.h"
+#include "screen.h"
 
 namespace {
 constexpr double kShown = 6, kLongestWait = 14;
@@ -56,10 +57,13 @@ bool shows(NSBitmapImageRep* image) {
 }
 }  // namespace
 
-NSDictionary* pictured(Bundle& bundle, const std::string& nativeId, const std::string& folder, const std::string& settings) {
+NSDictionary* pictured(Bundle& bundle, const std::string& nativeId, const std::string& folder, const std::string& settings, bool sharp) {
   [NSApplication sharedApplication];
   [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
   [NSApp finishLaunching];
+  // Before the plug-in is there: many ask once how sharp the screen is.
+  NSScreen* screen = sharp ? sharpScreen() : nil;
+  if (sharp && !screen) throw Problem("This Mac has no Retina screen, and makes none.");
   auto instance = bundle.make(nativeId, kRate, kFrames);
   instance->parameters();
   breathe(*instance);
@@ -86,7 +90,8 @@ NSDictionary* pictured(Bundle& bundle, const std::string& nativeId, const std::s
     }
   };
   play(0.2);
-  NSRect frame = NSMakeRect(40, 40, 400, 300);
+  const NSPoint corner = screen ? screen.frame.origin : NSZeroPoint;
+  NSRect frame = NSMakeRect(corner.x + 40, corner.y + 40, 400, 300);
   NSWindow* window = [[NSWindow alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
   window.releasedWhenClosed = NO;
   window.level = NSFloatingWindowLevel;
@@ -114,6 +119,7 @@ NSDictionary* pictured(Bundle& bundle, const std::string& nativeId, const std::s
     @"width" : @(image.pixelsWide),
     @"height" : @(image.pixelsHigh),
     @"points" : @[ @(view.frame.size.width), @(view.frame.size.height) ],
+    @"scale" : @(window.backingScaleFactor),
     @"peak" : number(peak > 0 ? 20 * log10(peak) : -400),
   };
 }
