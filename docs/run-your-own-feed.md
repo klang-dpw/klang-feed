@@ -100,7 +100,7 @@ next package is built, with its words, pictures and sounds. `klang-feed check` t
 - `"plugin"` says which, where a package has several; `"asItIs": true` leaves a change in level that is what the plugin does; `"settings"` says in your words where its controls are.
 
 Building **runs the plugin** and plays through it at the pace a DAW does. **A sound is made only where nothing was made of the same before**: the same music or notes, settings and plugin's file. So
-better words cost nothing, and after a new release all of them are made anew. A loop is best: the tail of a reverb runs from its end into its beginning. How each was made lies beside the package, in
+better words cost nothing, and after a new release all of them are made anew. With `--no-recording` it runs nothing, and takes the sounds that there are. A loop is best: the tail of a reverb runs from its end into its beginning. How each was made lies beside the package, in
 `examples.json`, and the package says exactly where the controls were, so that whoever has the plugin can start from there. A plugin has 4 at most, of 15 seconds and 2 MB a side.
 
 A page may also say what the plugin is `goodFor` (`"Drum rooms that ring too long"`), and what its main `controls` do (`{ "name": "Hold", "does": "Keeps the gate open after a hit." }`). A picture may

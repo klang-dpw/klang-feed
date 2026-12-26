@@ -207,6 +207,12 @@ test('a page is built from its source, and a sound made again only where what it
       product,
     },
   );
+  // Whoever has only words to change runs nobody's plugin for it, and is told what is missing.
+  const silent = await buildPage(folder, id, { ...tools, records: false });
+  assert.deepStrictEqual(
+    [silent.kept, silent.made, silent.failed[0]?.why],
+    [['Two tones!'], [], 'It has to be recorded first.'],
+  );
   const second = await buildPage(folder, id, tools);
   assert.deepStrictEqual([second.made, second.kept], [['Two tones?'], ['Two tones!']]);
   await add(folder, second.draft ?? assert.fail());

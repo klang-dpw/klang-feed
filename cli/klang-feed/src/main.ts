@@ -78,6 +78,7 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
   klang-feed page <id>                    its page, from page/page.json: a draft of the next package, with each sound made anew
                                           whose recipe, music or plugin changed. Runs the plugin, as you
                                           without a page.json yet: writes it, from the page it has
+             [--no-recording]                    of the sounds that there are: runs nothing
              [--controls [--plugin <name>]]      only says what its controls are, and what they say
   klang-feed notes <file>                 the notes of a MIDI file, as text
              [--to <file.mid>]            and a text, or anybody's MIDI file, as the feed has one
@@ -186,6 +187,7 @@ const parse = () =>
       },
       ...{ root: { type: 'string', multiple: true }, threshold: { type: 'string' } },
       ...{ controls: { type: 'boolean' }, plugin: { type: 'string' } },
+      ...{ 'no-recording': { type: 'boolean' } },
       ...{ help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' } },
     },
   } as const);
@@ -583,7 +585,10 @@ async function run(): Promise<number> {
         );
         return RIGHT;
       }
-      const { draft, made, kept, failed } = await buildPage(folder, id, tools);
+      const { draft, made, kept, failed } = await buildPage(folder, id, {
+        ...tools,
+        records: !values['no-recording'],
+      });
       for (const title of made) say(`Made: ${title}`);
       for (const title of kept) say(`As it was: ${title}`);
       for (const { title, why } of failed) say(`Not made: ${title}: ${why}`);

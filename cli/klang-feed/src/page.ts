@@ -86,7 +86,12 @@ export interface Built {
   readonly failed: readonly { readonly title: string; readonly why: string }[];
 }
 /** Builds the next package of a plugin from its page's source. */
-export async function buildPage(folder: FeedFolder, id: string, tools: Tools): Promise<Built> {
+export async function buildPage(
+  folder: FeedFolder,
+  id: string,
+  /** `records`: may run the plugin; otherwise it is built of the sounds that there are. */
+  { records = true, ...tools }: Tools & { readonly records?: boolean },
+): Promise<Built> {
   const page = await folder.source(id);
   if (!page) throw new Wrong(`${id} has no ${folder.pageOf(id)} yet.`);
   const draft = await openDraft(folder, id, tools.host);
@@ -105,6 +110,7 @@ export async function buildPage(folder: FeedFolder, id: string, tools: Tools): P
       try {
         const material = await materialOf(sound, { page: folder.pageOf(id), work, web: tools.web });
         const had = hadOf(draft, sound, material);
+        if (!had && !records) throw new Wrong('It has to be recorded first.');
         const at = { ...tools, material, credit, files: work };
         const now = had ?? (await record(folder, manifest, sound, at));
         (had ? kept : made).push(title);
