@@ -15,6 +15,7 @@ import {
   webpParts,
 } from '@klang-feed/package';
 import type { Publisher } from './documents.ts';
+import { readMidi, writeMidi } from './examples/midi.ts';
 import { digestOf, type FeedFolder, place, type Revision, Wrong, written } from './folder.ts';
 import { gitIn } from './git.ts';
 import { digestsOf, type Made, make } from './made.ts';
@@ -121,6 +122,7 @@ export async function wrongInOpen(folder: FeedFolder): Promise<string[]> {
         `${id}: its next revision is ${last + 1}, and here ${waiting.length > 1 ? 'are' : 'is'} ${waiting.map(({ revision }) => revision).join(' and ')}`,
       );
     const newest = all.at(-1) as Revision;
+    wrong.push(...(await wrongInPage(folder, id).catch((error: unknown) => [words(error)])));
     for (const of of new Set([...waiting, newest])) {
       // One that can't be made, validation tells of.
       const made = await make(folder, of).catch((error: unknown) => void words(error));
@@ -191,6 +193,36 @@ async function unexplained(folder: FeedFolder, made: Made): Promise<string[]> {
       : [`examples.json doesn’t say how “${example.title}” was made`],
   );
 }
+/** Written as the tool writes them: so there are no names, words or anything else in it that nobody sees. */
+function isOnlyNotes(bytes: Uint8Array): boolean {
+  try {
+    return digestOf(writeMidi(readMidi(bytes))) === digestOf(bytes);
+  } catch (error) {
+    if (error instanceof Wrong) return false;
+    throw error;
+  }
+}
+/** What a page is made of lies there because its page.json names it, and is what its name says. */
+async function wrongInPage(folder: FeedFolder, id: string): Promise<string[]> {
+  const page = await folder.source(id);
+  if (!page) return [];
+  const named = new Set(
+    [
+      ...page.pictures.map(({ file }) => file),
+      ...page.sounds.map(({ play }) => ('notes' in play ? play.notes : play.sound)),
+    ].filter((each) => typeof each === 'string'),
+  );
+  return (await folder.sourceFiles(id)).flatMap(({ name, bytes }) => {
+    const at = join('publishers', id, 'page', name);
+    if (!named.has(name)) return [`${at} isn’t in its page.json. Take it out`];
+    const isRight = name.endsWith('.webp')
+      ? isOnlyPicture(bytes)
+      : name.endsWith('.mid')
+        ? isOnlyNotes(bytes)
+        : !name.endsWith('.flac') || isOnlySound(bytes.subarray(0, FLAC_HEAD));
+    return isRight ? [] : [`${at} holds more than its name says. Leave out what isn’t it`];
+  });
+}
 async function wrongWith(folder: FeedFolder, made: Made, who: Publisher | null): Promise<string[]> {
   const { manifest } = made;
   const pictures = [...made.media].flatMap(([path, bytes]) =>
@@ -222,6 +254,11 @@ async function wrongWith(folder: FeedFolder, made: Made, who: Publisher | null):
     if (!isOnlySound(bytes.subarray(0, FLAC_HEAD)))
       wrong.push(
         `${path.split('/').at(-1)} is more than 16-bit sound. Make it with “klang-feed example”, which leaves tags out`,
+      );
+  for (const [path, bytes] of made.media)
+    if (path.endsWith('.mid') && !isOnlyNotes(bytes))
+      wrong.push(
+        `${path.split('/').at(-1)} is more than notes. Make it with “klang-feed page”, which leaves out the rest`,
       );
   const { install, licence, product } = manifest;
   if (install.length && !picturesOf(manifest).length) wrong.push('it has no picture of its window');

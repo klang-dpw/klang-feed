@@ -14,14 +14,34 @@ import { describe, test } from 'node:test';
 import { isOnlyPicture, type KlangPackage, webpParts } from '@klang-feed/package';
 import { ONE, PICTURE } from '../../../packages/package/test/examples.ts';
 import { decide } from '../src/decide.ts';
+import { scoreOf, writeMidi } from '../src/examples/midi.ts';
 import { make } from '../src/made.ts';
 import { keepPage, whoseIn, writePages, wrongInOpen } from '../src/open.ts';
+import { beginPage } from '../src/page.ts';
 import { listPage, pluginPage } from '../src/pages.ts';
 import { at, change, opened, PUBLISHER, propose, type Studio, WHO } from './studio.ts';
 
 const wrongIn = async (studio: Studio) => (await wrongInOpen(studio.folder)).join('\n');
 
 describe('a feed that others send packages to', () => {
+  test('a page is made of nothing that it doesn’t name, and of notes that hold nothing else', async () => {
+    using studio = await opened();
+    const { folder } = studio;
+    const id = 'acme/gate';
+    await beginPage(folder, id);
+    const lies = (name: string) => join(folder.pageOf(id), name);
+    const play = { notes: 'phrase.mid', credit: 'Nobody (CC0)' };
+    const sounds = [{ title: 'A phrase', listen: 'One note', play }];
+    writeFileSync(lies('page.json'), JSON.stringify({ ...(await folder.source(id)), sounds }));
+    const notes = writeMidi(scoreOf('bpm 93.33\nbeats 4\n0 A3 1 127\n'));
+    writeFileSync(lies('phrase.mid'), notes);
+    assert.strictEqual(await wrongIn(studio), '');
+    writeFileSync(lies('phrase.mid'), Buffer.concat([notes, Buffer.from('And more')]));
+    writeFileSync(lies('extra.wav'), 'What is this?');
+    assert.match(await wrongIn(studio), /extra\.wav isn’t in its page\.json/);
+    assert.match(await wrongIn(studio), /phrase\.mid holds more than its name says/);
+  });
+
   test('is right as the tool leaves it, and its pages follow each revision', async () => {
     using studio = await opened();
     const { folder } = studio;

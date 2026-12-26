@@ -17,7 +17,7 @@ import {
 } from '@klang-feed/package';
 import { bring } from '../bring.ts';
 import type { PageSound, Recipe } from '../documents.ts';
-import { digestOf, type FeedFolder, type MediaFile, Wrong } from '../folder.ts';
+import { bytesAt, digestOf, type FeedFolder, type MediaFile, Wrong } from '../folder.ts';
 import type { Controls, TestHost, Trial } from '../host.ts';
 import { newestOf, webpOf } from '../new.ts';
 import { eachOpened } from '../validate/opened.ts';
@@ -41,6 +41,8 @@ import {
 /** How loud every example is, in LUFS, so that one page is as loud as the next; and the highest a sample may be, in dB. */
 const LOUDNESS = -18;
 const HIGHEST = -1;
+/** In seconds: the most a package may have of one. */
+const LONGEST = 15;
 /** In dB: nearer than this to what it was given, a plug-in did nothing. */
 const NOTHING = -70;
 /** Rises when the same recipe would sound otherwise than before, and every example is made anew then. */
@@ -51,10 +53,11 @@ export interface Tools {
   readonly host: TestHost;
   readonly web: Web | null;
 }
-/** What an example plays, brought here. */
+/** What an example plays. */
 export interface Material {
   readonly name: string;
-  readonly path: string;
+  /** Where it lies on this Mac. What is somewhere else is brought by this, so only where it is played. */
+  readonly bring: () => Promise<string>;
   readonly sha256: string;
   readonly from: number;
   readonly seconds: number;
@@ -77,33 +80,44 @@ export async function materialOf(
   try {
     if ('notes' in play) {
       const path = join(page, play.notes);
-      const score = readMidi(await readFile(path));
+      const score = readMidi(await bytesAt(path));
       const seconds = (score.beats * 60) / score.bpm;
-      const own = { name: play.notes, path, from: 0, seconds, bpm: score.bpm, score };
+      const bring = async () => path;
+      const own = { name: play.notes, bring, from: 0, seconds, bpm: score.bpm, score };
       return { ...own, sha256: digestOf(writeMidi(score)) };
     }
     const { sound, from, seconds, bpm = null } = play;
     const own = { from, seconds, bpm, score: null };
     if (typeof sound === 'string') {
       const path = join(page, sound);
-      return { ...own, name: sound, path, sha256: digestOf(await readFile(path)) };
+      return {
+        ...own,
+        name: sound,
+        bring: async () => path,
+        sha256: digestOf(await bytesAt(path)),
+      };
     }
     const { url, sha256 } = sound;
-    const path = join(work, `${sha256}-${basename(new URL(url).pathname)}`);
-    if (!web) throw new Wrong(`it plays ${url}, and the web isn’t asked`);
-    const is = await readFile(path).then(
-      (bytes) => digestOf(bytes),
-      () => web.digest(url, MOST_MUSIC, path),
-    );
-    if (is !== sha256) throw new Wrong(`${url} is another file than its page says`);
-    return { ...own, name: basename(path).slice(65), path, sha256 };
+    const name = basename(new URL(url).pathname);
+    const bring = async () => {
+      const path = join(work, `${sha256}-${name}`);
+      if (!web) throw new Wrong(`It plays ${url}, and the web isn’t asked.`);
+      const is = await readFile(path).then(
+        (bytes) => digestOf(bytes),
+        () => web.digest(url, MOST_MUSIC, path),
+      );
+      if (is !== sha256) throw new Wrong(`${url} is another file than its page says.`);
+      return path;
+    };
+    return { ...own, name, bring: () => bring().catch(notHad), sha256 };
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
       throw new Wrong(`It plays a file that isn’t in ${page}.`);
-    throw error instanceof Wrong
-      ? error
-      : new Wrong(`What it plays can’t be had: ${reason(error)}`);
+    return notHad(error);
   }
+}
+function notHad(error: unknown): never {
+  throw error instanceof Wrong ? error : new Wrong(`What it plays can’t be had: ${reason(error)}`);
 }
 /**
  * Which example this would be: the same only of the same recipe, music and plugin. By this and never by its sound, as many a
@@ -144,10 +158,15 @@ export async function record(
   const { score, bpm, seconds } = material;
   const work = await workFolder('example');
   try {
+    if (seconds > LONGEST)
+      throw new Wrong(`It takes ${seconds.toFixed(1)} s, and ${LONGEST} is the most.`);
     if (score && asItIs) throw new Wrong('it has nothing to be as loud as: leave out asItIs');
     const frames = Math.round(seconds * RATE);
     if (!score)
-      await leaveSound(faded(await readSound(material.path, material, work)), join(work, 'in.f32'));
+      await leaveSound(
+        faded(await readSound(await material.bring(), material, work)),
+        join(work, 'in.f32'),
+      );
     if (bpm)
       await writeFile(
         join(work, 'in.notes'),
@@ -167,12 +186,12 @@ export async function record(
         const before = dry && (await flacOf(dry, gains.before as number, work));
         const example = await flacOf(wet, gains.example, work);
         const notes = score && writeMidi(score);
-        const chosen = its.set.find(({ id }) => id === PROGRAM)?.says ?? null;
-        const set = its.set.filter(({ id }) => id !== PROGRAM);
-        const said = [
-          ...(chosen ? [chosen] : []),
-          ...set.map(({ name, says }) => `${name} ${says}`),
-        ].join(', ');
+        const chosen = its.set.find(({ id }) => id === PROGRAM)?.says ?? '';
+        const start = {
+          program: cut(chosen, 180) || null,
+          set: its.set.filter(({ id }) => id !== PROGRAM).map(short),
+          ...{ format: at.format, nativeId: at.nativeId },
+        };
         const form = {
           type: 'audio/flac',
           rate: RATE,
@@ -183,19 +202,10 @@ export async function record(
         const made: Example = {
           ...{ ...form, ...of(example), role: 'example', title, alt, credit },
           ...{ plugin: at.plugin, version: manifest.release?.version ?? '' },
-          ...{ settings: (sound.settings ?? plain(said).slice(0, 320)) || null, matched: !asItIs },
+          ...{ settings: sound.settings ?? inWords(start), matched: !asItIs },
           before: before && digestOf(before),
           ...(notes ? { notes: digestOf(notes) } : {}),
-          ...(settings.length
-            ? {
-                start: {
-                  program: chosen,
-                  set: set.map(short),
-                  format: at.format,
-                  nativeId: at.nativeId,
-                },
-              }
-            : {}),
+          ...(settings.length ? { start } : {}),
         };
         const name = nameOf(title);
         const file = (as: string, bytes: Uint8Array<ArrayBuffer>) => ({ name: as, bytes });
@@ -245,14 +255,28 @@ export async function record(
 }
 /** What the test host calls the choice of a preset, among a plug-in's controls. */
 const PROGRAM = 'program';
+/** What a plug-in says, as a package may say it: of so many characters at most, none of them cut in half. */
+const cut = (words: string, most: number) =>
+  plain(words)
+    .slice(0, most)
+    .replace(/[\ud800-\udbff]$/, '');
 const short = <T extends { name: string; says: string }>(one: T) => ({
   ...one,
-  ...{ name: plain(one.name).slice(0, 180), says: plain(one.says).slice(0, 180) || '-' },
+  ...{ name: cut(one.name, 180), says: cut(one.says, 180) || '-' },
 });
+/** Where its controls are, in the plug-in's own words. */
+export const inWords = (start: Example['start']): string | null =>
+  cut(
+    [
+      ...(start?.program ? [start.program] : []),
+      ...(start?.set ?? []).map(({ name, says }) => `${name} ${says}`),
+    ].join(', '),
+    320,
+  ) || null;
 /** What it brings, where it says more than numbers: a synthesizer that calls them “Program 1” has none to speak of. */
 function presetsOf(programs: readonly string[]): Presets | null {
   const names = programs
-    .map((each) => plain(each).trim().slice(0, 80))
+    .map((each) => cut(each, 80).trim())
     .filter(
       (each) =>
         each &&

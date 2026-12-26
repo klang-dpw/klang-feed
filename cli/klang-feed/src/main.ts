@@ -587,20 +587,25 @@ async function run(): Promise<number> {
         );
         return RIGHT;
       }
-      const { at, isNew } = await beginPage(folder, id);
+      const { at, isNew, sounds } = await beginPage(folder, id);
       if (isNew) {
         say(
           `Written, from the page it has: ${join(at, 'page.json')}. Change it, and say this again.`,
         );
+        if (sounds.length)
+          say(
+            `It has examples that nothing here says how to make. Write them into “sounds”, or they are gone: ${sounds.join(', ')}`,
+          );
         return RIGHT;
       }
-      const { draft, made, kept, failed } = await buildPage(folder, id, {
+      const { draft, made, kept, failed, gone } = await buildPage(folder, id, {
         ...tools,
         records: !values['no-recording'],
       });
       for (const title of made) say(`Made: ${title}`);
       for (const title of kept) say(`As it was: ${title}`);
       for (const { title, why } of failed) say(`Not made: ${title}: ${why}`);
+      for (const title of gone) say(`No more in it, as its source doesn’t have it: ${title}`);
       if (!draft) say('The feed has this page already.');
       else {
         say(`Look at it, and listen, in ${join(draft, 'media')}. Then:`);

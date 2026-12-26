@@ -10,13 +10,10 @@ import { basename, dirname, extname, join, relative } from 'node:path';
 import { ID } from '@klang-feed/feed';
 import {
   type Architecture,
-  type Before,
   byVersion,
-  type Example,
   examplesOf,
   isMakersFile,
   isPicture,
-  isRecording,
   type KlangPackage,
   type Media,
   type ReadyMade,
@@ -117,7 +114,7 @@ export async function draft(folder: FeedFolder, o: NewOptions): Promise<Draft> {
       const its = o.pictures.length
         ? [
             ...(await webps(o.pictures, work)).map((file) => pictured(file, credit)),
-            ...before.its.filter(({ says }) => isRecording(says)),
+            ...before.its.filter(({ says }) => !isPicture(says)),
           ]
         : before.its;
       const { manifest } = await readManifest(
@@ -276,13 +273,15 @@ interface Its {
   readonly says: Media;
 }
 const filesOf = (its: readonly Its[]) => its.map(({ file }) => file);
-/** The sounds whose plugin is in the new release still, each example with what it is heard against. */
+/** The examples whose plugin is in the new release still, each with what it is heard against and the notes it plays. */
 function stillHeard(its: readonly Its[], plugins: readonly Plugin[]): Its[] {
   const kept = examplesOf({ media: its.map(({ says }) => says) }).filter(({ example }) =>
     plugins.some(({ name }) => name === example.plugin),
   );
-  const heard = new Set(kept.flatMap(({ example, before }) => [example, before]));
-  return its.filter(({ says }) => heard.has(says as Example | Before));
+  const heard = new Set<Media | null>(
+    kept.flatMap(({ example, before, notes }) => [example, before, notes]),
+  );
+  return its.filter(({ says }) => heard.has(says));
 }
 async function lastOf(folder: FeedFolder, id: string) {
   const last = (await folder.revisions()).filter((each) => each.id === id).at(-1);

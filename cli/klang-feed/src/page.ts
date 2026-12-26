@@ -4,9 +4,16 @@
  */
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type KlangPackage, type Media, webpSize } from '@klang-feed/package';
+import {
+  examplesOf,
+  type KlangPackage,
+  type Media,
+  webpSize,
+  writeManifest,
+} from '@klang-feed/package';
 import type { Page, PageSound, Recipe } from './documents.ts';
 import {
+  inWords,
   keyOf,
   type Material,
   materialOf,
@@ -14,11 +21,12 @@ import {
   record,
   type Tools,
 } from './examples/index.ts';
-import { digestOf, type FeedFolder, type MediaFile, Wrong } from './folder.ts';
+import { digestOf, type FeedFolder, type MediaFile, type Revision, Wrong } from './folder.ts';
 import { type Drafted, keepDraft, openDraft } from './new.ts';
 import { leaveFolder, workFolder } from './work.ts';
 
 type Its = Recorded['media'][number];
+const MOST_SOUNDS = 4;
 
 /** What a package's page says, as its source would. Its sounds are made, and only their source knows how. */
 export function pageOf(
@@ -56,9 +64,14 @@ export function pageOf(
 export async function beginPage(
   folder: FeedFolder,
   id: string,
-): Promise<{ readonly at: string; readonly isNew: boolean }> {
+): Promise<{
+  readonly at: string;
+  readonly isNew: boolean;
+  /** The examples it has, by title: how they were made is for a person to write into the source, or they are gone. */
+  readonly sounds: readonly string[];
+}> {
   const at = folder.pageOf(id);
-  if (await folder.source(id)) return { at, isNew: false };
+  if (await folder.source(id)) return { at, isNew: false, sounds: [] };
   const last = (await folder.revisions()).filter((each) => each.id === id).at(-1);
   if (!last) throw new Wrong(`The feed has no ${id}.`);
   const manifest = (await folder.manifest(last)) as KlangPackage;
@@ -73,8 +86,11 @@ export async function beginPage(
       return bytes ? [{ name: named(sha256, index), bytes }] : [];
     }),
   );
-  return { at, isNew: true };
+  return { at, isNew: true, sounds: titlesOf(manifest) };
 }
+
+const titlesOf = (manifest: KlangPackage) =>
+  manifest.media.flatMap((each) => (each.role === 'example' ? [each.title] : []));
 
 export interface Built {
   /** The draft; null: the package in the feed is this page already. */
@@ -84,6 +100,8 @@ export interface Built {
   readonly kept: readonly string[];
   /** Those that can't be made as its source has them, and why. The draft is there without them. */
   readonly failed: readonly { readonly title: string; readonly why: string }[];
+  /** Those that the package before has, and its source doesn't. */
+  readonly gone: readonly string[];
 }
 /** Builds the next package of a plugin from its page's source. */
 export async function buildPage(
@@ -98,10 +116,20 @@ export async function buildPage(
   const { manifest } = draft;
   const credit =
     (await folder.publisher(id.split('/')[0] as string))?.name ?? manifest.product.maker;
+  const its: Its[] = await picturesOf(folder, id, page);
+  const said = { ...manifest, links: page.links, product: page.product };
+  // What no package may say is found before anything is played, and not after all of it was.
+  await writeManifest({
+    ...said,
+    media: once(its, ({ says }) => says.sha256).map(({ says }) => says),
+  });
+  if (page.sounds.length > MOST_SOUNDS)
+    throw new Wrong(
+      `Its page has ${page.sounds.length} sounds, and a package takes ${MOST_SOUNDS}.`,
+    );
   const work = await workFolder('page');
   try {
     const [made, kept]: [string[], string[]] = [[], []];
-    const its: Its[] = await picturesOf(folder, id, page);
     const recipes: Recipe[] = [];
     let { plugins } = manifest.contents;
     const failed: Built['failed'][number][] = [];
@@ -126,8 +154,7 @@ export async function buildPage(
       }
     }
     const next: KlangPackage = {
-      ...{ ...manifest, links: page.links, contents: { ...manifest.contents, plugins } },
-      product: page.product,
+      ...{ ...said, contents: { ...manifest.contents, plugins } },
       media: once(its, ({ says }) => says.sha256).map(({ says }) => says),
     };
     const { folder: at } = await keepDraft(draft, {
@@ -144,7 +171,9 @@ export async function buildPage(
     };
     const isSame = written(was) === written(next);
     if (isSame) await rm(at, { recursive: true, force: true });
-    return { draft: isSame ? null : at, made, kept, failed };
+    const titles = new Set(page.sounds.map(({ title }) => title));
+    const gone = titlesOf(manifest).filter((title) => !titles.has(title));
+    return { draft: isSame ? null : at, made, kept, failed, gone };
   } finally {
     await leaveFolder(work);
   }
@@ -183,7 +212,7 @@ function hadOf(
           ...says,
           title: sound.title,
           alt: sound.listen,
-          ...(sound.settings ? { settings: sound.settings } : {}),
+          settings: sound.settings ?? inWords(example.start),
         },
       ];
     const isIts = says.sha256 === example.before || says.sha256 === example.notes;
@@ -211,11 +240,9 @@ function namedApart(all: readonly Its[]): MediaFile[] {
 }
 
 /** In what a plugin's newest package says otherwise than its page's source; null: it has none, or they agree. */
-export async function strayed(
-  folder: FeedFolder,
-  id: string,
-  manifest: KlangPackage,
-): Promise<string | null> {
+export async function strayed(folder: FeedFolder, of: Revision): Promise<string | null> {
+  const { id } = of;
+  const manifest = (await folder.manifest(of)) as KlangPackage;
   const page = await folder.source(id);
   if (!page) return null;
   const names = new Map(
@@ -225,9 +252,27 @@ export async function strayed(
   const is = pageOf(manifest, (sha256) => names.get(sha256) ?? sha256);
   const parts = ['product', 'links', 'pictures'] as const;
   const other = parts.find((part) => written(is[part]) !== written(told[part]));
-  const titles = manifest.media.flatMap((each) => (each.role === 'example' ? [each.title] : []));
-  const what =
-    other ?? (written(titles) === written(sounds.map(({ title }) => title)) ? null : 'sounds');
+  const recipes = new Map((await folder.recipes(of)).map((each) => [each.sha256, each]));
+  const heard = examplesOf(manifest);
+  const isTold = async (sound: PageSound, index: number) => {
+    const { example, before, notes } = heard[index] ?? {};
+    if (!example) return false;
+    const { title, listen, plugin = example.plugin, asItIs, settings = example.settings } = sound;
+    const said = [title, listen, plugin, !asItIs, settings, sound.play.credit];
+    const { matched } = example;
+    const its = [example.title, example.alt, example.plugin, matched, example.settings];
+    if (written(said) !== written([...its, (before ?? notes)?.credit])) return false;
+    // A new release takes the sounds of the one before along, until somebody makes them anew.
+    const key = recipes.get(example.sha256)?.key;
+    if (!key || example.version !== manifest.release?.version) return true;
+    const material = await materialOf(sound, { page: folder.pageOf(id), work: '', web: null });
+    return key === keyOf(sound, material, manifest);
+  };
+  const all = await Promise.all(sounds.map(isTold)).catch((error) => {
+    if (error instanceof Wrong) return [false];
+    throw error;
+  });
+  const what = other ?? (heard.length === sounds.length && all.every(Boolean) ? null : 'sounds');
   return (
     what && `its ${what} aren’t those of its page/page.json. Build it: “klang-feed page ${id}”`
   );

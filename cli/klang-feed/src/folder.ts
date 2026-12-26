@@ -78,7 +78,7 @@ const orNull = <T>(work: Promise<T>): Promise<T | null> =>
     throw error;
   });
 /** A file of the folder's own. A link would have the approval sign what nobody sees in it. */
-async function bytesAt(path: string): Promise<Uint8Array<ArrayBuffer>> {
+export async function bytesAt(path: string): Promise<Uint8Array<ArrayBuffer>> {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(
     (error: NodeJS.ErrnoException) => {
       throw error.code === 'ELOOP'
@@ -418,6 +418,14 @@ export class FeedFolder {
     );
   }
   async keepSource(id: string, says: Page, files: readonly MediaFile[]): Promise<void> {
+    const there = new Map((await this.sourceFiles(id)).map((file) => [file.name, file.bytes]));
+    for (const { name, bytes } of files) {
+      const its = there.get(name);
+      if (its && digestOf(its) !== digestOf(bytes))
+        throw new Wrong(
+          `There is another ${name} in ${this.pageOf(id)} already. Move it away, and say this again.`,
+        );
+    }
     for (const { name, bytes } of files) await place(join(this.pageOf(id), name), bytes);
     await place(join(this.pageOf(id), 'page.json'), written(says));
   }

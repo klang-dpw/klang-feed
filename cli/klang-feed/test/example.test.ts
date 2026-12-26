@@ -11,7 +11,9 @@ import { controls, pictureOf } from '../src/examples/index.ts';
 import { loudness } from '../src/examples/loudness.ts';
 import { forHost, readMidi, scoreOf, textOf, writeMidi } from '../src/examples/midi.ts';
 import { flacOf, readSound, type Sound } from '../src/examples/sound.ts';
+import { digestOf } from '../src/folder.ts';
 import { make } from '../src/made.ts';
+import { draft as newDraft } from '../src/new.ts';
 import { beginPage, buildPage } from '../src/page.ts';
 import { recover } from '../src/recover.ts';
 import { sounds } from '../src/validate/sounds.ts';
@@ -134,7 +136,7 @@ test('a page is built from its source, and a sound made again only where what it
     (await check(folder, new Map())).wrong.flatMap((each) => (each.stops ? [each.line] : []));
   // As it began it says what the package says.
   assert.deepStrictEqual(await buildPage(folder, id, tools), {
-    ...{ draft: null, made: [], kept: [], failed: [] },
+    ...{ draft: null, made: [], kept: [], failed: [], gone: [] },
   });
   assert.deepStrictEqual(await stops(), []);
 
@@ -225,6 +227,45 @@ test('a page is built from its source, and a sound made again only where what it
     [one.example.sha256, 'Louder first', tagline],
   );
   assert.strictEqual((await buildPage(folder, id, tools)).draft, null);
+  // The source and the package tell the same of each sound, down to what it was made of.
+  const other = { ...sound, title: 'Two tones?', set: ['Gain=1.2'] };
+  for (const [one, two] of [
+    [{ ...sound, listen: 'Other words' }, other],
+    [{ ...sound, listen: 'Louder first', play: { ...tones, credit: 'Another' } }, other],
+    [
+      { ...sound, listen: 'Louder first' },
+      { ...other, set: ['Gain=1.3'] },
+    ],
+  ] as const) {
+    say([one, two], { product });
+    assert.match((await stops())[0] ?? '', /its sounds aren’t those/);
+  }
+  // Words of one's own for where its controls are, and the plug-in's again once they are taken out.
+  const settingsNow = async () => {
+    const { draft } = await buildPage(folder, id, { ...tools, records: false });
+    const { media } = JSON.parse(
+      readFileSync(join(draft ?? assert.fail(), 'manifest.json'), 'utf8'),
+    );
+    return media.find((each: { title?: string }) => each.title === 'Two tones!').settings;
+  };
+  say([{ ...sound, listen: 'Louder first', settings: 'Quiet' }, other], { product });
+  assert.strictEqual(await settingsNow(), 'Quiet');
+  say([{ ...sound, listen: 'Now quieter' }, other], { product });
+  assert.strictEqual(await settingsNow(), 'Gain 0.5');
+  // Music from the web is asked for where it has to be played, and not to know that it was.
+  const url = 'https://example.org/tones.flac';
+  const web = { ...tones, sound: { url, sha256: digestOf(readFileSync(join(at, 'tones.flac'))) } };
+  say([{ ...sound, play: web }, other], { product });
+  assert.deepStrictEqual((await buildPage(folder, id, tools)).kept, ['Two tones!', 'Two tones?']);
+  say([{ ...sound, play: web, set: ['Gain=0.4'] }, other], { product });
+  assert.match((await buildPage(folder, id, tools)).failed[0]?.why ?? '', /web isn’t asked/);
+  // What no package may say is refused before anything is played.
+  say([sound], { product: { ...product, goodFor: Array(7).fill('Too much') } });
+  await assert.rejects(buildPage(folder, id, tools), /goodFor/);
+  say(Array(5).fill(sound));
+  await assert.rejects(buildPage(folder, id, tools), /5 sounds/);
+  say([sound], { product });
+  assert.deepStrictEqual((await buildPage(folder, id, tools)).gone, ['Two tones?']);
 
   // Whoever says that both are equally loud is held to it.
   say([{ ...sound, asItIs: true }]);
@@ -273,6 +314,29 @@ test('an instrument plays its notes, from the very frame, in time', async () => 
   assert.deepStrictEqual([before, example.frames, example.matched], [null, 2 * RATE, true]);
   const file = media.get(`media/${id}/${notes?.sha256}.mid`) ?? assert.fail();
   assert.deepStrictEqual(readMidi(file), score);
+  // As 0.1 wrote down how one was made: without a key, and with its settings.
+  const of = (await folder.revisions()).at(-1) ?? assert.fail();
+  const old = (await folder.recipes(of)).map(({ key: _, ...each }) => ({ ...each, set: [] }));
+  const written = join(of.folder, 'examples.json');
+  const asItIs = readFileSync(written);
+  writeFileSync(written, JSON.stringify({ format: 'klang-examples/1', examples: old }));
+  assert.deepStrictEqual(
+    (await folder.recipes(of)).map(({ key }) => key),
+    [undefined],
+  );
+  writeFileSync(written, asItIs);
+  // Another picture, and a new release, take the notes along with the sound.
+  const picture = join(studio.top, 'another.webp');
+  writeFileSync(picture, PICTURE);
+  const now = new Date('2026-12-26T12:00:00Z');
+  const again = await newDraft(folder, { id, files: [], pictures: [picture], host, now });
+  assert.ok(examplesOf(again.manifest)[0]?.notes);
+  rmSync(again.folder, { recursive: true });
+  const zip = fixtureZip('build/Fixture.clap', join(studio.top, 'next.zip'));
+  const next = await newDraft(folder, {
+    ...{ id, files: [{ path: zip, url: null }], pictures: [], host, now },
+  });
+  assert.ok(examplesOf(next.manifest)[0]?.notes);
 
   // Raw, as the host plays it: silent before each note, at its full loudness only where the beat is told.
   const raw = join(studio.top, 'raw');

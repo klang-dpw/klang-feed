@@ -263,8 +263,10 @@ export const recipes = z.strictObject({
     z.strictObject({
       /** The example, as its package names it. */
       sha256: digest,
-      /** Of all that it was made from. Whatever would be made of the same is this one. */
-      key: digest,
+      /** Of all that it was made from. Whatever would be made of the same is this one. Before 0.2 there was none. */
+      key: z.optional(digest),
+      /** What 0.1 kept of its settings, which are in the package now. */
+      set: z.optional(z.unknown()),
       /** What was played, sound or notes: the file as it was given, and which part of it. */
       material: z.strictObject({
         name: say,
