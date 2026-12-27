@@ -1,5 +1,5 @@
 /** Level 2: the addresses a person is sent to, and the project behind them. */
-import { type KlangPackage, pagesOf } from '@klang-feed/package';
+import { type KlangPackage, pagesOf, youtubeId } from '@klang-feed/package';
 import { type GitHub, repositoryOf } from './github.ts';
 import { before, isDue, type Look, type Report } from './report.ts';
 import { NotNow, Refused, reason, type Web } from './web.ts';
@@ -32,6 +32,10 @@ function titleOf(page: string): string {
     .trim();
 }
 
+/** A video's page says "200 OK" also where there is no video. This one says whether it is there, and may be shown elsewhere. */
+const askingFor = (video: string) =>
+  `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(video)}`;
+
 export async function link(url: string, web: Web): Promise<Look[]> {
   const look = (check: Look['check'], found?: string, more: Partial<Look> = {}): Look => ({
     ...{ check, about: url, saw: found === undefined ? 'right' : 'wrong', found },
@@ -42,6 +46,13 @@ export async function link(url: string, web: Web): Promise<Look[]> {
       look(check, found, { saw: 'nothing' }),
     );
   try {
+    if (youtubeId(url)) {
+      const { status } = await web.ask(askingFor(url));
+      if (status === 200) return [look('link.gone')];
+      if (status === 429 || status >= 500) return unknown(`${status}`).slice(0, 1);
+      const found = `${status}: there is no such video, or it may not be shown elsewhere`;
+      return [look('link.gone', found, { mayPass: true })];
+    }
     const {
       status,
       url: from,

@@ -54,4 +54,5 @@ export { plain } from './plain.ts';
 export { PackageProblem } from './problem.ts';
 export { wrongWith } from './said.ts';
 export { type Tell, VOCABULARY, type Vocabulary } from './traits.ts';
+export { youtubeId } from './videos.ts';
 export { isOnlyPicture, webpParts, webpSize } from './webp.ts';

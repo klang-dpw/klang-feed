@@ -182,7 +182,7 @@ given as *at most n*; where *at least 1* isn't said, a list may be empty.
 | `id` | id | Publisher and plugin. It never changes for a plugin. In a loose file it is a claim; only a feed makes it unique |
 | `revision` | integer 1 to 1,000,000,000 | Rises with every change of the package |
 | `product` | §3.2 | What the plugin is |
-| `links` | `{ website, manual, source }`, each address \| null | Where to read more. Nothing is fetched from them to show the page |
+| `links` | `{ website, manual, source }`, each address \| null, and `videos`, §3.12 | Where to read and see more. Nothing is fetched from them to show the page |
 | `licence` | §3.3 | Its terms |
 | `media` | list of §3.4, at most 16 | Pictures, sounds and notes in the file |
 | `release` | §3.5 \| null | Which release of the plugin; null for a package that only describes |
@@ -411,6 +411,17 @@ no place in the sentence is ignored.
 
 **A new kind** is an entry in the vocabulary and a vector. It is no new version, and changes no reader: one without the
 entry shows `what`, as early as `tell` says.
+
+### 3.12 · Videos
+
+`links.videos`, optional: where the plugin is seen and heard at work, the best first, at most 4 of
+`{ url: address, title: plain(120), by: plain(180), language: BCP 47 tag | null, start: integer 1 to 86,400, optional }`.
+`title` says what it shows in the page's words, `by` whose it is, `language` what is spoken in it (null: nothing), and `start` the second at which it
+comes to the plugin.
+
+A video stays where it is. A reader asks nothing of its site before a person asks for the video; one that can't play it offers the address.
+
+A writer names each once, and one of YouTube only as `https://www.youtube.com/watch?v=` with its eleven characters and nothing after them.
 
 ## 4 · Reading what a later writer may say
 

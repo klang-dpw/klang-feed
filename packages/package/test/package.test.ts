@@ -314,6 +314,9 @@ describe('a wrong manifest is refused', () => {
   const [signed] = readyMade.signing;
   const [file] = readyMade.files;
   if (!bundle || !signed || !file) throw new Error('the example lost its parts');
+  const video = (url = 'https://www.youtube.com/watch?v=aaaaaaaaaaa') => ({
+    ...{ url, title: 'A snare, tightened', by: 'Example Audio', language: null },
+  });
   const contents = (over: Partial<KlangPackage['contents']>) => ({
     ...ONE,
     contents: { ...ONE.contents, ...over },
@@ -346,6 +349,12 @@ describe('a wrong manifest is refused', () => {
       'a plain http address',
       { ...ONE, links: { ...ONE.links, manual: 'http://example.org/' } },
       'https address',
+    ],
+    ['a video twice', { ...ONE, links: { ...ONE.links, videos: [video(), video()] } }, 'twice'],
+    [
+      'a video in another writing',
+      { ...ONE, links: { ...ONE.links, videos: [video('https://youtu.be/aaaaaaaaaaa')] } },
+      'eleven signs',
     ],
     [
       'a file at an address Klang doesn’t know',

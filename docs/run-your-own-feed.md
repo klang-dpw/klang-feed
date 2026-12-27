@@ -107,6 +107,17 @@ A page may also say what the plugin is `goodFor` (`"Drum rooms that ring too lon
 have a `caption`. `klang-feed page acme/gate --window new.webp` takes one of a VST3's window as it opens, at twice its size where this Mac can.
 Look at it before it takes the old one's place: a Mac without a graphics card draws no 3D.
 
+Up to four videos go into its `links`, the best first:
+
+```json
+"videos": [
+  { "url": "https://www.youtube.com/watch?v=aaaaaaaaaaa", "title": "Tightening a snare", "by": "Acme", "language": "en", "start": 42 }
+]
+```
+
+They stay where they are. `title` is in your words, `language` is what is spoken (`null`: nothing), and `start` the second where it comes to the plugin. The daily check asks YouTube whether each is there and may
+be shown elsewhere; one that isn't leaves the page by itself.
+
 ## 3 · Add it
 
 ```sh

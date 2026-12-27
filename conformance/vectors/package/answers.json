@@ -18,6 +18,18 @@
     "left": []
   },
   {
+    "file": "video.klang-package",
+    "says": "A video, at its address",
+    "digest": "118474275d55f6e6d99b6701c1790f42f070198e31b570d9f502a6d8c179b70f",
+    "left": []
+  },
+  {
+    "file": "videos-later.klang-package",
+    "says": "More videos than a writer of today names, and of a site it doesn’t know",
+    "digest": "8e2205f7463edab0c56b03a2fdcf3054dbb40879bd53e42d26b3b9ef1a69ec56",
+    "left": []
+  },
+  {
     "file": "carried.klang-package",
     "says": "A ready-made file carried inside, with a permission",
     "digest": "b8690687a946269f6653a912da82b22de1fb06aaea9190b34d7e55dd1ea6ef3c",

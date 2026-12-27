@@ -206,6 +206,7 @@ export function pluginPage(shown: Shown): string {
   const signing = manifest.install.flatMap((way) => (way.how === 'ready-made' ? way.signing : []));
   const examples = examplesOf(manifest);
   const site = links.website ?? links.source;
+  const videos = links.videos ?? [];
   const parts: (string | false)[] = [
     MADE,
     `# ${text(product.name)}`,
@@ -228,6 +229,8 @@ export function pluginPage(shown: Shown): string {
           return `- **${text(example.title)}**: ${before ? `${link('without it', before.sha256)}, ` : ''}${link(before ? 'with it' : 'listen', example.sha256)}${notes ? `, ${link('the notes', notes.sha256)}` : ''}. ${text(example.alt)}${example.settings ? ` Set to: ${text(example.settings)}.` : ''}${before && !example.matched ? ' It is not made equally loud.' : ''}${example.version === release?.version ? '' : ` Recorded with version ${text(example.version)}.`}`;
         })
         .join('\n')}`,
+    videos.length > 0 &&
+      `## See it\n\n${videos.map(({ url, title, by }) => `- [${text(title)}](<${url}>), by ${text(by)}`).join('\n')}`,
     (product.goodFor?.length ?? 0) > 0 &&
       `## Good for\n\n${product.goodFor?.map((one) => `- ${text(one)}`).join('\n')}`,
     product.features.length > 0 &&

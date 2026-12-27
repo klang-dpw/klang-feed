@@ -16,6 +16,7 @@ import { PLAIN } from './plain.ts';
 import { PackageProblem } from './problem.ts';
 import { wrongWith } from './said.ts';
 import { LOOKERS, TELLS, VOCABULARY, type Vocabulary, wrongInLooks } from './traits.ts';
+import { isOddlyWritten } from './videos.ts';
 
 const FORMAT = 'klang-package/1';
 /** The reader's too. It bounds every text and list in a manifest. */
@@ -299,6 +300,25 @@ function createSchema(writing: boolean) {
       website: z.nullable(address),
       manual: z.nullable(address),
       source: z.nullable(address),
+      /** Where it is seen and heard at work, the best first. They stay where they are: a page plays them from there. */
+      videos: z.optional(
+        list(
+          z.object({
+            url: address,
+            /** What it shows, in the page's own words and not the video's. */
+            title: plain(120),
+            /** Whose it is, as they are called there. */
+            by: name,
+            /** What is spoken in it; null: nothing. */
+            language: z.nullable(
+              z.string().check(z.regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/, 'A language, as “en”')),
+            ),
+            /** The second at which it comes to the plugin. */
+            start: z.optional(whole(86_400)),
+          }),
+          4,
+        ),
+      ),
     }),
     licence: z.object({
       plugin: z.nullable(name),
@@ -714,6 +734,13 @@ export async function writeManifest(
     );
   const [unknown] = unknownFields(value, manifest);
   if (unknown) throw refuse(`${unknown} is not a field of it`);
+  const videos = (manifest.links.videos ?? []).map(({ url }) => url);
+  if (new Set(videos).size < videos.length) throw refuse('it names a video twice');
+  const oddly = videos.find(isOddlyWritten);
+  if (oddly !== undefined)
+    throw refuse(
+      `a video of YouTube is written https://www.youtube.com/watch?v= and its eleven signs, and ${oddly} isn’t`,
+    );
   const examples = examplesOf(manifest);
   if (examples.length > MAX_EXAMPLES) throw refuse(`it has more than ${MAX_EXAMPLES} examples`);
   const heard = new Set(examples.map(({ before }) => before));

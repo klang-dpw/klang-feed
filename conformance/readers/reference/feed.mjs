@@ -498,8 +498,14 @@ export function open({ trust, root, floor = null, built = 0 }) {
             )
               continue;
             ids.push(manifest.id);
-            const { website, manual, source } = manifest.links;
-            const its = [website, manual, source, ...manifest.licence.texts].filter(isGone);
+            const { website, manual, source, videos = [] } = manifest.links;
+            const its = [
+              website,
+              manual,
+              source,
+              ...manifest.licence.texts,
+              ...videos.map(({ url }) => url),
+            ].filter(isGone);
             if (its.length) gone[manifest.id] = [...new Set(its)];
           }
           return {

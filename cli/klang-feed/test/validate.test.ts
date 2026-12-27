@@ -372,6 +372,27 @@ for (const [what, serve, found] of [
     else assert.deepStrictEqual(links, []);
   });
 
+const VIDEO = 'https://www.youtube.com/watch?v=aaaaaaaaaaa';
+for (const [what, status, found] of [
+  ['is there', 200, []],
+  ['is gone', 404, ['link.gone warns']],
+  ['may not be shown elsewhere', 401, ['link.gone warns']],
+  // YouTube's bad day takes nobody's video away.
+  ['nobody can tell of now', 503, ['link.gone not-run']],
+] as const)
+  test(`a video that ${what}`, async () => {
+    // Its page would say that all is well, whatever it is: only this one is asked.
+    home.set('www.youtube.com', [WORLD]);
+    sites.set('www.youtube.com/oembed', page('{}', status));
+    const videos = [{ url: VIDEO, title: 'A snare, tightened', by: 'Acme', language: 'en' }];
+    const gate = packageOf('gate');
+    put({ ...gate, links: { ...gate.links, videos } });
+    for (const hours of [0, 24, 48]) await run(hours);
+    const links = wrong(await run(72)).filter((each) => each.startsWith('link'));
+    assert.deepStrictEqual(links, found);
+    assert.ok(!asked.some((each) => each.includes('youtube.com/watch')));
+  });
+
 for (const home of [
   'http://127.0.0.1/',
   'http://[::1]/',

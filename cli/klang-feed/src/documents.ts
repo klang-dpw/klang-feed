@@ -207,7 +207,18 @@ export const page = z.strictObject({
     goodFor: z.optional(z.array(words(120))),
     controls: z.optional(z.array(z.strictObject({ name: words(80), does: words(200) }))),
   }),
-  links: z.strictObject({ website: address, manual: address, source: address }),
+  links: z.strictObject({
+    ...{ website: address, manual: address, source: address },
+    videos: z.optional(
+      z.array(
+        z.strictObject({
+          url: z.string().check(z.refine(isAddress, 'is no https address')),
+          ...{ title: words(120), by: words(180), language: z.nullable(words(40)) },
+          start: z.optional(z.number()),
+        }),
+      ),
+    ),
+  }),
   pictures: z.array(
     z.strictObject({
       file: beside('webp'),

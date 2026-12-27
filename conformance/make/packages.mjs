@@ -52,6 +52,21 @@ good(
 good('picture.klang-package', 'One picture', pack(withPicture(), [pictureEntry]));
 good('ready-made.klang-package', "A ready-made way at its maker's address", pack(installing()));
 {
+  const m = describing();
+  const video = {
+    ...{ title: 'A snare, tightened', by: 'Example Audio', language: 'en', start: 42 },
+    url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa',
+  };
+  m.links.videos = [video];
+  good('video.klang-package', 'A video, at its address', pack(m));
+  m.links.videos = Array(5).fill({ ...video, url: 'https://video.example.org/w/7' });
+  good(
+    'videos-later.klang-package',
+    'More videos than a writer of today names, and of a site it doesn’t know',
+    pack(m),
+  );
+}
+{
   const m = installing(
     readyMade({
       files: [{ ...readyMade().files[0], url: null }],

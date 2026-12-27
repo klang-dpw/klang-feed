@@ -316,7 +316,7 @@ approval (a higher version of `targets`) ends what was remembered, as it had the
 **Status only takes away.** A revision status pauses or withdraws is unavailable; it is never a reason to offer an
 older one. What it names that no package has is ignored, and so is a `way` the reader doesn't know.
 
-**A page that is `gone`** SHOULD NOT be offered as a package's website or manual. A licence or a source at such an address MUST still
+**A page that is `gone`** SHOULD NOT be offered as a package's website, manual or video. A licence or a source at such an address MUST still
 be shown, and MAY be with a word that it didn't answer: whoever has the online key must not be able to hide a package's terms.
 
 To **show** a feed, a reader MAY use the catalog and media of its last good refresh, also after expiry, and says that
