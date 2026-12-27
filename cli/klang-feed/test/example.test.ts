@@ -133,6 +133,38 @@ test('a plug-in’s own words are said without the brackets of markup, which sto
   assert.strictEqual(inWords(start), 'Rain ← Snow, Env → Filter ‹50%›');
 });
 
+test('where a control is, is said as somebody would say it, and not as a host counts', () => {
+  const said = (name: string, says: string) =>
+    inWords({
+      program: null,
+      set: [{ id: '1', name, value: 0, says }],
+      format: 'AU',
+      nativeId: 'a',
+    });
+  for (const [name, says, is] of [
+    ['Cutoff', '299.9999084', 'Cutoff 300'],
+    ['Freq', '5000.0009766 Hz', 'Freq 5000 Hz'],
+    ['Resonance', '0.4500000', 'Resonance 0.45'],
+    ['Attack', '0.0012 s', 'Attack 0.0012 s'],
+    ['Decay', '1.500x', 'Decay 1.5x'],
+    ['Ratio', '4.0:1', 'Ratio 4:1'],
+    ['Gain', '-6.0  dB', 'Gain -6 dB'],
+    ['Trim', '-0.00 dB', 'Trim 0 dB'],
+    ['input_gain', '+12.25 dB', 'input gain +12.25 dB'],
+    ['Dry/Wet  ', '40 %', 'Dry/Wet 40 %'],
+    ['Size', '0.85 0 - 1', 'Size 0.85'],
+    ['Band 1 On', 'On', 'Band 1 On'],
+    ['Red On', 'Off', 'Red Off'],
+    ['Threshold (dB)', '-34.0', 'Threshold -34 dB'],
+    ['Mode (Hz)', 'Low', 'Mode (Hz) Low'],
+    ['Delay On', '1', 'Delay On'],
+    ['On', 'On', 'On On'],
+    ['Model', 'v1.2.30', 'Model v1.2.30'],
+    ['Rate', '1/16', 'Rate 1/16'],
+  ] as const)
+    assert.strictEqual(said(name, says), is);
+});
+
 test('a page is built from its source, and a sound made again only where what it is made of changed', async () => {
   using studio = new Studio();
   const { folder } = studio;

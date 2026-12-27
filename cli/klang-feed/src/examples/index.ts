@@ -270,13 +270,39 @@ const short = <T extends { name: string; says: string }>(one: T) => ({
   ...one,
   ...{ name: cut(one.name, 180), says: cut(one.says, 180) || '-' },
 });
+/** A number as somebody would say it: “299.9999084” is 300, and “0.4500000” is 0.45. */
+const roundly = (says: string): string =>
+  says
+    .replace(/(?<![\d.])\d+\.\d+(?!\.?\d)/g, (each) => {
+      const whole = each.indexOf('.');
+      return String(
+        Number(Number(each).toFixed(Math.max(0, 4 - (each.startsWith('0') ? 0 : whole)))),
+      );
+    })
+    .replace(/(?<!\d)-0(?![\d.])/g, '0');
+/**
+ * A control and where it is. The words are the plug-in's own, without what a host writes for itself: digits that no
+ * control has, a range in the place of a unit, a name padded to line up, and a switch that says twice that it is on.
+ */
+const inOneWord = ({
+  name: its,
+  says,
+}: {
+  readonly name: string;
+  readonly says: string;
+}): string => {
+  const name = its.replace(/[\s_]+/g, ' ').trim();
+  const is = roundly(says.replace(/\s+/g, ' ').trim()).replace(/ 0 ?- ?1$/, '');
+  const [, what] = /^(.*\S) on$/i.exec(name) ?? [];
+  const state = { on: 'On', 1: 'On', off: 'Off', 0: 'Off' }[is.toLowerCase()];
+  if (what && state) return `${what} ${state}`;
+  const [, of, unit] = /^(.*\S) \((dB|k?Hz|ms|s|%)\)$/.exec(name) ?? [];
+  return of && /^[+-]?[\d.]+$/.test(is) ? `${of} ${is} ${unit}` : `${name} ${is}`;
+};
 /** Where its controls are, in the plug-in's own words. */
 export const inWords = (start: Example['start']): string | null =>
   cut(
-    [
-      ...(start?.program ? [start.program] : []),
-      ...(start?.set ?? []).map(({ name, says }) => `${name} ${says}`),
-    ].join(', '),
+    [...(start?.program ? [start.program] : []), ...(start?.set ?? []).map(inOneWord)].join(', '),
     320,
   ) || null;
 /** What it brings, where it says more than numbers: a synthesizer that calls them “Program 1” has none to speak of. */
