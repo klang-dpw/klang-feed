@@ -3,6 +3,7 @@ import { constants, createReadStream } from 'node:fs';
 import { type FileHandle, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
+import { setTimeout as pause } from 'node:timers/promises';
 import { largeName } from './form.ts';
 import type { FeedSource } from './interfaces.ts';
 import { FeedProblem } from './problem.ts';
@@ -88,8 +89,12 @@ export interface HttpsOptions {
   readonly headers?: Readonly<Record<string, string>>;
   /** How long an answer may be quiet, or take over its next 64 KiB: one that never ends would hold a feed for ever. */
   readonly timeoutMs?: number;
+  /** How long to wait before asking again a server that says it can't answer just now, for each time it is asked again. */
+  readonly pauses?: readonly number[];
   readonly fetch?: typeof fetch;
 }
+/** Too many questions, or a fault of the server's own: a moment later it may well answer. */
+const BUSY = new Set([429, 500, 502, 503, 504]);
 /** A feed at an https address, which its paths follow. Plain http is for a test on this machine alone. */
 export function httpsSource(address: string, o: HttpsOptions = {}): FeedSource {
   const base = new URL(address.endsWith('/') ? address : `${address}/`);
@@ -98,8 +103,8 @@ export function httpsSource(address: string, o: HttpsOptions = {}): FeedSource {
     throw new Error('A feed is read over https.');
   if (base.username || base.password || base.search || base.hash)
     throw new Error('A feed’s address has no name, password, question or fragment in it.');
-  const { headers = {}, timeoutMs = 30_000 } = o;
-  const ask = async (path: string, more: Record<string, string>, signal: AbortSignal) => {
+  const { headers = {}, timeoutMs = 30_000, pauses = [500, 2000] } = o;
+  const once = async (path: string, more: Record<string, string>, signal: AbortSignal) => {
     const url = new URL(checked(path), base);
     const quiet = new AbortController();
     const waits = setTimeout(() => quiet.abort(), timeoutMs);
@@ -118,6 +123,17 @@ export function httpsSource(address: string, o: HttpsOptions = {}): FeedSource {
     if (answer.url && new URL(answer.url).protocol !== base.protocol)
       throw new Error(`${path} was sent on to an address that isn’t https.`);
     return answer;
+  };
+  /** A feed is hundreds of small files, and one that isn't there leaves all of it unread. So a moment's fault of the server's
+      is no answer yet. One that can't be reached at all is said at once: the person may just be offline. */
+  const ask: typeof once = async (path, more, signal) => {
+    for (const ms of pauses) {
+      const answer = await once(path, more, signal);
+      if (!BUSY.has(answer.status)) return answer;
+      await answer.body?.cancel();
+      await pause(ms, undefined, { signal });
+    }
+    return once(path, more, signal);
   };
   const waiting = { host: base.host, timeoutMs };
   const failed = async (path: string, answer: Response) => {
