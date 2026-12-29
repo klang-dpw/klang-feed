@@ -1,6 +1,7 @@
 // VST3, by Steinberg's published interfaces alone.
 #include "playing.h"
 #include "vst3-memory.h"
+#include "vst3-song.h"
 #import <Foundation/Foundation.h>
 #include <map>
 #include <mutex>
@@ -292,18 +293,7 @@ class Vst3 : public Instance {
   void process(const std::vector<std::vector<float>>& in, std::vector<std::vector<float>>& out, int frames) override {
     fill(from_buses_, in_, [&](size_t channel) { return const_cast<float*>(in[channel].data()); }, silence_);
     fill(to_buses_, out_, [&](size_t channel) { return out[channel].data(); }, spare_);
-    Vst::ProcessContext now = {};
-    now.state = Vst::ProcessContext::kPlaying | Vst::ProcessContext::kTempoValid | Vst::ProcessContext::kTimeSigValid;
-    now.sampleRate = rate_;
-    now.projectTimeSamples = at_;
-    now.tempo = bpm_ ? bpm_ : 120;
-    now.timeSigNumerator = now.timeSigDenominator = 4;
-    if (bpm_) {
-      now.state |= Vst::ProcessContext::kProjectTimeMusicValid | Vst::ProcessContext::kBarPositionValid;
-      now.projectTimeSamples = at_ - began_;
-      now.projectTimeMusic = double(at_ - began_) / rate_ * bpm_ / 60;
-      now.barPositionMusic = std::floor(now.projectTimeMusic / 4) * 4;
-    }
+    Vst::ProcessContext now = songAt(at_, began_, bpm_, rate_);
     Vst::ProcessData data;
     data.processMode = Vst::kRealtime;
     data.symbolicSampleSize = Vst::kSample32;

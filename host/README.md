@@ -14,7 +14,8 @@ plug-in you wouldn't run, use a Mac you can throw away.
 
 One process tries one plug-in and ends, so a crash or a hang is an answer: whoever starts it sees how it ended. `play`
 
-1. plays silence, a tone, a sweep and noise through it as it comes, at 48 kHz, and measures what comes out (`sound`);
+1. plays silence, a tone, a sweep and noise through it as it comes, at 48 kHz, and measures what comes out (`sound`),
+   while no song plays;
 2. does the same with another one, and says how far apart they are (`again`, in dB; −400 is no difference). Many
    plug-ins differ by design: noise, a free-running modulation. `delay` is what it says now that it holds sound back;
 3. moves every control to its ends while it plays (an instrument a note), or a thousand from all over (`moved`);

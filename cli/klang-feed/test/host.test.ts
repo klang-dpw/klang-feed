@@ -55,6 +55,10 @@ test('a VST3 reads its settings to their end, and is told that all is well', () 
   );
 });
 
+test('a VST3 hears that a song plays only together with where in it', () => {
+  assert.strictEqual(execFileSync(join(root, 'build/test-song'), { encoding: 'utf8' }), 'right\n');
+});
+
 test('one without a window says so, and leaves no picture', () => {
   const at = mkdtempSync(join(tmpdir(), 'klang-picture-'));
   const ended = spawnSync(
