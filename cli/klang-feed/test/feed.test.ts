@@ -147,6 +147,36 @@ describe('a studio’s feed', () => {
     assert.strictEqual((await studio.publish()).offered, 1);
   });
 
+  test('says when a plugin came to the feed, also after newer revisions', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    const DAY = 86_400_000;
+    const came = studio.at;
+    const later = [came + 3 * DAY, came + 5 * DAY];
+    await studio.add('acme/gate', 1);
+    await studio.approve();
+    studio.at = later[0] as number;
+    await studio.add('acme/gate', 2);
+    await studio.add('acme/hall', 1);
+    await studio.approve();
+    studio.at = later[1] as number;
+    await studio.add('acme/gate', 3);
+    await studio.approve();
+    await studio.publish();
+    const { feed } = await studio.mac();
+    const offered = await feed.read((view) => view.offered());
+    assert.deepStrictEqual(
+      offered.map(({ manifest, since, first }) => [
+        manifest.id,
+        ...[since, first].map((each) => Date.parse(each ?? '')),
+      ]),
+      [
+        ['acme/gate', later[1], came],
+        ['acme/hall', later[0], later[0]],
+      ],
+    );
+  });
+
   test('says before the six months, and the week, are over', async () => {
     using studio = new Studio();
     await studio.begin();

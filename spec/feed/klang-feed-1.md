@@ -107,7 +107,7 @@ later writer can say what an older reader may not skip. All three of §3.1 must 
 | Path | Schema | Says |
 | --- | --- | --- |
 | `catalog/<k>.json`, `<k>` 1, 2, 3 … without leading zeros | [catalog.schema.json](schemas/catalog.schema.json) | The catalog in parts: every offered package's manifest |
-| `policy.json` | [policy.schema.json](schemas/policy.schema.json) | Per package: the revision offered, earlier ones still good, floor, since, fit to install by itself; and files withdrawn for ever |
+| `policy.json` | [policy.schema.json](schemas/policy.schema.json) | Per package: the revision offered, earlier ones still good, floor, since when, optionally since when the feed has had the plugin (`first`), fit to install by itself; and files withdrawn for ever |
 | `bins/index.json` | [bins.schema.json](schemas/bins.schema.json) | The version and digest of `plugins` and of every bin this approval stands behind |
 
 **They agree with each other.** Every package the catalog holds has an entry in `policy.packages`, whose `offered`
@@ -369,3 +369,4 @@ placed, another feed's package or a sent file replaces only after the person sai
 ## History
 
 - 2026-12-21: first draft.
+- 2026-12-29: `policy.json` may say when a plugin came to the feed (`first`).

@@ -35,6 +35,8 @@ export const SCHEMAS = {
         floor: revision,
         /** When the offered release was first offered. */
         since: time,
+        /** When the plugin came to the feed, whichever revision that was. An older approval lacks it. */
+        first: z.optional(time),
         /** What may install by itself: this revision, from these, on these processors. */
         byItself: z.array(
           z.object({ revision, from: z.array(revision), for: z.array(z.string()) }),

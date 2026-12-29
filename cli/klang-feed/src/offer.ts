@@ -90,8 +90,8 @@ export async function offerOf(
   },
 ): Promise<Offer> {
   const { withdrawn, floors, byItself }: Decisions = await folder.decisions();
-  const last = o.approvals.at(-1);
-  const before = last ? policyOf(last) : null;
+  const policies = o.approvals.map(policyOf);
+  const before = policies.at(-1) ?? null;
   const known = everSigned(o.approvals);
   const seen = everSigned(
     o.approvals.map((each) => ({
@@ -121,6 +121,7 @@ export async function offerOf(
     packages[id] = {
       ...{ offered, earlier: good.slice(0, -1), floor },
       since: was?.offered === offered ? was.since : o.at,
+      first: policies.find((each) => each.packages[id])?.packages[id]?.since ?? o.at,
       byItself: byItself
         .filter((each) => each.id === id && good.includes(each.revision))
         .map(({ revision, from, for: processors }) => ({
