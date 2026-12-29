@@ -67,7 +67,9 @@ class Bundle {
   virtual ~Bundle() = default;
   virtual std::string format() = 0;
   virtual std::vector<Listed> components() = 0;
-  virtual std::unique_ptr<Instance> make(const std::string& id, double rate, int mostFrames) = 0;
+  /** `exports`: it is told that nobody waits for the sound, as when a DAW exports: one that works in the background may
+      leave holes where it falls behind. */
+  virtual std::unique_ptr<Instance> make(const std::string& id, double rate, int mostFrames, bool exports = false) = 0;
 };
 
 std::unique_ptr<Bundle> openAudioUnit(const std::string& path);

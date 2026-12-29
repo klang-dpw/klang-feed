@@ -254,6 +254,18 @@ export const page = z.strictObject({
         }),
         z.strictObject({ notes: beside('mid'), credit: words(180) }),
       ]),
+      /**
+       * What only its window can set, such as a curve that is drawn: a file beside this with settings that it saved (`page
+       * <plugin> --saves <file>`), opened before anything else is set. It fits one format, which its name says: `drawn.vst3.state`.
+       */
+      state: z.optional(
+        z.string().check(z.regex(/^[a-z0-9][a-z0-9-]{0,63}\.(?:au|vst3|clap)\.state$/)),
+      ),
+      /**
+       * Files beside this that the state names, such as a sampler's sample: while it is recorded each lies at
+       * `/private/tmp/klang-example/<name>`, the same on every Mac. Somebody's work is credited where the sound is.
+       */
+      files: z._default(z.array(beside('(?:wav|flac|json|xml|nam)')).check(z.maxLength(16)), []),
       /** A preset of the plugin's own, chosen before anything else is set. */
       program: z.optional(words(180)),
       /** `<control>=<words>`, in the plug-in's own, or `<control>:=<number>`; a control is its name, or `#<id>`. */

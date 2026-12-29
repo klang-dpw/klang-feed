@@ -358,10 +358,11 @@ int main(int count, const char** words) {
     // From here on the words lie as without it.
     if (sharp) words++, count--;
     if (!(command == "describe" && count == 3) && !(command == "play" && (count == 4 || count == 5)) &&
-        !(command == "after" && count == 5) && !(command == "controls" && count == 4) &&
+        !(command == "after" && count == 5) && !(command == "settings" && count == 5) && !(command == "controls" && count == 4) &&
         !(command == "picture" && (count == 5 || count == 6)) && !(command == "record" && count >= 5)) {
       fputs("klang-test-host describe <bundle>\nklang-test-host play <bundle> <native ID> [<folder>]\n"
             "klang-test-host after <bundle> <native ID> <folder>\nklang-test-host controls <bundle> <native ID>\n"
+            "klang-test-host settings <bundle> <native ID> <folder>\n"
             "klang-test-host record <bundle> <native ID> <folder> [<control>=<value>...]\n"
             "klang-test-host picture [--sharp] <bundle> <native ID> <folder> [<settings>]\n",
             stderr);
@@ -386,6 +387,7 @@ int main(int count, const char** words) {
       if (command == "describe") said[@"components"] = described(*bundle);
       else if (command == "after") [said addEntriesFromDictionary:after(*bundle, words[3], words[4])];
       else if (command == "controls") said[@"controls"] = controlsOf(*bundle, words[3]);
+      else if (command == "settings") leave(settingsOf(*bundle, words[3]), settingsIn(words[4]));
       else if (command == "picture")
         [said addEntriesFromDictionary:pictured(*bundle, words[3], words[4], count == 6 ? words[5] : "", sharp)];
       else if (command == "record")

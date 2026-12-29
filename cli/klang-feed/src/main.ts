@@ -22,7 +22,7 @@ import { check, noPauses } from './check.ts';
 import { isMerged, sourceOf } from './commit.ts';
 import { decide } from './decide.ts';
 import { doubtsOf } from './doubt.ts';
-import { controls, pictureOf } from './examples/index.ts';
+import { controls, pictureOf, saves } from './examples/index.ts';
 import { readMidi, scoreOf, textOf, writeMidi } from './examples/midi.ts';
 import { letItself } from './fit.ts';
 import { FeedFolder, Wrong } from './folder.ts';
@@ -81,6 +81,7 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
              [--no-recording]                    of the sounds that there are: runs nothing
              [--controls [--plugin <name>]]      only says what its controls are, and what they say
              [--window <file.webp> [--plugin <name>]]   only takes a picture of its window, as it opens
+             [--saves <name.vst3.state> [--plugin <name>]]   only keeps what that format of it saves, for a sound's “state”
   klang-feed notes <file>                 the notes of a MIDI file, as text
              [--to <file.mid>]            and a text, or anybody's MIDI file, as the feed has one
   klang-feed add <package or folder>…     a package, or a new revision of one, into the feed
@@ -188,6 +189,7 @@ const parse = () =>
       },
       ...{ root: { type: 'string', multiple: true }, threshold: { type: 'string' } },
       ...{ controls: { type: 'boolean' }, plugin: { type: 'string' }, window: { type: 'string' } },
+      saves: { type: 'string' },
       ...{ 'no-recording': { type: 'boolean' } },
       ...{ help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' } },
     },
@@ -585,6 +587,19 @@ async function run(): Promise<number> {
         say(
           `Its window, with ${scale === 1 ? 'one pixel' : `${scale} pixels`} to a point: ${values.window}`,
         );
+        return RIGHT;
+      }
+      if (values.saves) {
+        const format = (['VST3', 'AU', 'CLAP'] as const).find((each) =>
+          values.saves?.endsWith(`.${each.toLowerCase()}.state`),
+        );
+        if (!format)
+          throw new Wrong(
+            'Name the file for its format: it ends in .vst3.state, .au.state or .clap.state.',
+          );
+        const bytes = await saves(folder, { id, plugin: values.plugin }, [format], tools);
+        await writeFile(resolve(values.saves), bytes);
+        say(`What its ${format} saves as it opens, ${bytes.length} bytes: ${values.saves}`);
         return RIGHT;
       }
       const { at, isNew, sounds } = await beginPage(folder, id);

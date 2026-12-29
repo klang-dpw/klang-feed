@@ -19,7 +19,7 @@ void askedAnew(const clap_host_t* host) { static_cast<Asked*>(host->host_data)->
 
 class Clap : public Instance {
  public:
-  Clap(const clap_plugin_factory_t* factory, const std::string& id, double rate, int mostFrames) {
+  Clap(const clap_plugin_factory_t* factory, const std::string& id, double rate, int mostFrames, bool exports) {
     plugin_ = factory->create_plugin(factory, &host_, id.c_str());
     if (!plugin_) throw Problem("It made no plug-in.");
     if (!plugin_->init(plugin_)) {
@@ -38,6 +38,8 @@ class Clap : public Instance {
       inputs = channels(ports, true, ins_);
       outputs = channels(ports, false, outs_);
     }
+    if (exports)
+      if (auto* render = extension<clap_plugin_render_t>(CLAP_EXT_RENDER)) render->set(plugin_, CLAP_RENDER_OFFLINE);
     rate_ = rate;
     most_ = uint32_t(mostFrames);
     if (!plugin_->activate(plugin_, rate_, 1, most_)) {
@@ -265,8 +267,8 @@ class Claps : public Bundle {
     }
     return all;
   }
-  std::unique_ptr<Instance> make(const std::string& id, double rate, int mostFrames) override {
-    return std::make_unique<Clap>(factory_, id, rate, mostFrames);
+  std::unique_ptr<Instance> make(const std::string& id, double rate, int mostFrames, bool exports) override {
+    return std::make_unique<Clap>(factory_, id, rate, mostFrames, exports);
   }
 
  private:

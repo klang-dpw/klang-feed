@@ -10,7 +10,7 @@
 #include <unistd.h>
 
 enum { RIGHT, FORGETS, BROKEN, CRASHES, HANGS, REFUSES, EMPTY, LATE, MIDI, SILENT, LOUDER, RENAMED, DELAYED, NARROW, UPSET,
-  DRIVEN, ENDLESS, STATELESS, STALE, SLOW, TUNED, GONE, COUNT };
+  DRIVEN, ENDLESS, STATELESS, STALE, SLOW, TUNED, HURRIED, GONE, COUNT };
 #ifdef NEXT
 static const bool next = true;
 #else
@@ -25,7 +25,7 @@ static const char* const effect[] = {CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUG
 #define ONE(id) {CLAP_VERSION_INIT, "org.example." id, "Example " id, "Acme", "", "", "", "1.2.3", "", effect}
 static const clap_plugin_descriptor_t each[COUNT] = {ONE("right"), ONE("forgets"), ONE("broken"), ONE("crashes"), ONE("hangs"), ONE("refuses"),
   ONE("empty"), ONE("late"), ONE("midi"), ONE("silent"), ONE("louder"), ONE("renamed"), ONE("delayed"), ONE("narrow"), ONE("upset"),
-  ONE("driven"), ONE("endless"), ONE("stateless"), ONE("stale"), ONE("slow"), ONE("tuned"), ONE("gone")};
+  ONE("driven"), ONE("endless"), ONE("stateless"), ONE("stale"), ONE("slow"), ONE("tuned"), ONE("hurried"), ONE("gone")};
 
 // SLOW is right for a host that is one: its gain counts once the main thread came by; it holds sound back by 64 frames once it
 // was started anew, for which it asks; and it adds what it played half a second before.
@@ -100,6 +100,11 @@ static const clap_plugin_state_t state = {save, load};
 static uint32_t delay(const clap_plugin_t* p) { return of(p)->kind == SLOW && of(p)->started > 1 ? HELD : next && of(p)->kind == DELAYED ? 64 : 0; }
 static const clap_plugin_latency_t latency = {delay};
 
+// HURRIED works in the background, and leaves a hole where somebody waits for its sound.
+static bool waits(const clap_plugin_t* p) { return (void)p, false; }
+static bool in_no_hurry(const clap_plugin_t* p, clap_plugin_render_mode mode) { return of(p)->held = mode == CLAP_RENDER_OFFLINE, true; }
+static const clap_plugin_render_t render = {waits, in_no_hurry};
+
 static bool yes(const clap_plugin_t* p) { return (void)p, true; }
 static void none(const clap_plugin_t* p) { (void)p; }
 static bool activate(const clap_plugin_t* p, double rate, uint32_t least, uint32_t most) { return of(p)->started++, (void)rate, (void)least, (void)most, true; }
@@ -143,7 +148,7 @@ static clap_process_status process(const clap_plugin_t* p, const clap_process_t*
   }
   const float tone = !of(p)->held ? 0 : of(p)->gain == 2 ? NAN : 0.5f;
   // Louder at once, or only once somebody moved its control.
-  const float also = of(p)->kind == SILENT ? 0 : !next ? 1 : of(p)->kind == LOUDER ? 1.1f :
+  const float also = of(p)->kind == SILENT || (of(p)->kind == HURRIED && !of(p)->held) ? 0 : !next ? 1 : of(p)->kind == LOUDER ? 1.1f :
       of(p)->kind == DRIVEN && of(p)->gain != 1 ? 6 : 1;
   for (uint32_t channel = 0; channel < block->audio_outputs[0].channel_count; channel++)
     for (uint32_t i = 0; i < block->frames_count; i++)
@@ -156,6 +161,7 @@ static const void* extension(const clap_plugin_t* p, const char* id) {
   if (!strcmp(id, CLAP_EXT_AUDIO_PORTS)) return &audio;
   if (!strcmp(id, CLAP_EXT_PARAMS)) return &params;
   if (!strcmp(id, CLAP_EXT_LATENCY)) return &latency;
+  if (!strcmp(id, CLAP_EXT_RENDER) && of(p)->kind == HURRIED) return &render;
   if (!strcmp(id, CLAP_EXT_NOTE_PORTS) && (of(p)->kind == MIDI || of(p)->kind == TUNED)) return &note_ports;
   return strcmp(id, CLAP_EXT_STATE) || of(p)->kind == STATELESS ? NULL : &state;
 }

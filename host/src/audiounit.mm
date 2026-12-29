@@ -28,8 +28,11 @@ std::string idOf(const AudioComponentDescription& of) {
 
 class Unit : public Instance {
  public:
-  Unit(AudioComponent component, OSType type, double rate, int mostFrames) : type_(type) {
+  Unit(AudioComponent component, OSType type, double rate, int mostFrames, bool exports) : type_(type) {
     check(AudioComponentInstanceNew(component, &unit_), "Making it");
+    // One that knows no such property is alike in both.
+    const UInt32 offline = exports;
+    AudioUnitSetProperty(unit_, kAudioUnitProperty_OfflineRender, kAudioUnitScope_Global, 0, &offline, sizeof offline);
     try {
       prepare(rate, mostFrames);
     } catch (...) {
@@ -345,11 +348,11 @@ class Units : public Bundle {
     for (const auto& each : all_) all.push_back(each.says);
     return all;
   }
-  std::unique_ptr<Instance> make(const std::string& id, double rate, int mostFrames) override {
+  std::unique_ptr<Instance> make(const std::string& id, double rate, int mostFrames, bool exports) override {
     for (const auto& each : all_)
       if (each.says.id == id) {
         if (!each.component) throw Problem("Its factory function isn’t in it.");
-        return std::make_unique<Unit>(each.component, each.of.componentType, rate, mostFrames);
+        return std::make_unique<Unit>(each.component, each.of.componentType, rate, mostFrames, exports);
       }
     throw Problem("It holds no " + id + ".");
   }

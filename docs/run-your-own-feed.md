@@ -98,8 +98,12 @@ next package is built, with its words, pictures and sounds. `klang-feed check` t
 - **Notes are any MIDI file with one tempo.** `klang-feed notes phrase.mid` shows one as text, and `klang-feed notes phrase.txt --to phrase.mid` makes one of it.
 - **`program` is a preset the plugin brings**, chosen first. `set` moves its controls, each in the plugin's own words. `klang-feed page acme/gate --controls` says what there is.
 - `"plugin"` says which, where a package has several; `"asItIs": true` leaves a change in level that is what the plugin does; `"settings"` says in your words where its controls are.
+- **What only its window can set**, such as a curve that is drawn, comes from settings that the plugin saved: `"state": "drawn.vst3.state"` is opened before `set`, and its name says for which format it is.
+  `klang-feed page acme/gate --saves drawn.vst3.state` keeps what the plugin saves as it opens, for you to change. As no control says what such a state holds, `"settings"` has to. A sampler that keeps
+  only where its samples are gets them with `"files": ["kick.wav"]`: they lie beside `page.json`, and at `/private/tmp/klang-example/kick.wav` while it is recorded, which is the place the state names. One at a time records on a
+  Mac with such files. Nobody's own folders may be named in it.
 
-Building **runs the plugin** and plays through it at the pace a DAW does. **A sound is made only where nothing was made of the same before**: the same music or notes, settings and plugin's file. So
+Building **runs the plugin** and plays through it at the pace a DAW does. **A sound is made only where nothing was made of the same before**: the same music or notes, settings, what it opened and the plugin's file. So
 better words cost nothing, and after a new release all of them are made anew. With `--no-recording` it runs nothing, and takes the sounds that there are. A loop is best: the tail of a reverb runs from its end into its beginning. How each was made lies beside the package, in
 `examples.json`, and the package says exactly where the controls were, so that whoever has the plugin can start from there. A plugin has 4 at most, of 15 seconds and 2 MB a side.
 

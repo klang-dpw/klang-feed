@@ -142,6 +142,10 @@ export class TestHost {
   controls(bundle: string, nativeId: string): Promise<Trial<Controls>> {
     return this.#ask(['controls', bundle, nativeId]);
   }
+  /** What it saves as it comes, as `settings` in the folder. */
+  settings(bundle: string, nativeId: string, folder: string): Promise<Trial<object>> {
+    return this.#ask(['settings', bundle, nativeId, folder]);
+  }
   /** Its window, as `picture.png` in the folder. `sharp`: on a Retina screen, or refused. */
   picture(
     bundle: string,

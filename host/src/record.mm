@@ -243,6 +243,14 @@ NSArray* controlsOf(Bundle& bundle, const std::string& nativeId) {
   return all;
 }
 
+std::vector<uint8_t> settingsOf(Bundle& bundle, const std::string& nativeId) {
+  auto one = bundle.make(nativeId, kRate, kFrames);
+  // Many save only once they have played, or on a timer.
+  looped(*one, Sound(size_t(one->inputs), std::vector<float>(1)), 1, size_t(kRate / 2));
+  breathe(*one, 0.5);
+  return one->save();
+}
+
 NSDictionary* recorded(Bundle& bundle, const std::string& nativeId, const std::string& folder,
                        const std::vector<std::string>& settings) {
   NSData* given = [NSData dataWithContentsOfFile:soundAt(folder, @"in")];
@@ -250,8 +258,15 @@ NSDictionary* recorded(Bundle& bundle, const std::string& nativeId, const std::s
   const Score score = [NSFileManager.defaultManager fileExistsAtPath:notes] ? scoreAt(notes) : Score();
   const size_t length = given ? given.length / sizeof(float) / 2 : score.length;
   if (!length) throw Problem("There is nothing to play.");
-  auto one = bundle.make(nativeId, kRate, kFrames);
+  auto one = bundle.make(nativeId, kRate, kFrames, true);
   Controls controls(*one);
+  // What only its window can set, such as a curve that is drawn: settings that were saved, opened before anything is set.
+  NSData* saved = [NSData dataWithContentsOfFile:[text(folder) stringByAppendingPathComponent:@"in.state"]];
+  if (saved) {
+    breathe(*one);
+    const uint8_t* bytes = (const uint8_t*)saved.bytes;
+    if (!one->load({bytes, bytes + saved.length})) throw Problem("It doesn't open the settings that it is given.");
+  }
   if (given && one->inputs < 1) throw Problem("It takes no sound in: give it notes, as a MIDI file.");
   if (one->inputs > 2 || one->outputs > 2 || one->outputs < 1) throw Problem("It is neither mono nor stereo.");
   // One that takes one channel is given both in one, and is held against just that.

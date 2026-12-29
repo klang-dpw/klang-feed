@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -7,7 +7,7 @@ import { examplesOf, FLAC_HEAD, isOnlySound, writeManifest } from '@klang-feed/p
 import { ONE, PICTURE } from '../../../packages/package/test/examples.ts';
 import { add } from '../src/add.ts';
 import { check } from '../src/check.ts';
-import { controls, inWords, pictureOf } from '../src/examples/index.ts';
+import { controls, inWords, pictureOf, saves } from '../src/examples/index.ts';
 import { loudness } from '../src/examples/loudness.ts';
 import { forHost, readMidi, scoreOf, textOf, writeMidi } from '../src/examples/midi.ts';
 import { flacOf, readSound, type Sound } from '../src/examples/sound.ts';
@@ -72,6 +72,29 @@ test('it is recorded as a DAW plays it: settled, without its delay, and with its
   assert.strictEqual(await refused('#7:=5'), '"5" is no number that Gain takes.');
   assert.match(await refused('Gain=loud'), /^Gain never says "loud"/);
   assert.match(await refused('Tone=1'), /^It has no control Tone/);
+});
+
+test('what no control says is heard too: settings that it saved are opened first', async () => {
+  const folder = join(top, 'opened');
+  mkdirSync(folder);
+  assert.strictEqual((await host.settings(fixture, 'org.example.right', folder)).how, 'answered');
+  const gain = new Float64Array([1]);
+  assert.deepStrictEqual(readFileSync(join(folder, 'settings')), Buffer.from(gain.buffer));
+  const { samples } = music();
+  writeFileSync(join(folder, 'in.f32'), new Uint8Array(samples.buffer));
+  gain[0] = 0.25;
+  writeFileSync(join(folder, 'in.state'), new Uint8Array(gain.buffer));
+  assert.strictEqual((await host.record(fixture, 'org.example.right', folder, [])).how, 'answered');
+  const out = floats(join(folder, 'example.f32'));
+  assert.ok(farthest(out, (index) => 0.25 * (samples[index] as number)) < 1e-6);
+  // It is told that nobody waits for its sound: one that falls behind left holes in it.
+  assert.strictEqual(
+    (await host.record(fixture, 'org.example.hurried', folder, [])).how,
+    'answered',
+  );
+  assert.deepStrictEqual(floats(join(folder, 'example.f32')), out);
+  const refused = await host.record(fixture, 'org.example.refuses', folder, []);
+  assert.match(refused.how === 'refused' ? refused.why : '', /^It doesn't open the settings/);
 });
 
 test('loudness is measured as ITU-R BS.1770 has it', () => {
@@ -332,6 +355,54 @@ test('a page is built from its source, and a sound made again only where what it
     rmSync(join(folder.path, lost), { recursive: true, force: true });
   const { notes } = await recover(folder, studio.place.source);
   assert.match(notes.join(), /sound examples of acme\/slow/);
+});
+
+test('a sound says which settings it was made with, and is made again when they or their files change', async () => {
+  using studio = new Studio();
+  const { folder } = studio;
+  const id = 'acme/drawn';
+  const { at, say } = await withPage(studio, id, ['slow']);
+  writeFileSync(join(at, 'tones.flac'), await flacOf(music(), 0, studio.top));
+  const saved = await saves(folder, { id }, ['CLAP'], tools);
+  assert.deepStrictEqual(Buffer.from(saved), Buffer.from(new Float64Array([1]).buffer));
+  const drawn = (gain: number) =>
+    writeFileSync(join(at, 'drawn.clap.state'), new Uint8Array(new Float64Array([gain]).buffer));
+  drawn(0.5);
+  writeFileSync(join(at, 'one.wav'), 'a sample');
+  const sound = {
+    ...{ title: 'Drawn', listen: 'They come back half a second later' },
+    ...{ state: 'drawn.clap.state', files: ['one.wav'], settings: 'A curve that was drawn' },
+    play: { sound: 'tones.flac', seconds: 1, credit: 'Nobody (CC0)' },
+  };
+  const built = async (one: object = {}) => {
+    say([{ ...sound, ...one }]);
+    return buildPage(folder, id, tools);
+  };
+  const why = async (one: object) => (await built(one)).failed[0]?.why ?? '';
+  assert.match(await why({ settings: undefined }), /say in “settings” what its state holds/);
+  assert.match(await why({ state: undefined }), /its “files” are for a “state”/);
+  assert.match(await why({ files: ['lost.wav'] }), /isn’t in/);
+  assert.match(await why({ state: 'drawn.vst3.state' }), /isn’t in/);
+  writeFileSync(join(at, 'mine.clap.state'), '/Users/somebody/Music');
+  assert.match(await why({ state: 'mine.clap.state' }), /names a folder in somebody’s home/);
+
+  const first = await built();
+  assert.deepStrictEqual([first.made, first.failed], [['Drawn'], []]);
+  // What it opened is gone again.
+  assert.ok(!existsSync('/private/tmp/klang-example'));
+  await add(folder, first.draft ?? assert.fail());
+  const of = (await folder.revisions()).at(-1) ?? assert.fail();
+  const [one = assert.fail()] = examplesOf((await make(folder, of)).manifest);
+  // Whoever starts from its controls wouldn't hear this, so it doesn't say where they are.
+  assert.deepStrictEqual(
+    [one.example.settings, one.example.start],
+    ['A curve that was drawn', undefined],
+  );
+  assert.deepStrictEqual((await built({ listen: 'Twice' })).kept, ['Drawn']);
+  writeFileSync(join(at, 'one.wav'), 'another sample');
+  assert.deepStrictEqual((await built()).made, ['Drawn']);
+  drawn(0.4);
+  assert.deepStrictEqual((await built()).made, ['Drawn']);
 });
 
 test('an instrument plays its notes, from the very frame, in time', async () => {

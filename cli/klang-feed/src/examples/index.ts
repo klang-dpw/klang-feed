@@ -5,7 +5,7 @@
  * This opens the plugin's files and runs it, as you.
  */
 import { createHash } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import {
   canonical,
@@ -64,6 +64,10 @@ export interface Material {
   readonly bpm: number | null;
   /** Notes, as the feed has them; null: it is sound. */
   readonly score: Score | null;
+  /** The settings that the plugin opens first, and which of its formats they are for. */
+  readonly state: { readonly bytes: Uint8Array; readonly format: PackageBundle['format'] } | null;
+  /** What that names, by the name it has there. */
+  readonly files: readonly { readonly name: string; readonly bytes: Uint8Array }[];
 }
 /** What it was made into: what the manifest says of it, and the files. */
 export interface Recorded {
@@ -74,20 +78,42 @@ export interface Recorded {
 type Presets = NonNullable<KlangPackage['contents']['plugins'][number]['presets']>;
 
 export async function materialOf(
-  { play }: PageSound,
+  { play, state: saved, files: named }: PageSound,
   { page, work, web }: { readonly page: string; readonly work: string; readonly web: Web | null },
 ): Promise<Material> {
   try {
+    const state = saved
+      ? {
+          bytes: await bytesAt(join(page, saved)),
+          format: saved.split('.').at(-2)?.toUpperCase() as PackageBundle['format'],
+        }
+      : null;
+    // Many plugins save where their folders are, which has somebody's name in it: a feed is for everybody.
+    if (state && /\/Users\/|\/\0U\0s\0e\0r\0s\0/.test(Buffer.from(state.bytes).toString('latin1')))
+      throw new Wrong(`${saved} names a folder in somebody’s home: take it out`);
+    if (named.length && !state) throw new Wrong('its “files” are for a “state” that names them');
+    const files = await Promise.all(
+      named.map(async (name) => ({ name, bytes: await bytesAt(join(page, name)) })),
+    );
     if ('notes' in play) {
       const path = join(page, play.notes);
       const score = readMidi(await bytesAt(path));
       const seconds = (score.beats * 60) / score.bpm;
       const bring = async () => path;
-      const own = { name: play.notes, bring, from: 0, seconds, bpm: score.bpm, score };
+      const own = {
+        name: play.notes,
+        bring,
+        from: 0,
+        seconds,
+        bpm: score.bpm,
+        score,
+        state,
+        files,
+      };
       return { ...own, sha256: digestOf(writeMidi(score)) };
     }
     const { sound, from, seconds, bpm = null } = play;
-    const own = { from, seconds, bpm, score: null };
+    const own = { from, seconds, bpm, score: null, state, files };
     if (typeof sound === 'string') {
       const path = join(page, sound);
       return {
@@ -124,7 +150,7 @@ function notHad(error: unknown): never {
  * plugin plays a little otherwise each time.
  */
 export function keyOf(sound: PageSound, material: Material, manifest: KlangPackage): string {
-  const { sha256, from, seconds, bpm } = material;
+  const { sha256, from, seconds, bpm, state, files: opened } = material;
   const files = manifest.install.flatMap((way) =>
     way.how === 'ready-made' ? way.files.map((each) => each.sha256) : [],
   );
@@ -132,9 +158,16 @@ export function keyOf(sound: PageSound, material: Material, manifest: KlangPacka
   const all = {
     ...{ recorder: RECORDER, files: files.sort(), plugin: whichOf(manifest, sound.plugin) },
     ...{ material: { sha256, from, seconds, bpm }, program, set, asItIs },
+    ...(state ? { state: digestOf(state.bytes) } : {}),
+    ...(opened.length
+      ? { opened: opened.map(({ name, bytes }) => ({ name, sha256: digestOf(bytes) })) }
+      : {}),
   };
   return createHash('sha256').update(canonical(all)).digest('hex');
 }
+
+/** Where the files lie that a state names: a place that is the same on every Mac, as a state holds it word for word. */
+const OPENED = '/private/tmp/klang-example';
 
 /** Plays it through the plugin, and makes of it what a package has. `credit`: who made the recording. */
 export async function record(
@@ -155,12 +188,22 @@ export async function record(
   },
 ): Promise<Recorded> {
   const { title, listen: alt, asItIs, program, play } = sound;
-  const { score, bpm, seconds } = material;
+  const { score, bpm, seconds, state } = material;
   const work = await workFolder('example');
   try {
     if (seconds > LONGEST)
       throw new Wrong(`It takes ${seconds.toFixed(1)} s, and ${LONGEST} is the most.`);
     if (score && asItIs) throw new Wrong('it has nothing to be as loud as: leave out asItIs');
+    // The page says where its controls are, and no control says what was drawn.
+    if (state && !sound.settings)
+      throw new Wrong('say in “settings” what its state holds, in a person’s words');
+    if (state) await writeFile(join(work, 'in.state'), state.bytes);
+    if (material.files.length) {
+      // Only its owner may write there, and what lay there is another one's: it isn't followed or kept.
+      await rm(OPENED, { recursive: true, force: true });
+      await mkdir(OPENED, { mode: 0o700 });
+      for (const { name, bytes } of material.files) await writeFile(join(OPENED, name), bytes);
+    }
     const frames = Math.round(seconds * RATE);
     if (!score)
       await leaveSound(
@@ -175,7 +218,10 @@ export async function record(
     return await withPlugin(
       folder,
       manifest,
-      { plugin: sound.plugin, work, files, host, web },
+      {
+        ...{ plugin: sound.plugin, work, files, host, web },
+        ...(state ? { formats: [state.format] } : {}),
+      },
       async (at) => {
         const settings = [...(program ? [`#program=${program}`] : []), ...sound.set];
         const its = answered(await host.record(at.bundle, at.nativeId, work, settings));
@@ -205,7 +251,8 @@ export async function record(
           ...{ settings: sound.settings ?? inWords(start), matched: !asItIs },
           before: before && digestOf(before),
           ...(notes ? { notes: digestOf(notes) } : {}),
-          ...(settings.length ? { start } : {}),
+          // Whoever starts from its controls alone wouldn't hear this.
+          ...(settings.length && !state ? { start } : {}),
         };
         const name = nameOf(title);
         const file = (as: string, bytes: Uint8Array<ArrayBuffer>) => ({ name: as, bytes });
@@ -250,6 +297,7 @@ export async function record(
       },
     );
   } finally {
+    if (material.files.length) await rm(OPENED, { recursive: true, force: true });
     await leaveFolder(work);
   }
 }
@@ -368,6 +416,25 @@ export async function controls(
       { plugin, work, ...tools },
       async (at) => answered(await tools.host.controls(at.bundle, at.nativeId)).controls,
     );
+  } finally {
+    await leaveFolder(work);
+  }
+}
+
+/** What a plugin saves as it opens, and in which format: for somebody to change, and to record with. */
+export async function saves(
+  folder: FeedFolder,
+  { id, plugin }: { readonly id: string; readonly plugin?: string | undefined },
+  formats: readonly PackageBundle['format'][],
+  tools: Tools,
+): Promise<Uint8Array> {
+  const manifest = await newestOf(folder, id);
+  const work = await workFolder('settings');
+  try {
+    return await withPlugin(folder, manifest, { plugin, work, formats, ...tools }, async (at) => {
+      answered(await tools.host.settings(at.bundle, at.nativeId, work));
+      return bytesAt(join(work, 'settings'));
+    });
   } finally {
     await leaveFolder(work);
   }

@@ -181,7 +181,8 @@ class Frame : public Ours<IPlugFrame> {
 
 class Vst3 : public Instance {
  public:
-  Vst3(IPluginFactory* factory, FUnknown* host, const TUID id, double rate, int mostFrames) {
+  Vst3(IPluginFactory* factory, FUnknown* host, const TUID id, double rate, int mostFrames, bool exports)
+      : mode_(exports ? Vst::kOffline : Vst::kRealtime) {
     Vst::IComponent* component = nullptr;
     if (factory->createInstance(id, Vst::IComponent::iid, (void**)&component) != kResultOk || !component)
       throw Problem("It made no plug-in.");
@@ -305,7 +306,7 @@ class Vst3 : public Instance {
       now.barPositionMusic = std::floor(now.projectTimeMusic / 4) * 4;
     }
     Vst::ProcessData data;
-    data.processMode = Vst::kRealtime;
+    data.processMode = mode_;
     data.symbolicSampleSize = Vst::kSample32;
     data.numSamples = frames;
     data.numInputs = int32(from_buses_.size());
@@ -386,6 +387,7 @@ class Vst3 : public Instance {
   std::vector<std::vector<float*>> in_, out_;
   std::vector<float> silence_, spare_;
   bool apart_ = false;  // the controller is an object of its own
+  const int32 mode_;
   double rate_ = 0;
   int64 at_ = 0, began_ = 0;
   double bpm_ = 0;  // 0: no music plays
@@ -455,7 +457,7 @@ class Vst3 : public Instance {
     std::vector<Vst::SpeakerArrangement> from(size_t(ins), Vst::SpeakerArr::kStereo), to(size_t(outs), Vst::SpeakerArr::kStereo);
     // One that can't be stereo keeps what it is.
     processor_->setBusArrangements(from.data(), ins, to.data(), outs);
-    Vst::ProcessSetup setup = {Vst::kRealtime, Vst::kSample32, mostFrames, rate};
+    Vst::ProcessSetup setup = {mode_, Vst::kSample32, mostFrames, rate};
     if (processor_->setupProcessing(setup) != kResultOk) throw Problem("It can’t be made ready to play.");
     inputs = buses(Vst::kInput, from_buses_, in_);
     outputs = buses(Vst::kOutput, to_buses_, out_);
@@ -514,11 +516,11 @@ class Vst3s : public Bundle {
     }
     return all;
   }
-  std::unique_ptr<Instance> make(const std::string& id, double rate, int mostFrames) override {
+  std::unique_ptr<Instance> make(const std::string& id, double rate, int mostFrames, bool exports) override {
     for (int32 i = 0; i < factory_->countClasses(); i++) {
       PClassInfo info = {};
       if (factory_->getClassInfo(i, &info) == kResultOk && hexOf((const uint8_t*)info.cid, 16) == id)
-        return std::make_unique<Vst3>(factory_, host_, info.cid, rate, mostFrames);
+        return std::make_unique<Vst3>(factory_, host_, info.cid, rate, mostFrames, exports);
     }
     throw Problem("It holds no " + id + ".");
   }
