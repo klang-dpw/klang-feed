@@ -18,10 +18,15 @@ import { bodyOf, memoryTrust, publishedIn } from '@klang-feed/feed/write';
 import { ENDINGS, withPackage } from '@klang-feed/package';
 import type { FeedFolder } from './folder.ts';
 import { digestsOf, make, servable } from './made.ts';
-import { leaveFolder, workFolder } from './work.ts';
+import { aFewAtOnce, leaveFolder, workFolder } from './work.ts';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+/**
+ * How many revisions are looked into at once. What was just published lies in no cache yet, so each file takes its time to
+ * come: some two thousand of them, one after another, took a quarter of an hour.
+ */
+const AT_ONCE = 8;
 /** The roles that end, and how many days before it is time to say so. */
 const ENDS = {
   /** Renewed daily, so publishing has stopped. */
@@ -74,87 +79,93 @@ export async function look(o: {
     // As a Mac sees it that knows nothing of it but its first root.
     ...{ floor: null, built: null },
   });
-  const work = await workFolder('look');
-  try {
-    const roots = (await o.folder?.roots()) ?? [o.root];
-    // What a Mac that never saw it finds is said first: this only tells why something is missing.
-    const out = await publishedIn(
-      { source: o.source },
-      { roots, signal: AbortSignal.timeout(60_000) },
-    ).catch(() => null);
-    const seen = await feed.read(async (view) => {
-      const problems: string[] = [];
-      const [paused, withdrawn, gives]: string[][] = [[], [], []];
-      if (o.within !== undefined) problems.push(...(await behind(view, o.within, o)));
-      if (!view.status) problems.push(`Its status can’t be used: ${words(view.statusFault)}`);
-      const offered = await view.offered();
-      const policy = await view.policy();
-      // By what a Mac reads; and where it can't use that, by what lies there.
-      const status = view.status ?? out?.status ?? null;
-      for (const [id, { offered: newest, earlier }] of Object.entries(policy.packages))
-        for (const revision of [newest, ...earlier]) {
-          const is = `${id} ${revision}`;
-          const { digests, faults } = await lookInto(view, id, revision, {
-            into: join(work, 'got'),
-            whole: o.whole,
-            ends: o.within !== undefined && o.apart ? source : null,
-          });
-          const why = status?.withdrawn.find(({ sha256 }) => digests.includes(sha256))?.reason;
-          if (why !== undefined) {
-            withdrawn?.push(`${is}: ${why}`);
-            continue;
-          }
-          if (revision === newest) gives?.push(is);
-          if (revision === newest && !offered.some(({ manifest }) => manifest.id === id))
-            problems.push(`${is} is not offered, though its policy says so.`);
-          const its = status?.paused.filter((one) => one.id === id && one.revision === revision);
-          for (const [reason, ways] of Map.groupBy(its ?? [], (one) => one.reason))
-            paused?.push(
-              `${is}, from ${ways.map(({ way }) => way).join(', ')}, since ${[...new Set(ways.map(({ since }) => since))].join(' and ')}: ${reason}`,
-            );
-          problems.push(...faults);
-        }
-      return {
-        ...{ name: view.name, approval: view.approval.version, policy },
-        ...{ paused: paused ?? [], withdrawn: withdrawn ?? [], offered: gives ?? [], problems },
-      };
+  const roots = (await o.folder?.roots()) ?? [o.root];
+  // What a Mac that never saw it finds is said first: this only tells why something is missing.
+  const out = await publishedIn(
+    { source: o.source },
+    { roots, signal: AbortSignal.timeout(60_000) },
+  ).catch(() => null);
+  const seen = await feed.read(async (view) => {
+    const problems: string[] = [];
+    const [paused, withdrawn, gives]: string[][] = [[], [], []];
+    if (o.within !== undefined) problems.push(...(await behind(view, o.within, o)));
+    if (!view.status) problems.push(`Its status can’t be used: ${words(view.statusFault)}`);
+    const offered = await view.offered();
+    const policy = await view.policy();
+    // By what a Mac reads; and where it can't use that, by what lies there.
+    const status = view.status ?? out?.status ?? null;
+    const revisions = Object.entries(policy.packages).flatMap(([id, { offered, earlier }]) =>
+      [offered, ...earlier].map((revision) => ({ id, revision, isNewest: revision === offered })),
+    );
+    const looked = await aFewAtOnce(revisions, AT_ONCE, async (each) => {
+      // Gone with its revision: all of a feed's files at once would fill a disk.
+      const work = await workFolder('look');
+      try {
+        const found = await lookInto(view, each.id, each.revision, {
+          into: join(work, 'got'),
+          whole: o.whole,
+          ends: o.within !== undefined && o.apart ? source : null,
+        });
+        return { ...each, ...found };
+      } finally {
+        await leaveFolder(work);
+      }
     });
-    const { problems } = seen;
-    const kept = await trust.load(feed.id);
-    const endOf = (role: string) => {
-      const file = kept?.files.get(role);
-      return file ? bodyOf(file.bytes).expires : '';
-    };
-    // Each role lasts its own time: said while there is still time to renew it.
-    const ending = ({ roles, days }: (typeof ENDS)[keyof typeof ENDS]) =>
-      roles
-        .filter((role) => Date.parse(endOf(role)) - o.now < days * DAY)
-        .map((role) => `Its ${role} ends on ${endOf(role)}.`);
-    problems.push(...ending(ENDS.daily));
-    const waits = o.folder
-      ? await unpublishedIn(o.folder, out?.status ?? null, seen.policy.withdrawn)
-      : [];
-    // Whoever has the online key alone can go on without what was decided since: they hold it back.
-    for (const { line, since } of waits)
-      if (o.within !== undefined && o.now - Date.parse(since) > o.within * HOUR)
-        problems.push(`${line} since ${since}, and that isn’t published.`);
-    const ends = (roles: readonly string[]) => roles.map(endOf).filter(Boolean).sort()[0] ?? '';
+    for (const { id, revision, isNewest, digests, faults } of looked) {
+      const is = `${id} ${revision}`;
+      const why = status?.withdrawn.find(({ sha256 }) => digests.includes(sha256))?.reason;
+      if (why !== undefined) {
+        withdrawn?.push(`${is}: ${why}`);
+        continue;
+      }
+      if (isNewest) gives?.push(is);
+      if (isNewest && !offered.some(({ manifest }) => manifest.id === id))
+        problems.push(`${is} is not offered, though its policy says so.`);
+      const its = status?.paused.filter((one) => one.id === id && one.revision === revision);
+      for (const [reason, ways] of Map.groupBy(its ?? [], (one) => one.reason))
+        paused?.push(
+          `${is}, from ${ways.map(({ way }) => way).join(', ')}, since ${[...new Set(ways.map(({ since }) => since))].join(' and ')}: ${reason}`,
+        );
+      problems.push(...faults);
+    }
     return {
-      ...{ name: seen.name, id: feed.id, approval: seen.approval, problems },
-      soon: ending(ENDS.signed),
-      ...{ paused: seen.paused, withdrawn: seen.withdrawn, offered: seen.offered },
-      forEver: goneIn(seen.policy.withdrawn),
-      until: {
-        online: ends(['timestamp', 'snapshot', 'status']),
-        approval: ends(['targets', 'plugins']),
-        root: endOf('root'),
-      },
-      waiting: o.folder ? await waitingIn(o.folder, seen.policy.packages) : [],
-      unpublished: [...new Set(waits.map(({ line }) => line))],
+      ...{ name: view.name, approval: view.approval.version, policy },
+      ...{ paused: paused ?? [], withdrawn: withdrawn ?? [], offered: gives ?? [], problems },
     };
-  } finally {
-    await leaveFolder(work);
-  }
+  });
+  const { problems } = seen;
+  const kept = await trust.load(feed.id);
+  const endOf = (role: string) => {
+    const file = kept?.files.get(role);
+    return file ? bodyOf(file.bytes).expires : '';
+  };
+  // Each role lasts its own time: said while there is still time to renew it.
+  const ending = ({ roles, days }: (typeof ENDS)[keyof typeof ENDS]) =>
+    roles
+      .filter((role) => Date.parse(endOf(role)) - o.now < days * DAY)
+      .map((role) => `Its ${role} ends on ${endOf(role)}.`);
+  problems.push(...ending(ENDS.daily));
+  const waits = o.folder
+    ? await unpublishedIn(o.folder, out?.status ?? null, seen.policy.withdrawn)
+    : [];
+  // Whoever has the online key alone can go on without what was decided since: they hold it back.
+  for (const { line, since } of waits)
+    if (o.within !== undefined && o.now - Date.parse(since) > o.within * HOUR)
+      problems.push(`${line} since ${since}, and that isn’t published.`);
+  const ends = (roles: readonly string[]) => roles.map(endOf).filter(Boolean).sort()[0] ?? '';
+  return {
+    ...{ name: seen.name, id: feed.id, approval: seen.approval, problems },
+    soon: ending(ENDS.signed),
+    ...{ paused: seen.paused, withdrawn: seen.withdrawn, offered: seen.offered },
+    forEver: goneIn(seen.policy.withdrawn),
+    until: {
+      online: ends(['timestamp', 'snapshot', 'status']),
+      approval: ends(['targets', 'plugins']),
+      root: endOf('root'),
+    },
+    waiting: o.folder ? await waitingIn(o.folder, seen.policy.packages) : [],
+    unpublished: [...new Set(waits.map(({ line }) => line))],
+  };
 }
 /**
  * Whether publishing goes on. A feed lasts a week, so one that nobody publishes any more looks well for days; and whoever
