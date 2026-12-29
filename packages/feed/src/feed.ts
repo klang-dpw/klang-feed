@@ -91,6 +91,8 @@ export interface Offered {
   readonly needsNewer: boolean;
   /** When this revision was first offered. */
   readonly since: string;
+  /** When the plugin came to the feed, whichever revision that was; null: the feed doesn't say. */
+  readonly first: string | null;
   /** What it may install over by itself, and on which processors. */
   readonly byItself: readonly {
     readonly from: readonly number[];
@@ -380,7 +382,8 @@ async function refreshed(
         const its = (each: { id: string; revision: number }) =>
           each.id === manifest.id && each.revision === manifest.revision;
         offered.push({
-          ...{ digest, manifest: said.manifest, needsNewer: said.needsNewer, since: entry.since },
+          ...{ digest, manifest: said.manifest, needsNewer: said.needsNewer },
+          ...{ since: entry.since, first: entry.first ?? null },
           byItself: entry.byItself.filter(({ revision }) => revision === manifest.revision),
           paused: status.said?.paused.filter(its) ?? [],
           unfit: status.said?.unfit.filter(its) ?? [],
