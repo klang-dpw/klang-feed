@@ -184,6 +184,30 @@ describe('an address', () => {
     httpsSource('https://example.org/feed');
   });
 
+  test('is asked again where it was only busy, and not for ever', async () => {
+    const asked: string[] = [];
+    let busy = 2;
+    await using server = await serving((request, response) => {
+      asked.push(String(request.headers.range ?? request.headers['if-none-match'] ?? 'whole'));
+      if (busy-- > 0) return void response.writeHead(asked.length % 2 ? 503 : 429).end('later');
+      response.writeHead(request.headers.range ? 206 : 200).end('hello');
+    });
+    const source = httpsSource(server.address, { pauses: [1, 1] });
+    const got = await source.get('a', { etag: '"1"', most: 5, signal });
+    assert.ok(typeof got === 'object');
+    assert.deepStrictEqual(asked.splice(0), ['"1"', '"1"', '"1"']);
+    busy = 1;
+    assert.strictEqual(await text(await source.stream('a', { from: 2, most: 9, signal })), 'hello');
+    assert.deepStrictEqual(asked.splice(0), ['bytes=2-', 'bytes=2-']);
+    busy = 9;
+    await assert.rejects(source.get('a', { most: 5, signal }), /answered 503/);
+    assert.strictEqual(asked.length, 3);
+    // Who stops waiting waits no longer.
+    const stop = AbortSignal.timeout(20);
+    const slow = httpsSource(server.address, { pauses: [60_000] });
+    await assert.rejects(slow.get('a', { most: 5, signal: stop }), { name: 'AbortError' });
+  });
+
   test('a feed that can’t be reached is no feed that is wrong', async () => {
     using feed = await outWith(await made('acme/gate'));
     const root = feed.roots[0] as Uint8Array;
@@ -205,7 +229,7 @@ describe('an address', () => {
       clock,
       floor: null,
       built: null,
-      source: httpsSource(server.address),
+      source: httpsSource(server.address, { pauses: [1] }),
     });
     const offered = () => mac.read(async (view) => (await view.offered()).length);
     assert.strictEqual(await offered(), 1);
