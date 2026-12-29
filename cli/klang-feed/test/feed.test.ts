@@ -16,7 +16,7 @@ import {
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { promisify } from 'node:util';
-import { type Ask, FeedProblem, fetchMedia } from '@klang-feed/feed';
+import { type Ask, FeedProblem, type FeedSource, fetchMedia } from '@klang-feed/feed';
 import {
   type Body,
   bodyOf,
@@ -145,6 +145,40 @@ describe('a studio’s feed', () => {
     assert.ok(!lines.some((line) => line.includes('licence')));
     await studio.publish();
     assert.strictEqual((await studio.publish()).offered, 1);
+  });
+
+  test('reads several plugins at once, and says them in their order', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    const ids = ['acme/comp', 'acme/delay', 'acme/gate'];
+    for (const id of ids) await studio.add(id, 1);
+    await studio.approve();
+    await studio.publish();
+    const { root } = await studio.mac();
+    const { source } = studio.place;
+    // Every package waits for the last one to be asked for: read one after another, none would ever come.
+    const all = Promise.withResolvers<void>();
+    let asked = 0;
+    const waits: FeedSource = {
+      ...source,
+      async stream(path, o) {
+        if (path.endsWith('.klang-package')) {
+          asked += 1;
+          if (asked === ids.length) all.resolve();
+          const late = setTimeout(() => all.reject(new Error('It asks for one at a time.')), 2000);
+          await all.promise.finally(() => clearTimeout(late));
+          // The first to be said is the last to come.
+          if (path.includes('comp')) await new Promise((go) => setTimeout(go, 20));
+        }
+        return /media\/.*delay/.test(path) ? 'missing' : source.stream(path, o);
+      },
+    };
+    const seen = await look({ root, source: waits, folder: null, now: studio.at, whole: true });
+    assert.deepStrictEqual(
+      seen.offered,
+      ids.map((id) => `${id} 1`),
+    );
+    assert.match(seen.problems.join(), /^acme\/delay 1, media\/.*: It has no media\//);
   });
 
   test('says before the six months, and the week, are over', async () => {
