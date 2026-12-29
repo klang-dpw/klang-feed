@@ -218,6 +218,7 @@ export const page = z.strictObject({
         }),
       ),
     ),
+    support: z.optional(z.array(z.string().check(z.refine(isAddress, 'is no https address')))),
   }),
   pictures: z.array(
     z.strictObject({

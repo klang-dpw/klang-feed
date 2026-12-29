@@ -6,6 +6,7 @@ export const pagesOf = ({ links, licence }: Pick<KlangPackage, 'links' | 'licenc
     [
       ...[links.website, links.manual, links.source, ...licence.texts],
       ...(links.videos ?? []).map(({ url }) => url),
+      ...(links.support ?? []),
     ].filter((each) => each !== null),
   ),
 ];

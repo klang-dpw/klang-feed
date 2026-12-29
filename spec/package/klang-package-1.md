@@ -182,7 +182,7 @@ given as *at most n*; where *at least 1* isn't said, a list may be empty.
 | `id` | id | Publisher and plugin. It never changes for a plugin. In a loose file it is a claim; only a feed makes it unique |
 | `revision` | integer 1 to 1,000,000,000 | Rises with every change of the package |
 | `product` | §3.2 | What the plugin is |
-| `links` | `{ website, manual, source }`, each address \| null, and `videos`, §3.12 | Where to read and see more. Nothing is fetched from them to show the page |
+| `links` | `{ website, manual, source }`, each address \| null, `videos`, §3.12, and `support`, §3.13 | Where to read and see more. Nothing is fetched from them to show the page |
 | `licence` | §3.3 | Its terms |
 | `media` | list of §3.4, at most 16 | Pictures, sounds and notes in the file |
 | `release` | §3.5 \| null | Which release of the plugin; null for a package that only describes |
@@ -422,6 +422,13 @@ comes to the plugin.
 A video stays where it is. A reader asks nothing of its site before a person asks for the video; one that can't play it offers the address.
 
 A writer names each once, and one of YouTube only as `https://www.youtube.com/watch?v=` with its eleven characters and nothing after them.
+
+### 3.13 · Support
+
+`links.support`, optional: where the plugin's maker asks to be supported, the one they name first before the others, at most 4 addresses, each once.
+They are pages of the maker's own, or an account that the maker names as theirs.
+
+A reader shows them as links to those pages, and says that they are the maker's. It takes no part of what is given, and asks nobody to give before a plugin is installed.
 
 ## 4 · Reading what a later writer may say
 

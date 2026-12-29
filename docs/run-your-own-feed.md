@@ -118,6 +118,8 @@ Up to four videos go into its `links`, the best first:
 They stay where they are. `title` is in your words, `language` is what is spoken (`null`: nothing), and `start` the second where it comes to the plugin. The daily check asks YouTube whether each is there and may
 be shown elsewhere; one that isn't leaves the page by itself.
 
+`"support": ["https://ko-fi.com/acme"]`, in the same `links`, says where the maker asks to be supported: up to four of the addresses that they name themselves.
+
 ## 3 · Add it
 
 ```sh

@@ -193,6 +193,7 @@ export function pluginPage(shown: Shown): string {
     ],
     ['This feed serves its files', servedBy(manifest)],
     ['Newer versions are looked for at', updates && linked(updates.repository)],
+    ['Support its maker', (links.support ?? []).map(linked).join(', ')],
     [
       'Looked at for what it does',
       looks

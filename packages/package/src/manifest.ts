@@ -319,6 +319,8 @@ function createSchema(writing: boolean) {
           4,
         ),
       ),
+      /** Where its maker asks to be supported, by their own choice first. No reader takes money, or says what was given. */
+      support: z.optional(list(address, 4)),
     }),
     licence: z.object({
       plugin: z.nullable(name),
@@ -741,6 +743,8 @@ export async function writeManifest(
     throw refuse(
       `a video of YouTube is written https://www.youtube.com/watch?v= and its eleven signs, and ${oddly} isn’t`,
     );
+  const support = manifest.links.support ?? [];
+  if (new Set(support).size < support.length) throw refuse('it names a page for support twice');
   const examples = examplesOf(manifest);
   if (examples.length > MAX_EXAMPLES) throw refuse(`it has more than ${MAX_EXAMPLES} examples`);
   const heard = new Set(examples.map(({ before }) => before));

@@ -314,6 +314,7 @@ describe('a wrong manifest is refused', () => {
   const [signed] = readyMade.signing;
   const [file] = readyMade.files;
   if (!bundle || !signed || !file) throw new Error('the example lost its parts');
+  const KOFI = 'https://ko-fi.example.org/acme';
   const video = (url = 'https://www.youtube.com/watch?v=aaaaaaaaaaa') => ({
     ...{ url, title: 'A snare, tightened', by: 'Example Audio', language: null },
   });
@@ -355,6 +356,16 @@ describe('a wrong manifest is refused', () => {
       'a video in another writing',
       { ...ONE, links: { ...ONE.links, videos: [video('https://youtu.be/aaaaaaaaaaa')] } },
       'eleven signs',
+    ],
+    [
+      'a page for support twice',
+      { ...ONE, links: { ...ONE.links, support: [KOFI, KOFI] } },
+      'support twice',
+    ],
+    [
+      'a page for support that is no page',
+      { ...ONE, links: { ...ONE.links, support: ['mailto:acme@example.org'] } },
+      'https address',
     ],
     [
       'a file at an address Klang doesn’t know',

@@ -30,6 +30,18 @@
     "left": []
   },
   {
+    "file": "support.klang-package",
+    "says": "Where its maker asks to be supported",
+    "digest": "1a13e451a085294da353471042b408d42074a4332499e6f608e7202c861b6f8d",
+    "left": []
+  },
+  {
+    "file": "support-later.klang-package",
+    "says": "More of them than a writer of today names",
+    "digest": "4f6746e3358f7a302b724dabecb0daf3e04a6f767582aa67d8bfe088f735b704",
+    "left": []
+  },
+  {
     "file": "carried.klang-package",
     "says": "A ready-made file carried inside, with a permission",
     "digest": "b8690687a946269f6653a912da82b22de1fb06aaea9190b34d7e55dd1ea6ef3c",

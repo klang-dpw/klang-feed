@@ -207,6 +207,16 @@
             ],
             "additionalProperties": false
           }
+        },
+        "support": {
+          "minItems": 0,
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^https:\\/\\/(?=[A-Za-z0-9.-]{1,253}(?:[/?#]|$))(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:[/?#][\\x21-\\x3b\\x3d\\x3f-\\x5b\\x5d-\\x7e]*)?$"
+          }
         }
       },
       "required": [

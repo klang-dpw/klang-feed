@@ -67,6 +67,13 @@ good('ready-made.klang-package', "A ready-made way at its maker's address", pack
   );
 }
 {
+  const m = describing();
+  m.links.support = ['https://ko-fi.example.org/acme', 'https://acme.example.com/support'];
+  good('support.klang-package', 'Where its maker asks to be supported', pack(m));
+  m.links.support = [1, 2, 3, 4, 5].map((n) => `https://acme.example.com/${n}`);
+  good('support-later.klang-package', 'More of them than a writer of today names', pack(m));
+}
+{
   const m = installing(
     readyMade({
       files: [{ ...readyMade().files[0], url: null }],
