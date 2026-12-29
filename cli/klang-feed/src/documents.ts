@@ -177,6 +177,10 @@ export const hosted = z.strictObject({
 });
 export type Hosted = z.infer<typeof hosted>;
 
+/** The name of a file in `page/`, page.json among them: a path is judged by it before anybody reads the file. */
+export const PAGE_FILE =
+  '[a-z0-9][a-z0-9-]{0,63}\\.(?:webp|flac|wav|mid|json|xml|nam|(?:au|vst3|clap)\\.state)';
+
 /**
  * `page/page.json` of a plugin: what its page says, shows and plays, which people and agents write. A package's page is made
  * of it (page.ts), so that it can be made again, changed and made better, whatever release it is of.

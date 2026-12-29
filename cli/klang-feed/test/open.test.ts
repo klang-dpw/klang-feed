@@ -42,6 +42,35 @@ describe('a feed that others send packages to', () => {
     assert.match(await wrongIn(studio), /phrase\.mid holds more than its name says/);
   });
 
+  test('what a sound opens is named beside it, holds what it says, and nobody’s folders', async () => {
+    using studio = await opened();
+    const { folder } = studio;
+    const id = 'acme/gate';
+    await beginPage(folder, id);
+    const put = (name: string, holds: string | Uint8Array) =>
+      writeFileSync(join(folder.pageOf(id), name), holds);
+    const play = { notes: 'phrase.mid', credit: 'Nobody (CC0)' };
+    const sound = {
+      ...{ title: 'A phrase', listen: 'One note', play, settings: 'A curve that was drawn' },
+      ...{ state: 'drawn.vst3.state', files: ['kit.json', 'map.xml'] },
+    };
+    put('page.json', JSON.stringify({ ...(await folder.source(id)), sounds: [sound] }));
+    put('phrase.mid', writeMidi(scoreOf('bpm 93.33\nbeats 4\n0 A3 1 127\n')));
+    put('drawn.vst3.state', new Uint8Array([0, 1, 2]));
+    put('kit.json', '{}');
+    put('map.xml', '<map/>');
+    assert.strictEqual(await wrongIn(studio), '');
+    put('drawn.vst3.state', 'in /Users/somebody/Music');
+    put('kit.json', 'no JSON');
+    put('map.xml', new Uint8Array([0xff, 0xfe, 0]));
+    put('amp.nam', '{}');
+    const wrong = await wrongIn(studio);
+    assert.match(wrong, /drawn\.vst3\.state names a folder in somebody’s home/);
+    assert.match(wrong, /kit\.json holds more than its name says/);
+    assert.match(wrong, /map\.xml holds more than its name says/);
+    assert.match(wrong, /amp\.nam isn’t in its page\.json/);
+  });
+
   test('is right as the tool leaves it, and its pages follow each revision', async () => {
     using studio = await opened();
     const { folder } = studio;
@@ -186,6 +215,18 @@ describe('a feed that others send packages to', () => {
       );
       rmSync(path);
     }
+    // A page's source: its words, its pictures and notes, and what a sound of it opens.
+    const page = at(studio, 'publishers/acme/gate/page');
+    mkdirSync(page);
+    for (const name of ['drawn.vst3.state', 'kit.json', 'amp.nam', 'map.xml', 'tune.mid'])
+      put(join(page, name));
+    assert.strictEqual(await wrongIn(studio), '');
+    for (const name of ['drawn.state', 'drawn.aax.state', 'run.sh']) {
+      put(join(page, name));
+      assert.match(await wrongIn(studio), /page\/\S+ is no part of a package/);
+      rmSync(join(page, name));
+    }
+    rmSync(page, { recursive: true });
     writeFileSync(at(studio, 'publishers/.DS_Store'), 'x');
     assert.strictEqual(await wrongIn(studio), '');
     const git = (...args: string[]) =>

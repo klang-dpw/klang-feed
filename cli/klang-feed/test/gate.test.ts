@@ -11,7 +11,7 @@ import type { Account, Publisher } from '../src/documents.ts';
 import { gate } from '../src/gate.ts';
 import { make } from '../src/made.ts';
 import { writePages } from '../src/open.ts';
-import { spelledTwice } from '../src/proposal.ts';
+import { isPart, spelledTwice } from '../src/proposal.ts';
 import { howMuch } from '../src/review.ts';
 import { nextRoot } from '../src/roots.ts';
 import { commentOf, cut, passes, type Verdict, verdict } from '../src/verdict.ts';
@@ -161,6 +161,14 @@ test('what decides about a proposal is the feed’s, and never the proposal’s'
     assert.match(found.stops.join('\n'), says);
     assert.strictEqual(found.needs, 'owner');
   }
+});
+
+test('what a sound of a page opens is part of its package', () => {
+  const lies = (name: string) => isPart(`publishers/acme/gate/page/${name}`);
+  for (const name of ['page.json', 'a.webp', 'drawn.vst3.state', 'amp.nam', 'kit.json', 'map.xml'])
+    assert.ok(lies(name), name);
+  for (const name of ['drawn.state', 'run.sh', 'sub/kit.json', 'kit.json.sh'])
+    assert.ok(!lies(name), name);
 });
 
 test('nothing gets in that is no part of a package, and nothing out that was approved', async () => {

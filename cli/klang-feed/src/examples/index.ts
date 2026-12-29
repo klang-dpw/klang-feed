@@ -37,6 +37,7 @@ import {
   type Sound,
   takeSound,
 } from './sound.ts';
+import { namesAHome } from './state.ts';
 
 /** How loud every example is, in LUFS, so that one page is as loud as the next; and the highest a sample may be, in dB. */
 const LOUDNESS = -18;
@@ -88,8 +89,7 @@ export async function materialOf(
           format: saved.split('.').at(-2)?.toUpperCase() as PackageBundle['format'],
         }
       : null;
-    // Many plugins save where their folders are, which has somebody's name in it: a feed is for everybody.
-    if (state && /\/Users\/|\/\0U\0s\0e\0r\0s\0/.test(Buffer.from(state.bytes).toString('latin1')))
+    if (state && namesAHome(state.bytes))
       throw new Wrong(`${saved} names a folder in somebody’s home: take it out`);
     if (named.length && !state) throw new Wrong('its “files” are for a “state” that names them');
     const files = await Promise.all(

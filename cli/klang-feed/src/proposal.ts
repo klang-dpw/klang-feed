@@ -2,13 +2,13 @@
  * What a proposal touches, and whether whoever sends it may: judged by the paths alone, against the feed as it is without
  * it. What is in the files is asked elsewhere (gate.ts).
  */
-import type { Account, Publisher } from './documents.ts';
+import { type Account, PAGE_FILE, type Publisher } from './documents.ts';
 import type { Change } from './git.ts';
 
 const NAME = '[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?';
 /** Every file there may be of a package; beside its revisions its page, and what that is made of. */
 const OF_PACKAGE = new RegExp(
-  `^publishers/(${NAME})/(${NAME})/(?:README\\.md|page/(?:page\\.json|[a-z0-9][a-z0-9-]*\\.(?:webp|flac|wav|mid))|([1-9]\\d{0,9})/(?:manifest\\.json|hosted\\.json|examples\\.json|media/[A-Za-z0-9][\\w-]*\\.(?:webp|flac|mid)))$`,
+  `^publishers/(${NAME})/(${NAME})/(?:README\\.md|page/${PAGE_FILE}|([1-9]\\d{0,9})/(?:manifest\\.json|hosted\\.json|examples\\.json|media/[A-Za-z0-9][\\w-]*\\.(?:webp|flac|mid)))$`,
 );
 const OF_PUBLISHER = new RegExp(`^publishers/(${NAME})/publisher\\.json$`);
 const SIGNED = /^feed\/(?:root|approvals)\//;

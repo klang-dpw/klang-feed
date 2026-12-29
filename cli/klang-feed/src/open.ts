@@ -14,8 +14,9 @@ import {
   picturesOf,
   webpParts,
 } from '@klang-feed/package';
-import type { Publisher } from './documents.ts';
+import { PAGE_FILE, type Publisher } from './documents.ts';
 import { readMidi, writeMidi } from './examples/midi.ts';
+import { isOnlyText, namesAHome } from './examples/state.ts';
 import { digestOf, type FeedFolder, place, type Revision, Wrong, written } from './folder.ts';
 import { gitIn } from './git.ts';
 import { digestsOf, type Made, make } from './made.ts';
@@ -171,8 +172,8 @@ function wrongNames(
   }
   return wrong;
 }
-/** What a page may be made of, beside its page.json. */
-const SOURCE = /^[a-z0-9][a-z0-9-]{0,63}\.(?:webp|flac|wav|mid)$/;
+/** What a page may be made of: its page.json, and what lies beside it. */
+const SOURCE = new RegExp(`^${PAGE_FILE}$`);
 /** A list that somebody else than the tool wrote in. That it lags behind the packages is no proposal's doing. */
 async function wrongInList(folder: FeedFolder): Promise<string[]> {
   const [list, { list: made }] = [await folder.text(LIST), await folder.settings()];
@@ -202,6 +203,12 @@ function isOnlyNotes(bytes: Uint8Array): boolean {
     throw error;
   }
 }
+function isWhatItSays(name: string, bytes: Uint8Array): boolean {
+  if (name.endsWith('.webp')) return isOnlyPicture(bytes);
+  if (name.endsWith('.mid')) return isOnlyNotes(bytes);
+  if (name.endsWith('.flac')) return isOnlySound(bytes.subarray(0, FLAC_HEAD));
+  return !/\.(?:json|xml|nam)$/.test(name) || isOnlyText(name, bytes);
+}
 /** What a page is made of lies there because its page.json names it, and is what its name says. */
 async function wrongInPage(folder: FeedFolder, id: string): Promise<string[]> {
   const page = await folder.source(id);
@@ -209,18 +216,21 @@ async function wrongInPage(folder: FeedFolder, id: string): Promise<string[]> {
   const named = new Set(
     [
       ...page.pictures.map(({ file }) => file),
-      ...page.sounds.map(({ play }) => ('notes' in play ? play.notes : play.sound)),
+      ...page.sounds.flatMap(({ play, state, files }) => [
+        'notes' in play ? play.notes : play.sound,
+        state,
+        ...files,
+      ]),
     ].filter((each) => typeof each === 'string'),
   );
   return (await folder.sourceFiles(id)).flatMap(({ name, bytes }) => {
     const at = join('publishers', id, 'page', name);
     if (!named.has(name)) return [`${at} isn’t in its page.json. Take it out`];
-    const isRight = name.endsWith('.webp')
-      ? isOnlyPicture(bytes)
-      : name.endsWith('.mid')
-        ? isOnlyNotes(bytes)
-        : !name.endsWith('.flac') || isOnlySound(bytes.subarray(0, FLAC_HEAD));
-    return isRight ? [] : [`${at} holds more than its name says. Leave out what isn’t it`];
+    if (name.endsWith('.state') && namesAHome(bytes))
+      return [`${at} names a folder in somebody’s home. Take it out`];
+    return isWhatItSays(name, bytes)
+      ? []
+      : [`${at} holds more than its name says. Leave out what isn’t it`];
   });
 }
 async function wrongWith(folder: FeedFolder, made: Made, who: Publisher | null): Promise<string[]> {
@@ -345,7 +355,7 @@ async function lyingIn(folder: FeedFolder) {
       );
       const revisions = all.filter(isRevision);
       if (all.length > revisions.length)
-        await walk(`${at}/page`, (file) => file === 'page.json' || SOURCE.test(file), null);
+        await walk(`${at}/page`, (file) => SOURCE.test(file), null);
       if (!revisions.length) wrong.push(`${at} holds no package. Delete it`);
       for (const revision of revisions) {
         const its = (file: string) =>
