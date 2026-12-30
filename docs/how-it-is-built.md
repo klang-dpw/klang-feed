@@ -46,6 +46,7 @@ cli/klang-feed ───┼─→ packages/verify ─→ packages/feed ─→ pa
 | `klang-feed/host` | The test host: what it is asked, and how it can fail |
 | `klang-feed/approve` | What an approval is made of, and making one again |
 | `klang-feed/validate/opened`, `/contents`, `/works` | Makers' files opened for as long as they are looked at; what is in them; whether they work, and as before |
+| `klang-feed/validators`, `/validate/formats` | The validators that makers use, run with an end to each; and what of their words is told |
 | `klang-feed/validate/macs` | What of all that Macs found still counts, and how two kinds of Mac make one report |
 | `klang-feed/words` | Cuts what others wrote to what fits |
 | `klang-feed/work` | Folders to work in, gone afterwards |
@@ -64,7 +65,7 @@ never trusted: what they give is checked by signature and digest.
   then code. A rule in the code alone is a bug.
 - **Two readers.** `conformance/readers/reference/` shares no code with `packages/`. A change to what is accepted
   changes both.
-- **Nothing downloaded is run**, but by `klang-feed new`, `newer`, `page`, `validate --try` and `gate --try`, in the test host. They say so.
+- **Nothing downloaded is run**, but by `klang-feed new`, `newer`, `page`, `validate --try` and `gate --try`, in the test host, and with `--validators` by the makers' own validators. They say so.
 - **What ran beside a stranger's code is that code's word**: it can speak against a plugin, and never for it.
 - **Fail closed.** What can't be checked is refused, and says why with one of the kinds the specification lists.
 - **The same input gives the same bytes**: packages, approvals and vectors can be made again by anyone.

@@ -9,8 +9,10 @@ import { basename, join } from 'node:path';
 import { type Architecture, componentKey, type KlangPackage } from '@klang-feed/package';
 import { architecturesOf } from '@klang-feed/verify';
 import type { After, Played, TestHost, Trial } from '../host.ts';
+import type { Validators } from '../validators.ts';
 import type { Check } from './checks.ts';
 import { onePerThing } from './contents.ts';
+import { type Bundle, formats } from './formats.ts';
 import { COMPARED, MAC } from './macs.ts';
 import { type Bringing, eachOpened } from './opened.ts';
 import type { Look } from './report.ts';
@@ -31,6 +33,8 @@ interface Trying {
   readonly host: TestHost;
   /** The kind of Mac this is. */
   readonly mac: Architecture;
+  /** The makers' own validators, which are asked of the new version alone. */
+  readonly validators?: Validators | undefined;
 }
 /** One plug-in, played as one kind of code. */
 interface Tried {
@@ -62,7 +66,7 @@ export async function works(
   now: Subject,
   /** What people have now, or had last; null: this is the first. */
   before: Subject | null,
-  { host, mac }: Trying,
+  { host, mac, validators }: Trying,
 ): Promise<Look[]> {
   const looks: Look[] = [];
   const had = new Map<string, Tried>();
@@ -89,6 +93,9 @@ export async function works(
       }
     },
     (look) => looks.push(look),
+    async (bundle) => {
+      if (validators) looks.push(...(await formats(bundle, validators, mac)));
+    },
   );
   // Two files may each have one: what is wrong with either is told.
   return onePerThing(looks);
@@ -101,6 +108,8 @@ async function tryAll(
   each: (tried: Tried) => Promise<void>,
   /** Told whether the bundle holds the plug-ins its package says, or can't be loaded at all. */
   tell: (look: Look) => void = () => {},
+  /** Given each bundle that could be loaded, once its plug-ins were played. */
+  whole: (bundle: Bundle) => Promise<void> = async () => {},
 ): Promise<void> {
   const names = namesIn(manifest);
   const kinds = new Map(manifest.contents.plugins.map(({ name, kind }) => [name, kind]));
@@ -143,6 +152,8 @@ async function tryAll(
       const played = await by.play(bundle, nativeId, left);
       await each({ ...of, bundle, played, left });
     }
+    const nativeIds = said.components.map(({ nativeId }) => nativeId);
+    await whole({ at: bundle, name, format: said.format, nativeIds });
   };
   await eachOpened(
     manifest,

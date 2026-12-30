@@ -14,6 +14,7 @@ import { type FeedFolder, place as put, type Revision, Wrong } from '../folder.t
 import type { TestHost } from '../host.ts';
 import { digestsOf, type Made, make } from '../made.ts';
 import { beforeOf } from '../offer.ts';
+import type { Validators } from '../validators.ts';
 import { leaveFolder, workFolder } from '../work.ts';
 import { CHECKS, levelOnMac } from './checks.ts';
 import { contents } from './contents.ts';
@@ -217,6 +218,8 @@ export async function validate(o: {
   readonly open?: boolean | undefined;
   /** What was opened, and nothing speaks against, is run in it too, as whoever asks (level 5). */
   readonly host?: TestHost | undefined;
+  /** The makers' own validators, asked beside it. They put Audio Units among this Mac's own for as long as they look. */
+  readonly validators?: Validators | undefined;
   /** Everything is looked at now, and nothing passes for having passed before. */
   readonly anew?: boolean;
   readonly token?: string | undefined;
@@ -309,7 +312,9 @@ export async function validate(o: {
         await run(each, 5, async () => {
           if (each.failed.has(4) || each.looks.some(isRefused))
             throw new NotNow('nothing of it was run, as its files are not what it says');
-          const looks = await works(await of(made), before && (await of(before)), { host, mac });
+          const looks = await works(await of(made), before && (await of(before)), {
+            ...{ host, mac, validators: o.validators },
+          });
           return [...looks, ...untried(made.manifest, looks)];
         });
       });
