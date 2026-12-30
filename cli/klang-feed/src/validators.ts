@@ -19,13 +19,18 @@ export type Validator = 'pluginval' | 'auval' | 'VST3 validator' | 'clap-validat
 export interface Said {
   /** It asked all it had to ask. */
   readonly whole: boolean;
-  /** What crashed, or never answered. */
+  /** What took its host down with it, doing what hosts do. */
   readonly crashes: readonly string[];
+  /** What never came to an end. */
+  readonly hangs: readonly string[];
   /** What it found wrong, in its own words. */
   readonly faults: readonly string[];
+  /** Its window wants 3D, which this Mac hasn't got: how that ended says nothing of the plug-in. */
+  readonly no3d: boolean;
 }
-export const isFine = ({ whole, crashes, faults }: Said): boolean =>
-  whole && !crashes.length && !faults.length;
+export const FINE: Said = { whole: true, crashes: [], hangs: [], faults: [], no3d: false };
+export const isFine = ({ whole, crashes, hangs, faults }: Said): boolean =>
+  whole && !crashes.length && !hangs.length && !faults.length;
 
 export interface ValidatorsAt {
   /** Where the programs lie that aren't macOS's own. */
@@ -226,13 +231,15 @@ function run(program: string, words: readonly string[], longestMs: number): Prom
 }
 
 const linesOf = (text: string) => text.split(/\r?\n/).map((line) => line.trim());
-const cut = (why: string): Said => ({ whole: false, crashes: [why], faults: [] });
+const cut = (why: string): Said => ({ ...FINE, whole: false, crashes: [why] });
+const hung = (why: string): Said => ({ ...FINE, whole: false, hangs: [why] });
 const each = (all: readonly string[]) => [...new Set(all)];
-/** What ended it before it was done; null: nothing did. */
-const cutOff = ({ signal, stopped }: Ran) => stopped ?? signal;
+/** What it is where something ended it before it was done; null: nothing did. */
+const cutOff = ({ signal, stopped }: Ran, at = ''): Said | null =>
+  stopped ? hung(`${stopped}${at}`) : signal ? cut(`${signal}${at}`) : null;
 /** One that didn't end well has something against the plug-in, also where nobody can read what. */
 const faulted = ({ code }: Ran, faults: readonly string[]): Said => ({
-  ...{ whole: true, crashes: [] },
+  ...FINE,
   faults: code === 0 ? [] : faults.length ? each(faults) : [`it ended with ${code}`],
 });
 
@@ -246,8 +253,10 @@ export function ofPluginval(ran: Ran): Said {
     .find(Boolean);
   const during = lines.findLast((line) => line.startsWith('Starting tests in: '));
   const at = during ? ` in “${testOf(during)}”` : '';
-  const ended = cutOff(ran) ?? caught?.[1] ?? caught?.[2] ?? null;
-  if (ended) return cut(`${ended}${at}`);
+  const [, crash, late] = caught ?? [];
+  const ended =
+    cutOff(ran, at) ?? (crash ? cut(`${crash}${at}`) : late ? hung(`${late}${at}`) : null);
+  if (ended) return { ...ended, no3d: NO_3D.test(ran.text) };
   let test = '';
   const faults: string[] = [];
   for (const line of lines) {
@@ -257,6 +266,8 @@ export function ofPluginval(ran: Ran): Said {
   }
   return faulted(ran, faults);
 }
+/** As the frameworks that draw with it say it. */
+const NO_3D = /(?:create|creating|make|get) (?:an? |the )?(?:OpenGL|GL) context/i;
 const testOf = (line: string) =>
   line
     .replace(/^Starting tests in: (?:pluginval \/ )?/, '')
@@ -264,15 +275,21 @@ const testOf = (line: string) =>
 
 export function ofAuval(ran: Ran): Said {
   const ended = cutOff(ran);
-  if (ended) return cut(ended);
+  if (ended) return ended;
   return faulted(
     ran,
     linesOf(ran.text).flatMap((line) => /^(?:FATAL )?ERROR: (.+)$/.exec(line)?.[1] ?? []),
   );
 }
+/** Its last test plays at every rate that anybody works at, up to 384 kHz, and then at some that nobody does. */
+const isPastRates = (text: string) =>
+  text.slice(text.lastIndexOf('[Process Format]')).includes('384000 Hz - processed successfully');
 export function ofVst3(ran: Ran): Said {
   const ended = cutOff(ran);
-  if (ended) return cut(ended);
+  if (ended)
+    return ended.crashes.length && isPastRates(ran.text)
+      ? { ...ended, crashes: [], faults: [`${ran.signal} at a sample rate that nobody works at`] }
+      : ended;
   const lines = linesOf(ran.text);
   // It counts at its end. One without that never got there, whatever number it left.
   const isWhole = lines.some((line) => /^Result: \d+ tests passed/.test(line));
@@ -284,16 +301,19 @@ export function ofVst3(ran: Ran): Said {
 }
 /** It gave up by itself: a fault of somebody's, and no crash. */
 const early = ({ code }: Ran): Said => ({
-  ...{ whole: true, crashes: [], faults: [`it ended with ${code} before it was done`] },
+  ...FINE,
+  faults: [`it ended with ${code} before it was done`],
 });
 interface ClapResult {
   readonly test: Readonly<Record<string, { readonly test?: string } | undefined>>;
   readonly status: { readonly code: string; readonly details?: string | null };
 }
+/** Tests of what no host does: settings made of random bytes, and sample rates such as 1234.57 Hz. */
+const NO_HOST = /^(?:state-invalid|process-varying-sample-rates)/;
 /** Each of its tests is a process of its own, so one that crashes takes none of the others with it. */
 export function ofClap(ran: Ran): Said {
   const ended = cutOff(ran);
-  if (ended) return cut(ended);
+  if (ended) return ended;
   const all = resultsIn(ran.out);
   if (!all) return early(ran);
   const those = (code: string) =>
@@ -304,7 +324,12 @@ export function ofClap(ran: Ran): Said {
         const why = status.details?.split('\n')[0]?.trim();
         return why ? `${name}: ${why}` : name;
       });
-  return { whole: true, crashes: those('crashed'), faults: those('failed') };
+  const crashed = those('crashed');
+  return {
+    ...FINE,
+    crashes: crashed.filter((each) => !NO_HOST.test(each)),
+    faults: [...crashed.filter((each) => NO_HOST.test(each)), ...those('failed')],
+  };
 }
 /** Its answer is the last JSON there is that has results: a plug-in may print something before it, and as it goes. */
 function resultsIn(out: string): readonly ClapResult[] | null {

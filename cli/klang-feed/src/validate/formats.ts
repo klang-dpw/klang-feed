@@ -1,11 +1,11 @@
 /**
  * Level 5 by others' measure: what the validators that plugin makers use say of one bundle, on this kind of Mac. Only what
- * one says twice is told, as chance has its part in what they ask. Two things are kept apart: that a plug-in took its host
- * down with it, which a person who makes music would lose work by, and what it does otherwise than its format has it,
- * which hosts forgive every day. What couldn't be asked is said, and takes nothing from what was found of it otherwise.
+ * one says twice is told, as chance has its part in what they ask. What a person who makes music would lose work by, a
+ * plug-in that takes its host down or puts out no numbers, is told apart from what it does otherwise than its format has
+ * it, which hosts forgive every day. What couldn't be asked is said, and holds nothing back.
  */
 import type { Architecture } from '@klang-feed/package';
-import { isFine, type Said, type Validator, type Validators } from '../validators.ts';
+import { FINE, isFine, type Said, type Validator, type Validators } from '../validators.ts';
 import type { Check } from './checks.ts';
 import { MAC } from './macs.ts';
 import type { Look } from './report.ts';
@@ -24,7 +24,9 @@ export async function formats(bundle: Bundle, by: Validators, mac: Architecture)
   /** One validator's word; or why there is none, whatever kept it from being had. */
   const ask = async (validator: Validator, look: (about: string) => Promise<Look[]>) => {
     const about = `${bundle.name}, ${validator}, ${MAC[mac]}`;
-    return look(about).catch((error: unknown) => unasked(validator, about, reason(error)));
+    return look(about).catch((error: unknown): Look[] => [
+      { check: 'works.formats', about, saw: 'nothing', found: reason(error) },
+    ]);
   };
   const pluginval = (where: string) =>
     ask('pluginval', (about) => byPluginval(about, (window) => its.pluginval(where, { window })));
@@ -41,7 +43,7 @@ export async function formats(bundle: Bundle, by: Validators, mac: Architecture)
     its.placed(at, nativeIds, async (placed) => {
       const all: Said[] = [];
       for (const id of nativeIds) all.push(await agreed(() => its.auval(id)));
-      return { looks: told(about, together(all)), more: await pluginval(placed) };
+      return { looks: told(about, together(all), 'works.auval'), more: await pluginval(placed) };
     });
   // Where it can't be placed, neither can be asked.
   let more: Look[] | null = null;
@@ -58,52 +60,56 @@ export async function formats(bundle: Bundle, by: Validators, mac: Architecture)
       ))),
   ];
 }
-const CHECKED = {
-  ...{
-    auval: ['works.crashes', 'works.formats'],
-    'VST3 validator': ['works.crashes', 'works.formats'],
-  },
-  'clap-validator': ['works.crashes', 'works.formats'],
-  pluginval: ['works.crashes', 'works.formats', 'works.window'],
-} as const satisfies Record<Validator, readonly Check[]>;
-const unasked = (validator: Validator, about: string, found: string): Look[] =>
-  CHECKED[validator].map((check) => ({ check, about, saw: 'nothing', found }));
-
+/** Broken audio, as pluginval says it: it goes through a whole mix, and through the ears of who hears it. */
+const BROKEN = /\b(?:NaNs|Infs) found/;
 /** A Mac without a screen has no 3D, and many a window ends its host where there is none: then it is asked without one too. */
 async function byPluginval(
   about: string,
   ask: (window: boolean) => Promise<Said>,
 ): Promise<Look[]> {
-  const check = 'works.window';
   const whole = await agreed(() => ask(true));
-  if (whole.whole) return [...told(about, whole), { check, about, saw: 'right' }];
-  const [why] = whole.crashes;
-  const bare = await agreed(() => ask(false));
-  // With its window it got no further, so what it was asked without one is what is known.
-  return [
-    ...told(about, bare),
-    bare.whole
-      ? {
-          ...{ check, about, saw: 'wrong' },
-          found: `with its window open: ${why}. Without one it goes on`,
-        }
-      : {
-          ...{ check, about, saw: 'nothing' },
-          found: 'it doesn’t get to its end without one either',
-        },
-  ];
+  const bare = whole.whole ? whole : await agreed(() => ask(false));
+  const broken = bare.faults.filter((each) => BROKEN.test(each));
+  const looks = told(about, { ...bare, faults: bare.faults.filter((each) => !BROKEN.test(each)) });
+  if (broken.length)
+    looks.push({ check: 'works.sounds', about, saw: 'wrong', found: some(broken) });
+  else if (bare.whole) looks.push({ check: 'works.sounds', about, saw: 'right' });
+  // Where it doesn't get to its end without its window either, that isn't why.
+  if (!bare.whole) return looks;
+  const check = 'works.window';
+  const [why] = [...whole.crashes, ...whole.hangs];
+  if (whole.whole) looks.push({ check, about, saw: 'right' });
+  else if (whole.no3d)
+    looks.push({
+      ...{ check, about, saw: 'wrong', outcome: 'notes' },
+      found: 'it is drawn with OpenGL, which this Mac hasn’t got: nobody saw it open',
+    });
+  else
+    looks.push({
+      ...{ check, about, saw: 'wrong' },
+      found: `with its window open: ${why}. Without one it goes on`,
+    });
+  return looks;
 }
 
-const told = (about: string, { whole, crashes, faults }: Said): Look[] => [
-  crashes.length
-    ? { check: 'works.crashes', about, saw: 'wrong', found: some(crashes) }
-    : { check: 'works.crashes', about, saw: 'right' },
-  faults.length
-    ? { check: 'works.formats', about, saw: 'wrong', found: some(faults) }
-    : whole
-      ? { check: 'works.formats', about, saw: 'right' }
-      : { check: 'works.formats', about, saw: 'nothing', found: 'it ended before it was done' },
-];
+function told(
+  about: string,
+  { whole, crashes, hangs, faults }: Said,
+  against: 'works.formats' | 'works.auval' = 'works.formats',
+): Look[] {
+  const one = (check: Check, wrong: readonly string[]): Look =>
+    wrong.length
+      ? { check, about, saw: 'wrong', found: some(wrong) }
+      : { check, about, saw: 'right' };
+  const cut = 'it ended before it was done';
+  return [
+    one('works.crashes', crashes),
+    one('works.answers', hangs),
+    ...(whole || faults.length
+      ? [one(against, faults)]
+      : [{ check: 'works.formats', about, saw: 'nothing', found: cut } as const]),
+  ];
+}
 const MOST = 4;
 const some = (all: readonly string[]) =>
   [...all.slice(0, MOST), ...(all.length > MOST ? [`and ${all.length - MOST} more`] : [])].join(
@@ -120,17 +126,22 @@ async function agreed(ask: () => Promise<Said>): Promise<Said> {
   return shared(first.whole === third.whole ? first : again, third);
 }
 function shared(one: Said, other: Said): Said {
-  const both = (of: 'crashes' | 'faults') =>
+  const both = (of: 'crashes' | 'hangs' | 'faults') =>
     other[of].filter((each) => one[of].some((was) => sense(was) === sense(each)));
-  const its = { whole: other.whole, crashes: both('crashes'), faults: both('faults') };
+  const its: Said = {
+    ...{ whole: other.whole, no3d: one.no3d && other.no3d },
+    ...{ crashes: both('crashes'), hangs: both('hangs'), faults: both('faults') },
+  };
   // Wrong each time, and each time in other words: it is no chance that something is.
   return isFine(its) && !isFine(one) && !isFine(other) ? other : its.whole ? its : other;
 }
 /** The same fault counts other samples, or names other values, each time. */
 const sense = (words: string) => words.replace(/[-+]?\d[\w.+-]*/g, '#');
 /** Of a bundle with several plug-ins, what is wrong with any. */
-const together = (all: readonly Said[]): Said => ({
-  whole: all.every(({ whole }) => whole),
-  crashes: [...new Set(all.flatMap(({ crashes }) => crashes))],
-  faults: [...new Set(all.flatMap(({ faults }) => faults))],
-});
+function together(all: readonly Said[]): Said {
+  const every = (of: 'crashes' | 'hangs' | 'faults') => [...new Set(all.flatMap((one) => one[of]))];
+  return {
+    ...{ ...FINE, whole: all.every(({ whole }) => whole) },
+    ...{ crashes: every('crashes'), hangs: every('hangs'), faults: every('faults') },
+  };
+}

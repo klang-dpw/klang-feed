@@ -19,6 +19,7 @@ import type { Bundle } from '../src/validate/formats.ts';
 import { formats } from '../src/validate/formats.ts';
 import type { Look } from '../src/validate/report.ts';
 import {
+  FINE,
   ofAuval,
   ofClap,
   ofPluginval,
@@ -36,8 +37,8 @@ const mac = process.arch === 'arm64' ? 'arm64' : 'x86_64';
 const ran = (text: string, code: number | null, signal: string | null = null): Ran => ({
   ...{ code, signal, stopped: null, text, out: text },
 });
-const FINE = { whole: true, crashes: [], faults: [] };
-const cut = (why: string) => ({ whole: false, crashes: [why], faults: [] });
+const cut = (why: string) => ({ ...FINE, whole: false, crashes: [why] });
+const hung = (why: string) => ({ ...FINE, whole: false, hangs: [why] });
 const faults = (...all: string[]) => ({ ...FINE, faults: all });
 
 describe('what each of them says', () => {
@@ -61,8 +62,13 @@ describe('what each of them says', () => {
     );
     assert.deepStrictEqual(
       ofPluginval(ran(said('*** FAILED: Timeout after 1 min'), 0)),
-      cut('Timeout after 1 min in “Plugin state”'),
+      hung('Timeout after 1 min in “Plugin state”'),
     );
+    const no3d = "panicked at 'Could not create OpenGL context: CreationFailed(())'";
+    assert.deepStrictEqual(ofPluginval(ran(said(no3d, crashed), 9)), {
+      ...cut('Segmentation fault: 11 in “Plugin state”'),
+      no3d: true,
+    });
   });
   test('auval: its errors, whichever way it writes them', () => {
     assert.deepStrictEqual(ofAuval(ran('* * PASS\nAU VALIDATION SUCCEEDED.', 0)), FINE);
@@ -81,6 +87,21 @@ describe('what each of them says', () => {
     const early = faults('it ended with 1 before it was done');
     assert.deepStrictEqual(ofVst3(ran('* Loading module...', 1)), early);
   });
+  test('Steinberg’s: a crash at a rate that nobody works at is no crash that anybody meets', () => {
+    const played = (...rates: number[]) =>
+      [
+        '[Process Format]',
+        ...rates.map((rate) => `Info: ${rate} Hz - processed successfully!`),
+      ].join('\n');
+    assert.deepStrictEqual(ofVst3(ran(played(44100, 192000, 384000), null, 'SIGABRT')), {
+      ...FINE,
+      ...{ whole: false, faults: ['SIGABRT at a sample rate that nobody works at'] },
+    });
+    assert.deepStrictEqual(ofVst3(ran(played(44100), null, 'SIGABRT')), cut('SIGABRT'));
+    // Another plug-in of the bundle got that far, and this one didn't.
+    const second = `${played(44100, 384000)}\n${played(44100)}`;
+    assert.deepStrictEqual(ofVst3(ran(second, null, 'SIGABRT')), cut('SIGABRT'));
+  });
   test('clap-validator: what failed and what crashed, whatever is printed around it', () => {
     const one = (test: string, code: string, details: string | null = null) => ({
       ...{ test: { 'plugin-instance': { test, path: '/x', 'plugin-id': 'a' } } },
@@ -91,7 +112,12 @@ describe('what each of them says', () => {
     assert.deepStrictEqual(ofClap(ran(say(one('a', 'success'), one('b', 'warning')), 0)), FINE);
     assert.deepStrictEqual(
       ofClap(ran(say(one('a', 'failed', 'Wrong by 1\nmore'), one('b', 'crashed', 'signal 6')), 1)),
-      { whole: true, crashes: ['b: signal 6'], faults: ['a: Wrong by 1'] },
+      { ...FINE, crashes: ['b: signal 6'], faults: ['a: Wrong by 1'] },
+    );
+    // Settings made of random bytes come from no host.
+    assert.deepStrictEqual(
+      ofClap(ran(say(one('state-invalid-random', 'crashed', 'signal 6')), 1)),
+      faults('state-invalid-random: signal 6'),
     );
     const early = faults('it ended with 1 before it was done');
     for (const nothing of ['no such file', '{ hello', '\n{ hello', ''])
@@ -121,6 +147,8 @@ ${body}
     `echo 'Starting tests in: pluginval / Editor...'
 case "$of" in
 Window.*) [[ "$*" = *--skip-gui-tests* ]] || kill -ABRT $$ ;;
+Flat.*) [[ "$*" = *--skip-gui-tests* ]] || { echo 'Could not create OpenGL context'; kill -ABRT $$; } ;;
+Loud.*) failed "NaNs found in buffer -- $times" ;;
 Never.*) kill -ABRT $$ ;;
 Hangs.*) sleep 60 & wait ;;
 Once.*) [ "$times" = 1 ] && failed chance ;;
@@ -193,16 +221,28 @@ describe('one bundle', { concurrency: true }, () => {
       'works.window pluginval wrong: with its window open: SIGABRT in “Editor”. Without one it goes on',
     ]);
   });
+  test('a window that wants 3D, on a Mac without, is only said not to have been seen', async () => {
+    const { looks } = await ask(bundle('Flat.vst3', 'VST3'));
+    const [window, ...more] = looks.filter(({ saw }) => saw !== 'right');
+    assert.deepStrictEqual(
+      [window?.check, window?.outcome, more.length],
+      ['works.window', 'notes', 0],
+    );
+  });
+  test('broken audio is told as what it is, and not as a fault of its format', async () => {
+    assert.deepStrictEqual(await ofOne('Loud'), [
+      'works.sounds pluginval wrong: Editor: NaNs found in buffer -- 2',
+    ]);
+  });
   test('of one that crashes either way nobody knows whether its window does', async () => {
     assert.deepStrictEqual(await ofOne('Never'), [
       'works.crashes pluginval wrong: SIGABRT in “Editor”',
       'works.formats pluginval nothing: it ended before it was done',
-      'works.window pluginval nothing: it doesn’t get to its end without one either',
     ]);
   });
   test('one that never answers is stopped, with all it began', async () => {
     const [first] = await ofOne('Hangs', { longestMs: 1000 });
-    assert.strictEqual(first, 'works.crashes pluginval wrong: no answer in 1 s in “Editor”');
+    assert.strictEqual(first, 'works.answers pluginval wrong: no answer in 1 s in “Editor”');
   });
   test('what it leaves running apart from itself holds nobody up, and is nothing against it', async () => {
     const began = performance.now();
@@ -210,16 +250,14 @@ describe('one bundle', { concurrency: true }, () => {
     assert.ok(performance.now() - began < 10_000);
   });
   test('where the time for all is up, the rest is said not to be asked', async () => {
-    const why = 'nothing: there was no time left for it';
+    // As a note alone, so that it keeps nothing back.
     assert.deepStrictEqual(await ofOne('Hangs', { time: { leftMs: 2500 } }), [
-      `works.crashes pluginval ${why}`,
-      `works.formats pluginval ${why}`,
-      `works.window pluginval ${why}`,
+      'works.formats pluginval nothing: there was no time left for it',
     ]);
   });
   test('an Audio Unit lies among this Mac’s own for as long as it is asked, and no longer', async () => {
     const { looks, asked, components } = await ask(bundle('Named.component', 'AU'));
-    assert.deepStrictEqual(wrong(looks), ['works.formats auval wrong: Bad Max Frames']);
+    assert.deepStrictEqual(wrong(looks), ['works.auval auval wrong: Bad Max Frames']);
     assert.ok(asked.includes('auval -strict -qp -v 61756678 67617465 61636d65'));
     assert.ok(asked.some((line) => line.includes(join(components, 'Named.component'))));
     assert.strictEqual(existsSync(join(components, 'Named.component')), false);
@@ -231,7 +269,7 @@ describe('one bundle', { concurrency: true }, () => {
       const looks = await formats(bundle('Named.component', 'AU'), by, mac);
       return [looks.length, ...new Set(looks.map(({ saw, found }) => `${saw}: ${found}`))];
     };
-    const why = [5, 'nothing: this Mac has an Audio Unit of that name already'];
+    const why = [2, 'nothing: this Mac has an Audio Unit of that name already'];
     writeFileSync(at, 'mine');
     assert.deepStrictEqual(await said(), why);
     assert.strictEqual(readFileSync(at, 'utf8'), 'mine');
@@ -244,7 +282,7 @@ describe('one bundle', { concurrency: true }, () => {
   test('one that can’t be copied is said not to be asked, and costs nothing else', async () => {
     const at = join(top, 'nowhere', 'Named.component');
     const { looks, components } = await ask({ ...bundle('Named.component', 'AU'), at });
-    assert.deepStrictEqual([looks.length, wrong(looks).length], [5, 5]);
+    assert.deepStrictEqual([looks.length, wrong(looks).length], [2, 2]);
     assert.deepStrictEqual(readdirSync(components), []);
   });
   test('a folder with one that can’t be run is refused: it would read as the plug-in’s fault', async () => {
