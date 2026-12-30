@@ -310,6 +310,8 @@ interface ClapResult {
 }
 /** Tests of what no host does: settings made of random bytes, and sample rates such as 1234.57 Hz. */
 const NO_HOST = /^(?:state-invalid|process-varying-sample-rates)/;
+/** Two of its tests write to the same file at the same time, and the later one ends over it. */
+const ITS_OWN = /\bbug in the validator\b/;
 /** Each of its tests is a process of its own, so one that crashes takes none of the others with it. */
 export function ofClap(ran: Ran): Said {
   const ended = cutOff(ran);
@@ -318,7 +320,7 @@ export function ofClap(ran: Ran): Said {
   if (!all) return early(ran);
   const those = (code: string) =>
     all
-      .filter(({ status }) => status.code === code)
+      .filter(({ status }) => status.code === code && !ITS_OWN.test(status.details ?? ''))
       .map(({ test, status }) => {
         const name = Object.values(test)[0]?.test ?? 'a test';
         const why = status.details?.split('\n')[0]?.trim();

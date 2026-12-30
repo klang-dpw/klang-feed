@@ -114,6 +114,9 @@ describe('what each of them says', () => {
       ofClap(ran(say(one('a', 'failed', 'Wrong by 1\nmore'), one('b', 'crashed', 'signal 6')), 1)),
       { ...FINE, crashes: ['b: signal 6'], faults: ['a: Wrong by 1'] },
     );
+    // What it says is its own fault is nobody else's.
+    const own = one('b', 'crashed', 'This file already exists. This is a bug in the validator');
+    assert.deepStrictEqual(ofClap(ran(say(own), 1)), FINE);
     // Settings made of random bytes come from no host.
     assert.deepStrictEqual(
       ofClap(ran(say(one('state-invalid-random', 'crashed', 'signal 6')), 1)),
