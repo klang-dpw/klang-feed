@@ -276,7 +276,8 @@ trust, and never on the Mac with your keys. It finds accidents, and nobody who m
 asks at its strictness 5, at several sample rates and block sizes, and opens the window. What one of them says twice is in
 the report: `works.crashes` where it took its host down or never answered, `works.window` where only its window did, as on a
 Mac without 3D, and `works.formats` for the rest. All three are notes, and keep nothing back: every one of these finds
-something in plug-ins that people work with every day. For macOS to know an Audio Unit it is put into
+something in plug-ins that people work with every day. A package has twelve minutes for
+all of it; what there was no time for is said not to be known. For macOS to know an Audio Unit it is put into
 `~/Library/Audio/Plug-Ins/Components` while it is asked, never over one of yours, so **this is only for a Mac you can throw away**.
 
 What a Mac found stands in its report for as long as the package is the same, and what was held against the version before for
