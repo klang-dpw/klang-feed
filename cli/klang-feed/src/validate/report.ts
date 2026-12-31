@@ -21,8 +21,8 @@ export interface Look {
   readonly found?: string | undefined;
   /** It may be the weather: only the third try, over most of a day, makes it news. */
   readonly mayPass?: boolean;
-  /** A person has to look, where the check itself can't tell. */
-  readonly outcome?: 'warns';
+  /** Less than the check would make of it: a person has to look, or it is only worth knowing. */
+  readonly outcome?: 'warns' | 'notes';
   /** What to hold the next look against. */
   readonly mark?: string | undefined;
   /** When the thing itself was last compared whole. */

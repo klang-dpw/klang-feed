@@ -9,8 +9,10 @@ import { basename, join } from 'node:path';
 import { type Architecture, componentKey, type KlangPackage } from '@klang-feed/package';
 import { architecturesOf } from '@klang-feed/verify';
 import type { After, Played, TestHost, Trial } from '../host.ts';
+import type { Validators } from '../validators.ts';
 import type { Check } from './checks.ts';
 import { onePerThing } from './contents.ts';
+import { type Bundle, formats } from './formats.ts';
 import { COMPARED, MAC } from './macs.ts';
 import { type Bringing, eachOpened } from './opened.ts';
 import type { Look } from './report.ts';
@@ -22,6 +24,8 @@ const LOUDEST = 40;
 const SILENCE = -200;
 /** Of a sound below this nothing could be told: a difference in it is too small to count. */
 const HEARD = -60;
+/** For the makers' validators, of all a package has: a job on a Mac has its own end, and a report is written before that or never. */
+const LONGEST_BY_OTHERS = 12 * 60_000;
 
 /** A package, and the way to its files. */
 interface Subject extends Bringing {
@@ -31,6 +35,8 @@ interface Trying {
   readonly host: TestHost;
   /** The kind of Mac this is. */
   readonly mac: Architecture;
+  /** The makers' own validators, which are asked of the new version alone. */
+  readonly validators?: Validators | undefined;
 }
 /** One plug-in, played as one kind of code. */
 interface Tried {
@@ -62,9 +68,10 @@ export async function works(
   now: Subject,
   /** What people have now, or had last; null: this is the first. */
   before: Subject | null,
-  { host, mac }: Trying,
+  { host, mac, validators }: Trying,
 ): Promise<Look[]> {
   const looks: Look[] = [];
+  const its = validators?.within(LONGEST_BY_OTHERS);
   const had = new Map<string, Tried>();
   // Its files may be gone from their address since: then nothing is said of what changed.
   const gone =
@@ -89,6 +96,9 @@ export async function works(
       }
     },
     (look) => looks.push(look),
+    async (bundle) => {
+      if (its) looks.push(...(await formats(bundle, its, mac)));
+    },
   );
   // Two files may each have one: what is wrong with either is told.
   return onePerThing(looks);
@@ -101,6 +111,8 @@ async function tryAll(
   each: (tried: Tried) => Promise<void>,
   /** Told whether the bundle holds the plug-ins its package says, or can't be loaded at all. */
   tell: (look: Look) => void = () => {},
+  /** Given each bundle that could be loaded, once its plug-ins were played. */
+  whole: (bundle: Bundle) => Promise<void> = async () => {},
 ): Promise<void> {
   const names = namesIn(manifest);
   const kinds = new Map(manifest.contents.plugins.map(({ name, kind }) => [name, kind]));
@@ -143,6 +155,8 @@ async function tryAll(
       const played = await by.play(bundle, nativeId, left);
       await each({ ...of, bundle, played, left });
     }
+    const nativeIds = said.components.map(({ nativeId }) => nativeId);
+    await whole({ at: bundle, name, format: said.format, nativeIds });
   };
   await eachOpened(
     manifest,

@@ -26,6 +26,7 @@ import { validate } from './validate/index.ts';
 import { runsOn, triedOn } from './validate/macs.ts';
 import { isWrong, type Report, TOOL, timeOf, toldOf } from './validate/report.ts';
 import { reason, type Web } from './validate/web.ts';
+import type { Validators } from './validators.ts';
 import type { Verdict } from './verdict.ts';
 
 /** More files than a plugin and its publisher have, or a bigger one, is no proposal of one. */
@@ -47,6 +48,8 @@ interface Options {
   readonly open?: boolean | undefined;
   /** And run (level 5). */
   readonly host?: TestHost | undefined;
+  /** The makers' own validators, asked beside it. They put Audio Units among this Mac's own for as long as they look. */
+  readonly validators?: Validators | undefined;
   /** Given the whole report of what it proposes, where it could be looked at. */
   readonly keep?: ((report: Report) => void) | undefined;
 }
@@ -216,7 +219,7 @@ async function judged(
     const was = had && (await make(feed, had).catch(() => null));
     const { reports, failed } = await validate({
       ...{ folder: feed, offered, reports: null, web: o.web, now: o.now, token: o.token },
-      ...{ open: o.open, host: o.host, only: [made] },
+      ...{ open: o.open, host: o.host, validators: o.validators, only: [made] },
     });
     const [report] = reports;
     if (report) o.keep?.(report);

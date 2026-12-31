@@ -269,6 +269,20 @@ it, moves its controls and saves its settings, and holds it against the version 
 controls moved, a control or an ID that is gone, settings that open otherwise. **That runs their code as you**: on a Mac you can throw away, or for makers you
 trust, and never on the Mac with your keys. It finds accidents, and nobody who means harm.
 
+**What makers check their own plug-ins with** can be asked beside it: `validate --try --validators <folder>`, with
+[`pluginval`](https://github.com/Tracktion/pluginval), Steinberg's `validator` from its
+[VST3 SDK](https://github.com/steinbergmedia/vst3sdk) as `vst3-validator`, and
+[`clap-validator`](https://github.com/free-audio/clap-validator) in that folder; Apple's `auval` is on every Mac. pluginval
+asks at its strictness 5, at several sample rates and block sizes, and opens the window. What one of them says twice is in
+the report. What people would lose work by **stops** a package: `works.crashes`, where it took its host down doing what hosts
+do, and `works.sounds`, where it put out no numbers. What takes a person to judge **warns**: `works.answers`, where it never came to
+an end, `works.window`, where it did so only with its window open, and `works.auval`, as Logic turns away what Apple's own check does. The rest
+are notes, `works.formats`, and keep nothing back: every one of these finds something in plug-ins that people work with every day.
+So is what no host does: settings made of random bytes, a sample rate such as 1234.57 Hz. A window that is drawn with OpenGL can't be
+seen on a Mac without a screen, and that is said. A package has twelve minutes for
+all of it; what there was no time for is said not to be known. For macOS to know an Audio Unit it is put into
+`~/Library/Audio/Plug-Ins/Components` while it is asked, never over one of yours, so **this is only for a Mac you can throw away**.
+
 What a Mac found stands in its report for as long as the package is the same, and what was held against the version before for
 as long as people have that one. A Mac of the other kind, given the same `--reports` folder, adds what it finds. From one
 that shares no folder with you, `klang-feed tried <report>…` takes over what was tried there.

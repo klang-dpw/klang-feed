@@ -55,6 +55,7 @@ import { firstRoot, newKey, nextRoot, type Signing, signRoot } from './roots.ts'
 import { brake, Reports, validate } from './validate/index.ts';
 import { isWrong, type Report, TOOL, told, toldOf } from './validate/report.ts';
 import { createWeb } from './validate/web.ts';
+import { validatorsIn } from './validators.ts';
 import { commentOf, cut, passes, verdict } from './verdict.ts';
 import {
   acceptedLines,
@@ -91,6 +92,8 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
   klang-feed validate [<id>…]             asks the web too: links, files, newer releases, licences
              [--open]                     opens the plugins' files too, and compares what is in them. Runs nothing of them
              [--try]                      runs them besides, as you: only on a Mac you can throw away, or of makers you trust
+             [--validators <folder>]      and asks pluginval, vst3-validator and clap-validator in it, and Apple's auval: only on
+                                          a Mac you can throw away, as it puts Audio Units among that Mac's own
              [--news]                     says only what is new since the last time
              GITHUB_TOKEN=…               asks GitHub as you, which answers many more questions an hour
   klang-feed pause <id> <revision> --why <reason> [--from <maker|feed|package|source>]
@@ -122,7 +125,7 @@ const HELP = `klang-feed ${TOOL.version}: makes, checks, approves and publishes 
   klang-feed recover --from <folder or https address>     an old copy of this folder, up to what is published
              [--files <owner/name@tag, folder or https address>]   where its large files lie, if not there
   klang-feed gate --base <commit> --head <commit> --author <name> --author-id <number>   whether a proposal to an open feed may be merged
-             [--open] [--try]             with its files opened, and run, as “validate” does
+             [--open] [--try [--validators <folder>]]   with its files opened, and run, as “validate” does
              [--to <file>]                what was found, for “klang-feed comment”
              [--report <file>]            the whole report, for “klang-feed tried”
   klang-feed comment <file>…              what one or more of those say, in one comment. Ends with 1 where it may not
@@ -177,6 +180,7 @@ const parse = () =>
         report: { type: 'string' },
         record: { type: 'string' },
         try: { type: 'boolean' },
+        validators: { type: 'string' },
         repair: { type: 'boolean' },
         history: { type: 'boolean' },
         files: { type: 'string' },
@@ -237,6 +241,12 @@ const reports = new Reports(resolve(values.reports ?? join(folder.path, 'reports
 const needs = (value: string | undefined, what: string): string => {
   if (value === undefined) throw new Wrong(`Say ${what}. “klang-feed --help” has every command.`);
   return value;
+};
+/** The makers' own validators, where somebody says where they are. */
+const asked = async () => {
+  if (values.validators === undefined) return undefined;
+  if (!values.try) throw new Wrong('--validators runs plug-ins, as --try does: say both.');
+  return validatorsIn(resolve(values.validators));
 };
 const offered = async () => {
   const last = (await folder.approvals()).at(-1);
@@ -706,6 +716,7 @@ async function run(): Promise<number> {
             ...{ web: values.unchecked ? null : createWeb(), now: new Date() },
             ...{ token: process.env.GITHUB_TOKEN, open: values.open },
             host: values.try ? await testHost() : undefined,
+            validators: await asked(),
             keep: (report) => void kept.push(report),
           },
         ),
@@ -739,6 +750,7 @@ async function run(): Promise<number> {
         ...{ ids: rest.length ? rest : undefined, token: process.env.GITHUB_TOKEN },
         open: values.open,
         host: values.try ? await testHost() : undefined,
+        validators: await asked(),
         ...(values.news ? { tell: (lines) => lines.forEach(say) } : {}),
       });
       const [wrong, unsure] = [new Set<string>(), new Set<string>()];
