@@ -1,5 +1,6 @@
 /** What is published, read as a Mac that never saw it reads it, and what waits in the folder. */
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   FeedProblem,
   type FeedSource,
@@ -66,7 +67,10 @@ export async function look(o: {
    * every hour, so of a file that lies apart only its end is asked for: publishing knows its digest.
    */
   readonly within?: number | undefined;
+  /** How long to wait before a file is asked for again, each time, where its address was only busy. */
+  readonly waitsMs?: readonly number[];
 }): Promise<Look> {
+  const patient = patience(o.waitsMs ?? [1_000, 5_000, 20_000]);
   const source = o.apart ? filesApart(o.source, o.apart) : o.source;
   const trust = memoryTrust();
   const feed = openFeed({
@@ -98,6 +102,7 @@ export async function look(o: {
             into: join(work, 'got'),
             whole: o.whole,
             ends: o.within !== undefined && o.apart ? source : null,
+            patient,
           });
           const why = status?.withdrawn.find(({ sha256 }) => digests.includes(sha256))?.reason;
           if (why !== undefined) {
@@ -176,6 +181,25 @@ async function behind(
     ...(last > view.approval.version ? [`Approval ${last} isn’t published.`] : []),
   ];
 }
+/**
+ * Asks again where the way to a file failed: among thousands of files, an address is busy for one now and then, and that
+ * says nothing of the feed. What the feed itself has wrong is never asked twice. Over a whole look it is that patient only
+ * so many times: an address that is down is said at once, and not after hours.
+ */
+function patience(waitsMs: readonly number[], most = 30) {
+  let left = most;
+  return async (ask: () => Promise<void>): Promise<void> => {
+    for (const wait of waitsMs)
+      try {
+        return await ask();
+      } catch (error) {
+        if (error instanceof FeedProblem || left === 0) throw error;
+        left -= 1;
+        await sleep(wait);
+      }
+    return ask();
+  };
+}
 /** That a file lies there, as long as was signed: its last byte is had, and none after it. */
 async function endsThere(source: FeedSource, { path, sha256, length }: TargetInfo): Promise<void> {
   const signal = AbortSignal.timeout(60_000);
@@ -200,24 +224,25 @@ async function lookInto(
     readonly whole: boolean;
     /** Where only the end of a file that lies apart is asked for; null: each is brought. */
     readonly ends: FeedSource | null;
+    readonly patient: ReturnType<typeof patience>;
   },
 ): Promise<{ readonly digests: readonly string[]; readonly faults: readonly string[] }> {
-  const { into, whole, ends } = o;
+  const { into, whole, ends, patient } = o;
   const faults: string[] = [];
   const info = await view.lookup(packagePath(id, revision));
   const { manifest: signed } = (info?.custom.klang ?? {}) as { manifest?: string };
   const named = [info?.sha256, signed].filter((each) => each !== undefined);
   if (!whole) return { digests: named, faults };
-  const had = async (path: string, asked: Promise<void>): Promise<boolean> => {
+  const had = async (path: string, ask: () => Promise<void>): Promise<boolean> => {
     try {
-      await asked;
+      await patient(ask);
       return true;
     } catch (error) {
       faults.push(`${id} ${revision}, ${path}: ${words(error)}`);
       return false;
     }
   };
-  const has = (path: string, at: string) => had(path, view.fetchToLookInto(path, at));
+  const has = (path: string, at: string) => had(path, () => view.fetchToLookInto(path, at));
   if (!(await has(packagePath(id, revision), into))) return { digests: named, faults };
   const { manifest, named: inIt } = await withPackage(into, async (opened) => opened);
   const files = servable(manifest).map((file) => filePath(id, file.sha256, file.archive));
@@ -226,7 +251,7 @@ async function lookInto(
   // One that has an address of its own needn't be served.
   for (const path of files) {
     const its = await view.lookup(path);
-    if (its) await (ends ? had(path, endsThere(ends, its)) : has(path, `${into}-file`));
+    if (its) await (ends ? had(path, () => endsThere(ends, its)) : has(path, `${into}-file`));
   }
   return { digests: [...named, ...inIt.digests], faults };
 }

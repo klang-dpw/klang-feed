@@ -147,6 +147,41 @@ describe('a studio’s feed', () => {
     assert.strictEqual((await studio.publish()).offered, 1);
   });
 
+  test('a busy address is asked again for that file, and what the feed has wrong is said', async () => {
+    using studio = new Studio();
+    await studio.begin();
+    await studio.add('acme/gate', 1);
+    await studio.approve();
+    await studio.publish();
+    const { root } = await studio.mac();
+    const { source } = studio.place;
+    let asked = 0;
+    /** Its picture fails that many times, by the road or by itself. */
+    const seenWith = (times: number, how: 'busy' | 'missing') => {
+      asked = 0;
+      const fails: typeof source = {
+        ...source,
+        async stream(path, more) {
+          if (!path.includes('/media/')) return source.stream(path, more);
+          asked += 1;
+          if (asked > times) return source.stream(path, more);
+          if (how === 'missing') return 'missing';
+          throw new Error(`feed.example.org answered 503 for ${path}.`);
+        },
+      };
+      return look({
+        ...{ root, source: fails, folder: null },
+        ...{ now: studio.at, whole: true, waitsMs: [0, 0] },
+      });
+    };
+    assert.deepStrictEqual([(await seenWith(2, 'busy')).problems, asked], [[], 3]);
+    const { problems } = await seenWith(9, 'busy');
+    assert.deepStrictEqual([problems.length, asked], [1, 3]);
+    assert.match(problems[0] ?? '', /answered 503/);
+    assert.match((await seenWith(1, 'missing')).problems[0] ?? '', /It has no /);
+    assert.strictEqual(asked, 1);
+  });
+
   test('says before the six months, and the week, are over', async () => {
     using studio = new Studio();
     await studio.begin();
